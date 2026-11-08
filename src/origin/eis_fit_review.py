@@ -161,7 +161,7 @@ def render_eis_fit_review(source_opju: Path, source_graph: str, output_dir: Path
                 raise RuntimeError("Saved graph legend needs layout correction")
             text = _checked(op.read_graph_text_objects(graph, ["XB", "YL", "Legend", "FitNote"]))
             exports = {}
-            for fmt in ("png", "tif"):
+            for fmt in ("png",):
                 path = output_dir / f"{graph}.{fmt}"
                 _checked(op.run_labtalk(f"win -a {graph}; expGraph type:={fmt} path:=\"{path.parent}\" "
                          f"filename:=\"{path.stem}\" overwrite:=replace sysopts:=0 tr.Margin:=2 "
@@ -171,9 +171,6 @@ def render_eis_fit_review(source_opju: Path, source_graph: str, output_dir: Path
                     if im.size != (3859, 2954) or any(abs(v-600) > .1 for v in dpi):
                         raise RuntimeError("Unexpected native raster dimensions or DPI")
                     exports[fmt] = {"path": str(path), "pixels": list(im.size), "dpi": dpi}
-            for fmt in ("svg", "pdf"):
-                _checked(op.export_graph(graph, output_dir/f"{graph}.{fmt}", fmt))
-                exports[fmt] = {"path": str(output_dir/f"{graph}.{fmt}")}
             evidence["graphs"][graph] = {"mapping": mapping, "text": text, "geometry": geometry,
                                          "legend_overlap": overlap, "exports": exports}
         if source_opju.read_bytes() != source_content:

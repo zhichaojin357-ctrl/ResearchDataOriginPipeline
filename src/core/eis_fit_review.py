@@ -110,7 +110,7 @@ def run_eis_fit_review(project_root: Path, metadata_paths: list[Path], output_ro
         if with_origin:
             files.extend([destination / "EIS_fit_review.opju", destination / "source_working_copy.opju"])
             files.extend(destination / f"{graph}.{fmt}" for graph in ("MeasuredFit", "ArcModel")
-                         for fmt in ("png", "tif", "pdf", "svg"))
+                         for fmt in ("png",))
         prepare_safe_output_file_targets(files, output_root=output_root, force=force, context="explicit EIS fit review")
         destination.mkdir(parents=True, exist_ok=True)
         for fit in fits:

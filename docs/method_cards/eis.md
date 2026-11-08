@@ -35,6 +35,8 @@
 an explicitly requested review. Repeat `--metadata` for independent projects.
 It fits all signed measured points, without automatic cleaning or branch selection,
 and writes parameter, residual, measured-frequency prediction and full-model tables.
+This explicitly requested review delivers an editable OPJU and PNG figures only;
+it does not additionally export PDF, SVG or TIFF. Numerical CSV outputs remain.
 `MeasuredFit` retains the original viewing range; `ArcModel` displays the complete
 depressed arc. Native symbols represent measurements, solid lines represent model
 predictions within the measured frequency range, and dashed lines represent model
