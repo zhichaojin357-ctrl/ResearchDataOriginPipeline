@@ -14,6 +14,9 @@ PowerShell helper for all MT groups and each measured EIS record.
   `src/core/eis_fit_review.py`, the maintained Randles-CPE diagnostic fit, and
   `src/origin/eis_fit_review.py`. It preserves all measurements and separates
   measured-domain fits from labeled full-arc extrapolation in native Origin pages.
+  Explicit `--compare-models` uses `src/processors/eis_model_comparison.py` for
+  one/two relaxation candidate comparison, component R-squared, a declared
+  relative-error guard, and held-out diagnostics; it is not the default EIS mode.
 
 - `run.py`: thin launcher for the CLI.
 - `src/cli.py`: formal command parser and command dispatch.

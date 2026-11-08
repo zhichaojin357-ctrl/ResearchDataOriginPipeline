@@ -49,6 +49,17 @@ When a reviewed result replaces a selected project, `fit_source_opju` and
 `fit_source_graph` may point to the preserved pre-fit project for reproducible
 reruns; the measured rows must still agree with the original source exports.
 
+For an explicit request to improve fitting quality, `--compare-models` compares
+one/two positive R-CPE relaxation branches, with and without lead inductance.
+Log-parameter multistart fits precede constrained optimization of the mean real
+and imaginary R-squared. The all-frequency complex relative-RMSE guard is 5% for
+this review mode (a declared selection choice, not a universal EIS standard).
+Near ties within 1e-6 prefer fewer parameters. The workflow exports both component
+R-squared values, relative residual errors, all candidate scores, and an
+interleaved five-fold held-out diagnostic; the final fit still uses every point.
+This explicit candidate comparison does not assign a physical mechanism or
+make an unmeasured right-hand arc reliable.
+
 ## Recommended Origin Plot Type
 - Nyquist scatter-line plot.
 - Bode line plot: `|Z|` and phase versus frequency, often log-scaled.

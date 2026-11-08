@@ -98,7 +98,7 @@ def render_eis_fit_review(source_opju: Path, source_graph: str, output_dir: Path
                 for i, fit in enumerate(fits):
                     _checked(op.add_plot_to_graph(graph, "FullModel", "1", 2*i+1, 2*i+2,
                                                  row_from=1, row_to=len(fit["full_model_curve"])))
-                xmax = max(50.0, math.ceil(max(f["parameters"]["Rs"] + f["parameters"]["Rct"]
+                xmax = max(50.0, math.ceil(max(f.get("model_right_intercept_ohm") or (f["parameters"]["Rs"] + f["parameters"]["Rct"])
                                                 for f in fits) / 1000 * 1.08 / 50) * 50)
                 aspect = geometry["page.height"] * geometry["layer.height"] / (geometry["page.width"] * geometry["layer.width"])
                 ymax = round(xmax * aspect / 10) * 10

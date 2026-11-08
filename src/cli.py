@@ -26,6 +26,7 @@ def build_parser() -> argparse.ArgumentParser:
     eis_fit.add_argument("--output-root", type=Path)
     eis_fit.add_argument("--with-origin", action="store_true")
     eis_fit.add_argument("--force", action="store_true")
+    eis_fit.add_argument("--compare-models", action="store_true", help="explicit one/two relaxation candidate comparison; improve component R2 under a 5 percent relative-error guard")
     chi = subparsers.add_parser("chi-electrochem", help="copy/classify CHI EIS and calculate explicit Cs Mott-Schottky batches")
     chi.add_argument("--input-dir", type=Path, required=True)
     chi.add_argument("--output-root", type=Path)
@@ -442,7 +443,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "eis-fit-review":
         from src.core.eis_fit_review import run_eis_fit_review
         result = run_eis_fit_review(project_root, args.metadata, _resolve_cli_output_root(project_root, args),
-                                    with_origin=args.with_origin, force=args.force)
+                                    with_origin=args.with_origin, force=args.force, compare_models=args.compare_models)
         import json
         print(json.dumps({"packages": [{"output": p["output_root"], "origin_status": p["origin_status"]}
                                       for p in result["packages"]]}, ensure_ascii=False))
