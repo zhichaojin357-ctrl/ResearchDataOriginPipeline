@@ -28,6 +28,25 @@
 - No automatic equivalent-circuit fitting in the current automated pipeline.
 - `draft_fit_eis_randles_cpe` remains an explicit diagnostic API for separately approved manual-review work; the formal default processor does not call it.
 
+### Explicitly requested fit review
+
+`run.py eis-fit-review --metadata <selected-package/metadata/metadata.json>
+--output-root <new-output-root> --with-origin` reuses that diagnostic API for
+an explicitly requested review. Repeat `--metadata` for independent projects.
+It fits all signed measured points, without automatic cleaning or branch selection,
+and writes parameter, residual, measured-frequency prediction and full-model tables.
+`MeasuredFit` retains the original viewing range; `ArcModel` displays the complete
+depressed arc. Native symbols represent measurements, solid lines represent model
+predictions within the measured frequency range, and dashed lines represent model
+extrapolation. A missing measured apex and an Rct search-bound hit are recorded as
+limitations; extrapolated intercepts are not measured values or final Rct evidence.
+Source projects are never edited by this command. `--with-origin` is optional;
+without it the command produces numerical review outputs only. Existing ordinary
+EIS processing continues to skip fitting by default.
+When a reviewed result replaces a selected project, `fit_source_opju` and
+`fit_source_graph` may point to the preserved pre-fit project for reproducible
+reruns; the measured rows must still agree with the original source exports.
+
 ## Recommended Origin Plot Type
 - Nyquist scatter-line plot.
 - Bode line plot: `|Z|` and phase versus frequency, often log-scaled.

@@ -10,6 +10,11 @@ PowerShell helper for all MT groups and each measured EIS record.
 
 ## Entrypoints
 
+- Explicit EIS fit review: `run.py eis-fit-review --help` uses
+  `src/core/eis_fit_review.py`, the maintained Randles-CPE diagnostic fit, and
+  `src/origin/eis_fit_review.py`. It preserves all measurements and separates
+  measured-domain fits from labeled full-arc extrapolation in native Origin pages.
+
 - `run.py`: thin launcher for the CLI.
 - `src/cli.py`: formal command parser and command dispatch.
 

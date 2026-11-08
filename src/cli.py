@@ -21,6 +21,11 @@ DEFAULT_XRD_REFERENCE_OPJU = Path("templates") / "origin_styles" / "reference_op
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="run.py")
     subparsers = parser.add_subparsers(dest="command", required=True)
+    eis_fit = subparsers.add_parser("eis-fit-review", help="explicit EIS circuit fit and Origin review copy; measured points retained")
+    eis_fit.add_argument("--metadata", type=Path, required=True, action="append", help="existing selected EIS package metadata; repeat for multiple projects")
+    eis_fit.add_argument("--output-root", type=Path)
+    eis_fit.add_argument("--with-origin", action="store_true")
+    eis_fit.add_argument("--force", action="store_true")
     chi = subparsers.add_parser("chi-electrochem", help="copy/classify CHI EIS and calculate explicit Cs Mott-Schottky batches")
     chi.add_argument("--input-dir", type=Path, required=True)
     chi.add_argument("--output-root", type=Path)
@@ -433,6 +438,15 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     project_root = Path.cwd()
+
+    if args.command == "eis-fit-review":
+        from src.core.eis_fit_review import run_eis_fit_review
+        result = run_eis_fit_review(project_root, args.metadata, _resolve_cli_output_root(project_root, args),
+                                    with_origin=args.with_origin, force=args.force)
+        import json
+        print(json.dumps({"packages": [{"output": p["output_root"], "origin_status": p["origin_status"]}
+                                      for p in result["packages"]]}, ensure_ascii=False))
+        return 0
 
     if args.command == "chi-electrochem":
         from src.core.chi_electrochem import run_chi_electrochem, replot_chi_electrochem
