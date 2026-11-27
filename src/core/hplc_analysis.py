@@ -1297,12 +1297,16 @@ def _parameter_rows(config: dict[str, Any], generated_at: str) -> list[dict[str,
     return rows
 
 
-def analyze_hplc_openlab_dataset(
+def _analyze_hplc_injections(
     dataset: dict[str, Any],
     config: dict[str, Any],
-) -> dict[str, Any]:
-    """Build a traceable analysis product solely from the existing decoded dataset."""
-    generated_at = datetime.now().astimezone().isoformat(timespec="seconds")
+    generated_at: str,
+) -> tuple[
+    list[dict[str, Any]],
+    list[dict[str, Any]],
+    list[dict[str, Any]],
+    list[dict[str, Any]],
+]:
     vendor_peaks_by_injection: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for peak in dataset.get("peaks", []):
         vendor_peaks_by_injection[str(peak.get("injection_id") or "")].append(peak)
@@ -1670,6 +1674,20 @@ def analyze_hplc_openlab_dataset(
                     )
                 )
 
+    return records, processing_log, excluded_data, manual_review
+
+
+def _build_hplc_repeat_containers(
+    records: list[dict[str, Any]],
+    config: dict[str, Any],
+    manual_review: list[dict[str, Any]],
+) -> tuple[
+    dict[str, dict[str, Any]],
+    dict[str, list[dict[str, Any]]],
+    dict[str, list[str]],
+    dict[str, list[str]],
+    set[str],
+]:
     group_by_injection, evidence_by_group, _, uncertain = _assign_repeat_groups(records, config)
     records_by_id = {item["injection_id"]: item for item in records}
     uncertain_edges = [
@@ -1750,6 +1768,21 @@ def analyze_hplc_openlab_dataset(
         if container_id.startswith("RG"):
             _mark_low_scale_repeat_outliers(members, config)
 
+    return records_by_id, groups, evidence_by_group, uncertain_evidence_by_group, uncertain_ids
+
+
+def _resolve_hplc_group_results(
+    groups: dict[str, list[dict[str, Any]]],
+    records: list[dict[str, Any]],
+    config: dict[str, Any],
+    generated_at: str,
+    evidence_by_group: dict[str, list[str]],
+    uncertain_evidence_by_group: dict[str, list[str]],
+    uncertain_ids: set[str],
+    processing_log: list[dict[str, Any]],
+    excluded_data: list[dict[str, Any]],
+    manual_review: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     final_rows: list[dict[str, Any]] = []
     rerun_details: list[dict[str, Any]] = []
     final_use_overrides = config.get("manual_overrides", {}).get("final_use_by_injection", {}) or {}
@@ -1906,6 +1939,17 @@ def analyze_hplc_openlab_dataset(
                         }
                     )
 
+    return final_rows, rerun_details
+
+
+def _apply_hplc_c0_and_reaction_metrics(
+    final_rows: list[dict[str, Any]],
+    records_by_id: dict[str, dict[str, Any]],
+    config: dict[str, Any],
+    generated_at: str,
+    processing_log: list[dict[str, Any]],
+    manual_review: list[dict[str, Any]],
+) -> None:
     c0_candidate_rows: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for row in final_rows:
         if not row["is_pre_reaction"] or not row["used_injection_ids"]:
@@ -2081,6 +2125,14 @@ def analyze_hplc_openlab_dataset(
                     )
                 )
 
+
+def _build_hplc_peak_details_and_summary(
+    final_rows: list[dict[str, Any]],
+    records: list[dict[str, Any]],
+    evidence_by_group: dict[str, list[str]],
+    manual_review: list[dict[str, Any]],
+    processing_log: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], dict[str, int], dict[str, str]]:
     final_rows.sort(
         key=lambda item: (
             item["experiment_date"],
@@ -2164,6 +2216,48 @@ def analyze_hplc_openlab_dataset(
         "进样顺序": "injections[].sequence_order",
         "其他批次/重复证据": "result_set_id/result_set_folder、归一化名称、实际采集日期、序列样品列表、原始文件名",
     }
+    return peak_details, summary, field_mapping
+
+
+def analyze_hplc_openlab_dataset(
+    dataset: dict[str, Any],
+    config: dict[str, Any],
+) -> dict[str, Any]:
+    """Build a traceable analysis product solely from the existing decoded dataset."""
+    generated_at = datetime.now().astimezone().isoformat(timespec="seconds")
+    records, processing_log, excluded_data, manual_review = _analyze_hplc_injections(
+        dataset, config, generated_at
+    )
+    records_by_id, groups, evidence_by_group, uncertain_evidence_by_group, uncertain_ids = (
+        _build_hplc_repeat_containers(records, config, manual_review)
+    )
+    final_rows, rerun_details = _resolve_hplc_group_results(
+        groups,
+        records,
+        config,
+        generated_at,
+        evidence_by_group,
+        uncertain_evidence_by_group,
+        uncertain_ids,
+        processing_log,
+        excluded_data,
+        manual_review,
+    )
+    _apply_hplc_c0_and_reaction_metrics(
+        final_rows,
+        records_by_id,
+        config,
+        generated_at,
+        processing_log,
+        manual_review,
+    )
+    peak_details, summary, field_mapping = _build_hplc_peak_details_and_summary(
+        final_rows,
+        records,
+        evidence_by_group,
+        manual_review,
+        processing_log,
+    )
     return {
         "schema_version": "1.0",
         "analysis_version": config["analysis_version"],
