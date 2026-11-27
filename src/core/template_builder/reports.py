@@ -890,17 +890,25 @@ def _write_template_no_label_audit(run_root: Path) -> dict[str, object]:
     # label failure.  Its filename is still scanned below, and every actual
     # product/report file remains subject to the normal strict text scan.
     internal_provenance_content_paths = {(run_root / "run_manifest.json").resolve()}
+    folded_labels = [(label, label.casefold()) for label in FORBIDDEN_LABELS]
     for path in run_root.rglob("*"):
         if not path.is_file():
             continue
-        for label in FORBIDDEN_LABELS:
-            if label.casefold() in path.name.casefold():
+        folded_name = path.name.casefold()
+        for label, folded_label in folded_labels:
+            if folded_label in folded_name:
                 hits.append({"path": _relative_to_run(run_root, path), "location": "filename", "label": label})
         if path.resolve() in internal_provenance_content_paths:
             continue
         if path.suffix.casefold() not in {".md", ".csv", ".txt", ".json"}:
             continue
         text = path.read_text(encoding="utf-8", errors="ignore")
+        # casefold() is per character, so a label found in a line is also found
+        # in the whole text: files without any label skip the per-line scan.
+        folded_text = text.casefold()
+        present_labels = [(label, folded) for label, folded in folded_labels if folded in folded_text]
+        if not present_labels:
+            continue
         for line_number, line in enumerate(text.splitlines(), start=1):
             # Origin dataset names in these two structured JSON fields are
             # binding provenance, not graph/workbook/report-visible labels.
@@ -911,8 +919,9 @@ def _write_template_no_label_audit(run_root: Path) -> dict[str, object]:
                 line,
             ):
                 continue
-            for label in FORBIDDEN_LABELS:
-                if label.casefold() not in line.casefold():
+            folded_line = line.casefold()
+            for label, folded_label in present_labels:
+                if folded_label not in folded_line:
                     continue
                 record = {
                     "path": _relative_to_run(run_root, path),
