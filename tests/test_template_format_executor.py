@@ -189,9 +189,9 @@ def _mock_native_legend(monkeypatch, captured):
         captured.update(entries=list(entries), plot_indices=indices, graph_name=graph_name)
         return OperationResult(True, "native legend updated", {"plot_indices": indices})
 
-    monkeypatch.setattr("src.core.template_format_executor.update_native_legend", update)
+    monkeypatch.setattr("src.origin.operations.update_native_legend", update)
     monkeypatch.setattr(
-        "src.core.template_format_executor.avoid_native_legend_overlap",
+        "src.origin.operations.avoid_native_legend_overlap",
         lambda *_args, **_kwargs: OperationResult(True, "layout verified"),
     )
 
@@ -812,12 +812,12 @@ def test_verified_eis_post_plot_order_preserves_snapshot_style_then_fits_current
         events.append("current_legend_3_5")
         return {"applied": True, "visible_plot_indices": [3, 4, 5]}
 
-    monkeypatch.setattr("src.core.template_format_executor.apply_style_snapshot", snapshot_apply)
+    monkeypatch.setattr("src.origin.style_mimic.apply_style_snapshot", snapshot_apply)
     monkeypatch.setattr("src.core.template_format_executor._apply_embedded_snapshot_data_axis_range", axis_apply)
     monkeypatch.setattr("src.core.template_format_executor._refresh_graph_for_export", refresh)
     monkeypatch.setattr("src.core.template_format_executor._finalize_reviewed_template_legend", legend)
     monkeypatch.setattr(
-        "src.core.template_format_executor.apply_resolved_style_overrides",
+        "src.origin.user_style.apply_resolved_style_overrides",
         lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError("3 pt override must not run")),
     )
 
@@ -1026,7 +1026,7 @@ def test_verified_epr_workbook_adapter_reuses_shared_origin_transform(
         }
 
     monkeypatch.setattr(
-        "src.core.template_format_executor._prepare_template_epr_origin_processed_workbook",
+        "src.core.template_product_builder._prepare_template_epr_origin_processed_workbook",
         transform,
     )
     operations = object()
@@ -1108,11 +1108,11 @@ def test_verified_epr_export_validates_the_csv_reread_after_origin_transform(
     monkeypatch.setattr("src.core.template_format_executor._populate_verified_otpu_workbook", populate)
     monkeypatch.setattr("src.core.template_format_executor._apply_verified_otpu_post_plot_style", lambda *_args, **_kwargs: {"ok": True})
     monkeypatch.setattr("src.core.template_format_executor._refresh_graph_for_export", lambda *_args, **_kwargs: {"applied": True})
-    monkeypatch.setattr("src.core.template_format_executor.read_graph_style_snapshot", lambda *_args, **_kwargs: OpjuStyleSnapshot("product", "extracted", graph_page="EPR0601FULL"))
-    monkeypatch.setattr("src.core.template_format_executor.compare_style_snapshots", lambda *_args, **_kwargs: SimpleNamespace(to_dict=lambda: {"status": "pass"}))
-    monkeypatch.setattr("src.core.template_format_executor.read_graph_data_snapshot", lambda *_args, **_kwargs: {"status": "ready", "plots": []})
-    monkeypatch.setattr("src.core.template_format_executor._validate_verified_current_data", validate)
-    monkeypatch.setattr("src.core.template_format_executor._export_native_tif_with_physical_validation", native_tif)
+    monkeypatch.setattr("src.origin.style_mimic.read_graph_style_snapshot", lambda *_args, **_kwargs: OpjuStyleSnapshot("product", "extracted", graph_page="EPR0601FULL"))
+    monkeypatch.setattr("src.origin.conformance.compare_style_snapshots", lambda *_args, **_kwargs: SimpleNamespace(to_dict=lambda: {"status": "pass"}))
+    monkeypatch.setattr("src.core.origin_style_assets.read_graph_data_snapshot", lambda *_args, **_kwargs: {"status": "ready", "plots": []})
+    monkeypatch.setattr("src.core.template_numeric._validate_verified_current_data", validate)
+    monkeypatch.setattr("src.core.template_product_builder._export_native_tif_with_physical_validation", native_tif)
     monkeypatch.setattr("src.core.template_format_executor._strip_raster_metadata", lambda *_args, **_kwargs: "")
     layout_calls: list[str] = []
 
@@ -1120,7 +1120,7 @@ def test_verified_epr_export_validates_the_csv_reread_after_origin_transform(
         layout_calls.append(graph_name)
         return OperationResult(True, "layout verified")
 
-    monkeypatch.setattr("src.core.template_format_executor.avoid_native_legend_overlap", layout)
+    monkeypatch.setattr("src.origin.operations.avoid_native_legend_overlap", layout)
 
     runtime = tmp_path / "runtime"
     runtime.mkdir()
@@ -1226,7 +1226,7 @@ def test_verified_epr_post_plot_order_is_otpu_then_oth_snapshot_axis_and_dl_labe
         events.append("dl_labels")
         return {"applied": True}
 
-    monkeypatch.setattr("src.core.template_format_executor.apply_style_snapshot", snapshot_apply)
+    monkeypatch.setattr("src.origin.style_mimic.apply_style_snapshot", snapshot_apply)
     monkeypatch.setattr("src.core.template_format_executor._apply_embedded_snapshot_data_axis_range", axis_apply)
     monkeypatch.setattr("src.core.template_format_executor._update_verified_epr_label_objects", labels)
 
@@ -1507,7 +1507,7 @@ def test_verified_pl_post_plot_order_and_legend_helper_fail_closed(
         events.append("current_legend")
         return {"applied": True, "entries": entries}
 
-    monkeypatch.setattr("src.core.template_format_executor.apply_style_snapshot", snapshot_apply)
+    monkeypatch.setattr("src.origin.style_mimic.apply_style_snapshot", snapshot_apply)
     monkeypatch.setattr("src.core.template_format_executor._update_verified_pl_legend", legend)
 
     result = _apply_verified_otpu_post_plot_style(
@@ -2428,7 +2428,7 @@ def test_verified_photocurrent_style_uses_reviewed_oth_and_snapshot_and_preserve
         return True
 
     monkeypatch.setattr(
-        "src.core.template_format_executor.apply_style_snapshot",
+        "src.origin.style_mimic.apply_style_snapshot",
         snapshot_apply,
     )
     monkeypatch.setattr(
@@ -2695,7 +2695,7 @@ def test_verified_photocurrent_export_reports_reference_line_and_bold_policies(
         path.write_bytes(b"tif")
         return {"ok": True, "evidence": {}}
 
-    monkeypatch.setattr("src.core.template_format_executor.apply_style_snapshot", lambda *_args, **_kwargs: True)
+    monkeypatch.setattr("src.origin.style_mimic.apply_style_snapshot", lambda *_args, **_kwargs: True)
     monkeypatch.setattr(
         "src.core.template_format_executor._apply_embedded_snapshot_data_axis_range",
         lambda *_args, **_kwargs: {
@@ -2714,7 +2714,7 @@ def test_verified_photocurrent_export_reports_reference_line_and_bold_policies(
     )
     monkeypatch.setattr("src.core.template_format_executor._refresh_graph_for_export", lambda *_args, **_kwargs: {"applied": True})
     monkeypatch.setattr(
-        "src.core.template_format_executor.read_graph_style_snapshot",
+        "src.origin.style_mimic.read_graph_style_snapshot",
         lambda *_args, **_kwargs: OpjuStyleSnapshot(
             "product",
             "extracted",
@@ -2728,22 +2728,22 @@ def test_verified_photocurrent_export_reports_reference_line_and_bold_policies(
             plot_line_widths=[1500.0, 1500.0, 1500.0],
         ),
     )
-    monkeypatch.setattr("src.core.template_format_executor.compare_style_snapshots", compare)
+    monkeypatch.setattr("src.origin.conformance.compare_style_snapshots", compare)
     monkeypatch.setattr(
-        "src.core.template_format_executor.read_graph_data_snapshot",
+        "src.core.origin_style_assets.read_graph_data_snapshot",
         lambda *_args, **_kwargs: {"status": "ready", "plots": []},
     )
     monkeypatch.setattr(
-        "src.core.template_format_executor._validate_verified_current_data",
+        "src.core.template_numeric._validate_verified_current_data",
         lambda *_args, **_kwargs: {"ok": True, "status": "matched"},
     )
     monkeypatch.setattr(
-        "src.core.template_format_executor._export_native_tif_with_physical_validation",
+        "src.core.template_product_builder._export_native_tif_with_physical_validation",
         native_tif,
     )
     monkeypatch.setattr("src.core.template_format_executor._strip_raster_metadata", lambda *_args, **_kwargs: "")
     monkeypatch.setattr(
-        "src.core.template_format_executor.avoid_native_legend_overlap",
+        "src.origin.operations.avoid_native_legend_overlap",
         lambda *_args, **_kwargs: OperationResult(True, "layout verified"),
     )
 
@@ -3222,7 +3222,7 @@ def test_verified_ftir_style_uses_otpu_only_and_exact_reference_legend(
         set_text,
     )
     monkeypatch.setattr(
-        "src.core.template_format_executor.apply_style_snapshot",
+        "src.origin.style_mimic.apply_style_snapshot",
         lambda *_args, **_kwargs: pytest.fail("FTIR must not apply its audit-only snapshot"),
     )
     result = _apply_verified_otpu_post_plot_style(
@@ -3370,7 +3370,7 @@ def test_export_template_base_uses_project_format_theme_when_reference_opju_miss
     processed.write_text("x,a,b\n0,10,20\n1,11,21\n", encoding="utf-8")
     product = _product(tmp_path, processed)
     fake = _FakeCachedStyleOps()
-    monkeypatch.setattr("src.core.template_format_executor.connect_origin", lambda **_kwargs: fake)
+    monkeypatch.setattr("src.origin.operations.connect_origin", lambda **_kwargs: fake)
 
     result = export_template_base_product_with_origin(product, ResolvedPlotStyle(), project_root=project_root)
 
@@ -3407,7 +3407,7 @@ def test_export_template_base_blocks_acceptance_when_origin_close_fails(
     processed.write_text("x,a,b\n0,10,20\n1,11,21\n", encoding="utf-8")
     product = _product(tmp_path, processed)
     fake = CloseFailureOps()
-    monkeypatch.setattr("src.core.template_format_executor.connect_origin", lambda **_kwargs: fake)
+    monkeypatch.setattr("src.origin.operations.connect_origin", lambda **_kwargs: fake)
 
     result = export_template_base_product_with_origin(
         product,
@@ -3438,7 +3438,7 @@ def test_export_template_base_blocks_acceptance_when_origin_close_raises(
     processed.write_text("x,a,b\n0,10,20\n1,11,21\n", encoding="utf-8")
     product = _product(tmp_path, processed)
     fake = CloseRaisesOps()
-    monkeypatch.setattr("src.core.template_format_executor.connect_origin", lambda **_kwargs: fake)
+    monkeypatch.setattr("src.origin.operations.connect_origin", lambda **_kwargs: fake)
 
     result = export_template_base_product_with_origin(
         product,
@@ -3460,9 +3460,9 @@ def test_export_template_base_blocks_acceptance_when_runtime_cleanup_fails(
     processed.write_text("x,a,b\n0,10,20\n1,11,21\n", encoding="utf-8")
     product = _product(tmp_path, processed)
     fake = _FakeCachedStyleOps()
-    monkeypatch.setattr("src.core.template_format_executor.connect_origin", lambda **_kwargs: fake)
+    monkeypatch.setattr("src.origin.operations.connect_origin", lambda **_kwargs: fake)
     monkeypatch.setattr(
-        "src.core.template_format_executor._cleanup_origin_runtime_directory",
+        "src.core.origin_runtime.cleanup_origin_runtime_directory",
         lambda _path: {
             "ok": False,
             "status": "retained_after_bounded_retries",
@@ -3503,7 +3503,7 @@ def test_export_template_base_prefers_project_format_theme_over_reference_opju(t
     product = replace(_product(tmp_path, processed), legend_entries=["Adsorption", "Desorption"])
     product.reference_opju_copy.write_bytes(b"opju")
     fake = _FakeCachedStyleOps()
-    monkeypatch.setattr("src.core.template_format_executor.connect_origin", lambda **_kwargs: fake)
+    monkeypatch.setattr("src.origin.operations.connect_origin", lambda **_kwargs: fake)
 
     result = export_template_base_product_with_origin(product, ResolvedPlotStyle(), project_root=project_root)
 
@@ -3549,8 +3549,8 @@ def test_saved_format_theme_exports_only_after_save_reload_and_readback(tmp_path
             audit_string_values={"xb.text$": product.x_label, "yl.text$": product.y_label},
         )
 
-    monkeypatch.setattr("src.core.template_format_executor.connect_origin", lambda **_kwargs: fake)
-    monkeypatch.setattr("src.core.template_format_executor.read_graph_style_snapshot", readback)
+    monkeypatch.setattr("src.origin.operations.connect_origin", lambda **_kwargs: fake)
+    monkeypatch.setattr("src.origin.style_mimic.read_graph_style_snapshot", readback)
     monkeypatch.setattr("src.core.template_format_executor._strip_raster_metadata", lambda *_args, **_kwargs: "")
 
     result = export_template_base_product_with_origin(product, ResolvedPlotStyle(), project_root=project_root)
@@ -3612,14 +3612,14 @@ def test_saved_format_theme_conformance_uses_real_snapshot_comparison(tmp_path: 
         compare_kwargs.append(dict(kwargs))
         return real_compare_style_snapshots(*args, **kwargs)
 
-    monkeypatch.setattr("src.core.template_format_executor.connect_origin", lambda **_kwargs: fake)
+    monkeypatch.setattr("src.origin.operations.connect_origin", lambda **_kwargs: fake)
     monkeypatch.setattr(
-        "src.core.template_format_executor.read_graph_style_snapshot",
+        "src.origin.style_mimic.read_graph_style_snapshot",
         lambda *_args, **_kwargs: product_snapshot,
     )
     monkeypatch.setattr("src.core.template_format_executor._strip_raster_metadata", lambda *_args, **_kwargs: "")
     monkeypatch.setattr(
-        "src.core.template_format_executor.compare_style_snapshots",
+        "src.origin.conformance.compare_style_snapshots",
         compare_with_capture,
     )
 
@@ -3672,8 +3672,8 @@ def test_saved_format_theme_blocks_merely_tagged_nonphysical_tiff(tmp_path: Path
         audit_numeric_values={"xb.bold": 1, "yl.bold": 1},
         audit_string_values={"xb.text$": "X", "yl.text$": "Y"},
     )
-    monkeypatch.setattr("src.core.template_format_executor.connect_origin", lambda **_kwargs: fake)
-    monkeypatch.setattr("src.core.template_format_executor.read_graph_style_snapshot", lambda *_args, **_kwargs: snapshot)
+    monkeypatch.setattr("src.origin.operations.connect_origin", lambda **_kwargs: fake)
+    monkeypatch.setattr("src.origin.style_mimic.read_graph_style_snapshot", lambda *_args, **_kwargs: snapshot)
     monkeypatch.setattr("src.core.template_format_executor._strip_raster_metadata", lambda *_args, **_kwargs: "")
 
     result = export_template_base_product_with_origin(
@@ -3701,7 +3701,7 @@ def test_saved_format_theme_reload_failure_blocks_export_and_copy(tmp_path: Path
     processed.write_text("x,a\n0,10\n1,11\n", encoding="utf-8")
     product = _product(tmp_path, processed)
     fake = ReloadFailureOps()
-    monkeypatch.setattr("src.core.template_format_executor.connect_origin", lambda **_kwargs: fake)
+    monkeypatch.setattr("src.origin.operations.connect_origin", lambda **_kwargs: fake)
 
     result = export_template_base_product_with_origin(product, ResolvedPlotStyle(), project_root=project_root)
 
@@ -3726,7 +3726,7 @@ def test_saved_format_theme_page_list_failure_blocks_export_and_copy(tmp_path: P
     processed.write_text("x,a\n0,10\n1,11\n", encoding="utf-8")
     product = _product(tmp_path, processed)
     fake = PageListFailureOps()
-    monkeypatch.setattr("src.core.template_format_executor.connect_origin", lambda **_kwargs: fake)
+    monkeypatch.setattr("src.origin.operations.connect_origin", lambda **_kwargs: fake)
 
     result = export_template_base_product_with_origin(product, ResolvedPlotStyle(), project_root=project_root)
 
@@ -3751,7 +3751,7 @@ def test_saved_format_theme_missing_reopened_graph_blocks_export_and_copy(tmp_pa
     processed.write_text("x,a\n0,10\n1,11\n", encoding="utf-8")
     product = _product(tmp_path, processed)
     fake = MissingGraphOps()
-    monkeypatch.setattr("src.core.template_format_executor.connect_origin", lambda **_kwargs: fake)
+    monkeypatch.setattr("src.origin.operations.connect_origin", lambda **_kwargs: fake)
 
     result = export_template_base_product_with_origin(product, ResolvedPlotStyle(), project_root=project_root)
 
@@ -3788,7 +3788,7 @@ def test_saved_format_theme_ambiguous_reopened_graph_blocks_export_and_copy(tmp_
     processed.write_text("x,a\n0,10\n1,11\n", encoding="utf-8")
     product = _product(tmp_path, processed)
     fake = AmbiguousGraphOps()
-    monkeypatch.setattr("src.core.template_format_executor.connect_origin", lambda **_kwargs: fake)
+    monkeypatch.setattr("src.origin.operations.connect_origin", lambda **_kwargs: fake)
 
     result = export_template_base_product_with_origin(product, ResolvedPlotStyle(), project_root=project_root)
 
@@ -3809,9 +3809,9 @@ def test_saved_format_theme_reopened_readback_failure_blocks_export_and_copy(tmp
     processed.write_text("x,a\n0,10\n1,11\n", encoding="utf-8")
     product = _product(tmp_path, processed)
     fake = _FakeCachedStyleOps()
-    monkeypatch.setattr("src.core.template_format_executor.connect_origin", lambda **_kwargs: fake)
+    monkeypatch.setattr("src.origin.operations.connect_origin", lambda **_kwargs: fake)
     monkeypatch.setattr(
-        "src.core.template_format_executor.read_graph_style_snapshot",
+        "src.origin.style_mimic.read_graph_style_snapshot",
         lambda *_args, **_kwargs: (_ for _ in ()).throw(RuntimeError("simulated reopened readback failure")),
     )
 
@@ -3854,10 +3854,10 @@ def test_export_template_base_uses_project_format_theme_for_exemplar_driven(tmp_
         audit_numeric_values={"xb.show": 1, "yl.show": 1, "xb.bold": 1, "yl.bold": 1},
         audit_string_values={"xb.text$": "X", "yl.text$": "Y"},
     )
-    monkeypatch.setattr("src.core.template_format_executor.connect_origin", lambda **_kwargs: fake)
-    monkeypatch.setattr("src.core.template_format_executor.extract_style_snapshot", lambda *_args, **_kwargs: snapshot)
+    monkeypatch.setattr("src.origin.operations.connect_origin", lambda **_kwargs: fake)
+    monkeypatch.setattr("src.origin.style_mimic.extract_style_snapshot", lambda *_args, **_kwargs: snapshot)
     monkeypatch.setattr(
-        "src.core.template_format_executor.read_graph_style_snapshot",
+        "src.origin.style_mimic.read_graph_style_snapshot",
         lambda _operations, graph_name, **_kwargs: replace(
             snapshot,
             graph_page=graph_name,
@@ -3906,9 +3906,9 @@ def test_export_template_base_photocurrent_falls_back_when_template_workbook_is_
         audit_numeric_values={"xb.show": 1, "yl.show": 1, "xb.bold": 1, "yl.bold": 1, "legend.show": 1},
         audit_string_values={"xb.text$": "Time (s)", "yl.text$": "Current (A)"},
     )
-    monkeypatch.setattr("src.core.template_format_executor.connect_origin", lambda **_kwargs: fake)
-    monkeypatch.setattr("src.core.template_format_executor.extract_style_snapshot", lambda *_args, **_kwargs: snapshot)
-    monkeypatch.setattr("src.core.template_format_executor.read_graph_style_snapshot", lambda *_args, **_kwargs: snapshot)
+    monkeypatch.setattr("src.origin.operations.connect_origin", lambda **_kwargs: fake)
+    monkeypatch.setattr("src.origin.style_mimic.extract_style_snapshot", lambda *_args, **_kwargs: snapshot)
+    monkeypatch.setattr("src.origin.style_mimic.read_graph_style_snapshot", lambda *_args, **_kwargs: snapshot)
     monkeypatch.setattr("src.core.template_format_executor._strip_raster_metadata", lambda *_args, **_kwargs: "")
 
     result = export_template_base_product_with_origin(
@@ -3957,8 +3957,8 @@ def test_export_template_base_blocks_embedded_snapshot_without_independent_refer
         audit_numeric_values={"xb.show": 1, "yl.show": 1, "xb.bold": 1, "yl.bold": 1, "legend.show": 1},
         audit_string_values={"xb.text$": "Relative Pressure", "yl.text$": "Quantity Adsorbed"},
     )
-    monkeypatch.setattr("src.core.template_format_executor.connect_origin", lambda **_kwargs: fake)
-    monkeypatch.setattr("src.core.template_format_executor.read_graph_style_snapshot", lambda *_args, **_kwargs: snapshot)
+    monkeypatch.setattr("src.origin.operations.connect_origin", lambda **_kwargs: fake)
+    monkeypatch.setattr("src.origin.style_mimic.read_graph_style_snapshot", lambda *_args, **_kwargs: snapshot)
     monkeypatch.setattr("src.core.template_format_executor._strip_raster_metadata", lambda *_args, **_kwargs: "")
 
     result = export_template_base_product_with_origin(
@@ -4189,9 +4189,9 @@ def test_asset_only_uses_project_reference_opju_only_as_independent_evidence(
         audit_numeric_values={"xb.bold": 1, "yl.bold": 1},
         audit_string_values={"xb.text$": "X", "yl.text$": "Y"},
     )
-    monkeypatch.setattr("src.core.template_format_executor.connect_origin", lambda **_kwargs: fake)
+    monkeypatch.setattr("src.origin.operations.connect_origin", lambda **_kwargs: fake)
     monkeypatch.setattr(
-        "src.core.template_format_executor.read_graph_style_snapshot",
+        "src.origin.style_mimic.read_graph_style_snapshot",
         lambda _operations, graph_name, **_kwargs: replace(
             snapshot,
             graph_page=graph_name,
@@ -5352,7 +5352,7 @@ def test_verified_raman_labels_use_native_legends_and_restore_distributed_layout
             collection.objects.append(GraphObject("Legend", (0, 0, 1000, 100), 99))
         return OperationResult(True, "native")
 
-    monkeypatch.setattr("src.core.template_format_executor.update_native_legend", native_legend)
+    monkeypatch.setattr("src.origin.operations.update_native_legend", native_legend)
 
     result = _update_verified_raman_label_objects(
         Ops(),
@@ -6968,11 +6968,11 @@ def test_xps_non_in_situ_explicit_adaptive_route_rejects_other_xps_regions(
         binding_contract_path=contract,
     )
     monkeypatch.setattr(
-        "src.core.template_format_executor.resolve_origin_runtime_style_asset",
+        "src.origin.style_registry.resolve_origin_runtime_style_asset",
         lambda *_args, **_kwargs: None,
     )
     monkeypatch.setattr(
-        "src.core.template_format_executor.resolve_origin_adaptive_style_asset",
+        "src.origin.style_registry.resolve_origin_adaptive_style_asset",
         lambda *_args, **_kwargs: adaptive,
     )
 
@@ -7165,8 +7165,8 @@ def test_uvvis_auto_uses_adaptive_for_ordinary_same_cardinality_data(tmp_path: P
         data_snapshot_path=data_snapshot,
         binding_contract_path=contract,
     )
-    monkeypatch.setattr("src.core.template_format_executor.resolve_origin_runtime_style_asset", lambda *_a, **_k: exact)
-    monkeypatch.setattr("src.core.template_format_executor.resolve_origin_adaptive_style_asset", lambda *_a, **_k: adaptive)
+    monkeypatch.setattr("src.origin.style_registry.resolve_origin_runtime_style_asset", lambda *_a, **_k: exact)
+    monkeypatch.setattr("src.origin.style_registry.resolve_origin_adaptive_style_asset", lambda *_a, **_k: adaptive)
 
     auto, selected = _resolve_origin_style_execution_route(tmp_path, product, requested_mode="auto")
     explicit, explicit_asset = _resolve_origin_style_execution_route(tmp_path, product, requested_mode="otpu")
@@ -7309,11 +7309,11 @@ def test_auto_style_route_uses_otpu_for_exact_fixed_binding(tmp_path: Path, monk
         ["BiOBr0.5Cl0.5", "CuWO4", "BiCu-10"],
     )
     exact, adaptive = _dual_mode_assets(tmp_path)
-    monkeypatch.setattr("src.core.template_format_executor.resolve_origin_runtime_style_asset", lambda *_a, **_k: exact)
+    monkeypatch.setattr("src.origin.style_registry.resolve_origin_runtime_style_asset", lambda *_a, **_k: exact)
     def unexpected_adaptive_resolution(*_args, **_kwargs):
         pytest.fail("A matching fixed OTPU route must not resolve the unused adaptive asset")
 
-    monkeypatch.setattr("src.core.template_format_executor.resolve_origin_adaptive_style_asset", unexpected_adaptive_resolution)
+    monkeypatch.setattr("src.origin.style_registry.resolve_origin_adaptive_style_asset", unexpected_adaptive_resolution)
 
     decision, selected = _resolve_origin_style_execution_route(tmp_path, product, requested_mode="auto")
 
@@ -7332,8 +7332,8 @@ def test_auto_style_route_uses_oth_json_only_for_cardinality_mismatch(tmp_path: 
     )
     product = _dual_mode_ftir_product(tmp_path, processed, ["A", "B"])
     exact, adaptive = _dual_mode_assets(tmp_path)
-    monkeypatch.setattr("src.core.template_format_executor.resolve_origin_runtime_style_asset", lambda *_a, **_k: exact)
-    monkeypatch.setattr("src.core.template_format_executor.resolve_origin_adaptive_style_asset", lambda *_a, **_k: adaptive)
+    monkeypatch.setattr("src.origin.style_registry.resolve_origin_runtime_style_asset", lambda *_a, **_k: exact)
+    monkeypatch.setattr("src.origin.style_registry.resolve_origin_adaptive_style_asset", lambda *_a, **_k: adaptive)
 
     decision, selected = _resolve_origin_style_execution_route(tmp_path, product, requested_mode="auto")
 
@@ -7354,8 +7354,8 @@ def test_explicit_otpu_never_falls_back_to_oth_json(tmp_path: Path, monkeypatch)
     )
     product = _dual_mode_ftir_product(tmp_path, processed, ["A", "B"])
     exact, adaptive = _dual_mode_assets(tmp_path)
-    monkeypatch.setattr("src.core.template_format_executor.resolve_origin_runtime_style_asset", lambda *_a, **_k: exact)
-    monkeypatch.setattr("src.core.template_format_executor.resolve_origin_adaptive_style_asset", lambda *_a, **_k: adaptive)
+    monkeypatch.setattr("src.origin.style_registry.resolve_origin_runtime_style_asset", lambda *_a, **_k: exact)
+    monkeypatch.setattr("src.origin.style_registry.resolve_origin_adaptive_style_asset", lambda *_a, **_k: adaptive)
 
     decision, selected = _resolve_origin_style_execution_route(tmp_path, product, requested_mode="otpu")
 
@@ -7374,13 +7374,13 @@ def test_explicit_oth_json_allows_candidate_resolution(tmp_path: Path, monkeypat
     product = _dual_mode_ftir_product(tmp_path, processed, ["A"])
     _exact, adaptive = _dual_mode_assets(tmp_path)
     captured: dict[str, object] = {}
-    monkeypatch.setattr("src.core.template_format_executor.resolve_origin_runtime_style_asset", lambda *_a, **_k: None)
+    monkeypatch.setattr("src.origin.style_registry.resolve_origin_runtime_style_asset", lambda *_a, **_k: None)
 
     def resolve_adaptive(*_args, **kwargs):
         captured.update(kwargs)
         return adaptive
 
-    monkeypatch.setattr("src.core.template_format_executor.resolve_origin_adaptive_style_asset", resolve_adaptive)
+    monkeypatch.setattr("src.origin.style_registry.resolve_origin_adaptive_style_asset", resolve_adaptive)
 
     decision, selected = _resolve_origin_style_execution_route(tmp_path, product, requested_mode="oth-json")
 
@@ -7398,8 +7398,8 @@ def test_explicit_oth_json_blocks_unpaired_numeric_source(tmp_path: Path, monkey
     )
     product = _dual_mode_ftir_product(tmp_path, processed, ["A"])
     _exact, adaptive = _dual_mode_assets(tmp_path)
-    monkeypatch.setattr("src.core.template_format_executor.resolve_origin_runtime_style_asset", lambda *_a, **_k: None)
-    monkeypatch.setattr("src.core.template_format_executor.resolve_origin_adaptive_style_asset", lambda *_a, **_k: adaptive)
+    monkeypatch.setattr("src.origin.style_registry.resolve_origin_runtime_style_asset", lambda *_a, **_k: None)
+    monkeypatch.setattr("src.origin.style_registry.resolve_origin_adaptive_style_asset", lambda *_a, **_k: adaptive)
 
     decision, selected = _resolve_origin_style_execution_route(tmp_path, product, requested_mode="oth-json")
 

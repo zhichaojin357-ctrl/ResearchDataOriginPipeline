@@ -1,15 +1,65 @@
 from __future__ import annotations
 
+import functools
 import os
+import sys
 import tempfile
+from importlib.abc import MetaPathFinder
 from pathlib import Path
 
 import pytest
 
 
+def _origin_disabled_for_tests() -> bool:
+    return (
+        os.environ.get("RESEARCHDATAORIGINPIPELINE_DISABLE_ORIGIN") == "1"
+        or os.environ.get("GROUPMEETINGAUTOPPT_DISABLE_ORIGIN") == "1"
+    )
+
+
+class _OriginProTestGuardFinder(MetaPathFinder):
+    """Fail closed if a test attempts to import real originpro while disabled."""
+
+    def find_spec(self, fullname: str, path=None, target=None):
+        if (
+            (fullname == "originpro" or fullname.startswith("originpro."))
+            and _origin_disabled_for_tests()
+        ):
+            raise RuntimeError(
+                "Test attempted to import real originpro while Origin is disabled for tests."
+            )
+        return None
+
+
+def _install_origin_test_guardrails() -> None:
+    if not any(isinstance(finder, _OriginProTestGuardFinder) for finder in sys.meta_path):
+        sys.meta_path.insert(0, _OriginProTestGuardFinder())
+    try:
+        import win32com.client as win32_client
+    except ImportError:
+        return
+    for attr in ("Dispatch", "DispatchEx"):
+        original = getattr(win32_client, attr, None)
+        if original is None or getattr(original, "_rdop_origin_guard", False):
+            continue
+
+        @functools.wraps(original)
+        def _guarded_dispatch(dispatch_name, *args, _orig=original, _attr=attr, **kwargs):
+            if _origin_disabled_for_tests() and "origin" in str(dispatch_name).casefold():
+                raise RuntimeError(
+                    f"Test attempted to launch real Origin COM via win32com.client.{_attr}({dispatch_name!r}) "
+                    "while Origin is disabled for tests."
+                )
+            return _orig(dispatch_name, *args, **kwargs)
+
+        _guarded_dispatch._rdop_origin_guard = True  # type: ignore[attr-defined]
+        setattr(win32_client, attr, _guarded_dispatch)
+
+
 def pytest_configure() -> None:
     os.environ.setdefault("RESEARCHDATAORIGINPIPELINE_DISABLE_ORIGIN", "1")
     os.environ.setdefault("GROUPMEETINGAUTOPPT_DISABLE_ORIGIN", "1")
+    _install_origin_test_guardrails()
 
 
 @pytest.fixture

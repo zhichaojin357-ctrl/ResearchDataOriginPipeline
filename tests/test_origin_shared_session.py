@@ -208,3 +208,17 @@ def test_external_origin_launch_terminates_only_unambiguous_leftover_and_release
         with launch_err.window(timeout_seconds=0.05):
             raise RuntimeError("boom")
     assert len(released) == 3
+
+
+def test_unmocked_origin_launch_is_blocked_by_test_guardrail(monkeypatch: pytest.MonkeyPatch) -> None:
+    from contextlib import nullcontext
+
+    monkeypatch.setattr(operations, "_origin_launch_lock", lambda: nullcontext())
+    monkeypatch.setattr(operations, "_acquire_origin_slot", lambda: (lambda: None))
+    monkeypatch.setattr(operations, "origin_process_ids", lambda: set())
+    with pytest.raises(RuntimeError, match="while Origin is disabled for tests"):
+        connect_origin(entrypoint="Origin.Application", isolated=True, visible=False)
+
+    import importlib
+    with pytest.raises(RuntimeError, match="real originpro while Origin is disabled"):
+        importlib.import_module("originpro")

@@ -109,6 +109,15 @@ from src.origin.template_format import (
 from src.origin.text_format import origin_bold_text
 from src.origin.user_style import ResolvedPlotStyle, apply_resolved_style_overrides
 from src.processors.base import safe_name
+from src.core import origin_runtime as _origin_runtime_mod
+from src.core import origin_style_assets as _origin_style_assets_mod
+from src.core import template_numeric as _template_numeric_mod
+from src.core import template_product_builder as _template_product_builder_mod
+from src.origin import conformance as _origin_conformance_mod
+from src.origin import operations as _origin_operations_mod
+from src.origin import style_mimic as _origin_style_mimic_mod
+from src.origin import style_registry as _origin_style_registry_mod
+from src.origin import user_style as _origin_user_style_mod
 
 
 TEMPLATE_FORMAT_SCOPE = "template_format_products"
@@ -808,7 +817,7 @@ def _resolve_origin_style_execution_route(
         )
 
     try:
-        exact_asset = resolve_origin_runtime_style_asset(
+        exact_asset = _origin_style_registry_mod.resolve_origin_runtime_style_asset(
             project_root,
             product.product_key,
         )
@@ -844,7 +853,7 @@ def _resolve_origin_style_execution_route(
         if not adaptive_resolved:
             adaptive_resolved = True
             try:
-                adaptive_asset = resolve_origin_adaptive_style_asset(
+                adaptive_asset = _origin_style_registry_mod.resolve_origin_adaptive_style_asset(
                     project_root,
                     product.product_key,
                     allow_candidate=mode == "oth-json",
@@ -1496,7 +1505,7 @@ def _export_template_base_product_with_origin_impl(
             runtime_debug = runtime / "debug"
             runtime_template_debug = runtime_debug / "template_preview.png"
             runtime_generated_debug = runtime_debug / "generated_preview.png"
-            operations = connect_origin(entrypoint="Origin.Application", isolated=True, visible=False)
+            operations = _origin_operations_mod.connect_origin(entrypoint="Origin.Application", isolated=True, visible=False)
             if (
                 style_asset is not None
                 and style_asset.runtime_asset_kind == "otpu"
@@ -1575,7 +1584,7 @@ def _export_template_base_product_with_origin_impl(
             if not runtime_reference.is_file():
                 return {"ok": False, "message": "Template OPJU copy was not available.", "template_format_plan": plan.to_dict()}
 
-            exemplar_snapshot = extract_style_snapshot(operations, runtime_reference)
+            exemplar_snapshot = _origin_style_mimic_mod.extract_style_snapshot(operations, runtime_reference)
             exemplar_style = exemplar_snapshot.to_dict()
             graph_name = str(exemplar_snapshot.graph_page or "")
             if not graph_name:
@@ -1597,11 +1606,11 @@ def _export_template_base_product_with_origin_impl(
             operations.export_graph(graph_name, runtime_reference_png, "png", dpi=style.export_dpi)
             operations.export_graph(graph_name, runtime_template_debug, "png", dpi=style.export_dpi)
             operations.new_project()
-            exemplar_snapshot = extract_style_snapshot(operations, runtime_reference)
+            exemplar_snapshot = _origin_style_mimic_mod.extract_style_snapshot(operations, runtime_reference)
             exemplar_style = exemplar_snapshot.to_dict()
             graph_name = str(exemplar_snapshot.graph_page or graph_name)
             reference_data_snapshot = (
-                read_graph_data_snapshot(
+                _origin_style_assets_mod.read_graph_data_snapshot(
                     operations,
                     graph_name,
                     source_label=runtime_reference.name,
@@ -1671,7 +1680,7 @@ def _export_template_base_product_with_origin_impl(
                     style,
                     template_axis_titles=exemplar_snapshot.audit_string_values,
                 )
-                apply_resolved_style_overrides(operations, graph_name, style)
+                _origin_user_style_mod.apply_resolved_style_overrides(operations, graph_name, style)
             if preserve_exemplar_style:
                 legend_policy: dict[str, object] = {
                     "mode": "template_legend_object_preserved",
@@ -1733,7 +1742,7 @@ def _export_template_base_product_with_origin_impl(
                     xrd_card_label_policy=xrd_card_label_policy if xrd_keep_line_legend else None,
                     xrd_standard_card_reference_sticks_present=xrd_keep_line_legend,
                 )
-            legend_layout = avoid_native_legend_overlap(operations, graph_name)
+            legend_layout = _origin_operations_mod.avoid_native_legend_overlap(operations, graph_name)
             if not getattr(legend_layout, "ok", False):
                 return {
                     "ok": False,
@@ -1752,7 +1761,7 @@ def _export_template_base_product_with_origin_impl(
             pages = operations.list_worksheets().payload.get("pages", [])
             graph_pages = [str(item["name"]) for item in pages if item.get("type") == "graph"]
             reopened_graph = graph_name if graph_name in graph_pages else (graph_pages[0] if graph_pages else graph_name)
-            product_snapshot = read_graph_style_snapshot(
+            product_snapshot = _origin_style_mimic_mod.read_graph_style_snapshot(
                 operations,
                 reopened_graph,
                 source_label=product.origin_file.name,
@@ -1760,7 +1769,7 @@ def _export_template_base_product_with_origin_impl(
                 prefer_custom_rgb=product.product_key == "Mott-Schottky",
             )
             product_data_snapshot = (
-                read_graph_data_snapshot(
+                _origin_style_assets_mod.read_graph_data_snapshot(
                     operations,
                     reopened_graph,
                     source_label=runtime_origin.name,
@@ -1783,7 +1792,7 @@ def _export_template_base_product_with_origin_impl(
                     ],
                 }
             )
-            conformance = compare_style_snapshots(
+            conformance = _origin_conformance_mod.compare_style_snapshots(
                 exemplar_snapshot,
                 product_snapshot,
                 required_line_width_pt=None if preserve_exemplar_style else style.line_width_pt,
@@ -1791,7 +1800,7 @@ def _export_template_base_product_with_origin_impl(
             )
             strict_readback = _strict_style_readback(product_snapshot.to_dict())
             png = operations.export_graph(reopened_graph, runtime_preview_png, "png", dpi=style.export_dpi)
-            tif = _export_native_tif_with_physical_validation(
+            tif = _template_product_builder_mod._export_native_tif_with_physical_validation(
                 operations,
                 reopened_graph,
                 runtime_tif,
@@ -1904,7 +1913,7 @@ def _export_template_base_product_with_origin_impl(
             except Exception as exc:
                 close_exception = f"{type(exc).__name__}: {exc}"
         try:
-            cleanup_result = _cleanup_origin_runtime_directory(runtime_cleanup_path)
+            cleanup_result = _origin_runtime_mod.cleanup_origin_runtime_directory(runtime_cleanup_path)
         except Exception as exc:
             cleanup_result = {
                 "ok": False,
@@ -2139,7 +2148,7 @@ def _export_template_snapshot_fallback_product_with_origin(
                 "exemplar_style": exemplar_snapshot.to_dict(),
             }
 
-    if not apply_style_snapshot(
+    if not _origin_style_mimic_mod.apply_style_snapshot(
         operations,
         graph_name,
         exemplar_snapshot,
@@ -2168,7 +2177,7 @@ def _export_template_snapshot_fallback_product_with_origin(
             style,
             template_axis_titles=getattr(exemplar_snapshot, "audit_string_values", {}),
         )
-        apply_resolved_style_overrides(operations, graph_name, style)
+        _origin_user_style_mod.apply_resolved_style_overrides(operations, graph_name, style)
     if not preserve_exemplar_style and hasattr(operations, "set_axis_and_tick_visibility"):
         operations.set_axis_and_tick_visibility(
             graph_name,
@@ -2222,7 +2231,7 @@ def _export_template_snapshot_fallback_product_with_origin(
     )
     operations.run_labtalk(f'win -a "{quote_labtalk(graph_name)}"; title.show=0;')
 
-    legend_layout = avoid_native_legend_overlap(operations, graph_name)
+    legend_layout = _origin_operations_mod.avoid_native_legend_overlap(operations, graph_name)
     if not getattr(legend_layout, "ok", False):
         return {
             "ok": False,
@@ -2255,17 +2264,17 @@ def _export_template_snapshot_fallback_product_with_origin(
     pages = operations.list_worksheets().payload.get("pages", [])
     graph_pages = [str(item["name"]) for item in pages if item.get("type") == "graph"]
     reopened_graph = graph_name if graph_name in graph_pages else (graph_pages[0] if graph_pages else graph_name)
-    product_snapshot = read_graph_style_snapshot(
+    product_snapshot = _origin_style_mimic_mod.read_graph_style_snapshot(
         operations,
         reopened_graph,
         source_label=product.origin_file.name,
         graph_pages=graph_pages,
         prefer_custom_rgb=product.product_key == "Mott-Schottky",
     )
-    conformance = compare_style_snapshots(exemplar_snapshot, product_snapshot, required_line_width_pt=style.line_width_pt)
+    conformance = _origin_conformance_mod.compare_style_snapshots(exemplar_snapshot, product_snapshot, required_line_width_pt=style.line_width_pt)
     strict_readback = _strict_style_readback(product_snapshot.to_dict())
     png = operations.export_graph(reopened_graph, runtime_preview_png, "png", dpi=style.export_dpi)
-    tif = _export_native_tif_with_physical_validation(
+    tif = _template_product_builder_mod._export_native_tif_with_physical_validation(
         operations,
         reopened_graph,
         runtime_tif,
@@ -2572,7 +2581,7 @@ def _export_verified_graph_template_product_with_origin(
             "post_plot_style": post_plot_style,
         }
     render_refresh = _refresh_graph_for_export(operations, graph_name)
-    legend_layout = avoid_native_legend_overlap(operations, graph_name)
+    legend_layout = _origin_operations_mod.avoid_native_legend_overlap(operations, graph_name)
     if not getattr(legend_layout, "ok", False):
         return {
             "ok": False,
@@ -2620,7 +2629,7 @@ def _export_verified_graph_template_product_with_origin(
             "template_format_plan": plan_payload,
             "available_graph_pages": graph_pages,
         }
-    product_snapshot = read_graph_style_snapshot(
+    product_snapshot = _origin_style_mimic_mod.read_graph_style_snapshot(
         operations,
         graph_name,
         source_label=product.origin_file.name,
@@ -2663,7 +2672,7 @@ def _export_verified_graph_template_product_with_origin(
                 "photocurrent_axis_titles": product_axis_titles,
             }
     strict_readback = _strict_style_readback(product_style)
-    conformance = compare_style_snapshots(
+    conformance = _origin_conformance_mod.compare_style_snapshots(
         _verified_otpu_conformance_reference(product.product_key, reference_style, product_style),
         product_snapshot,
         required_line_width_pt=_verified_otpu_required_line_width_pt(
@@ -2689,12 +2698,12 @@ def _export_verified_graph_template_product_with_origin(
             "conformance": conformance,
             "product_style": product_style,
         }
-    current_data_snapshot = read_graph_data_snapshot(
+    current_data_snapshot = _origin_style_assets_mod.read_graph_data_snapshot(
         operations,
         graph_name,
         source_label=product.origin_file.name,
     )
-    current_data_validation = _validate_verified_current_data(
+    current_data_validation = _template_numeric_mod._validate_verified_current_data(
         product.product_key,
         validation_rows,
         list(binding["xy_ranges"]),
@@ -2746,7 +2755,7 @@ def _export_verified_graph_template_product_with_origin(
             "xps_plot_style_validation": xps_plot_style_validation,
         }
     png = operations.export_graph(graph_name, runtime_png, "png", dpi=style.export_dpi)
-    tif = _export_native_tif_with_physical_validation(
+    tif = _template_product_builder_mod._export_native_tif_with_physical_validation(
         operations,
         graph_name,
         runtime_tif,
@@ -5301,7 +5310,7 @@ def _populate_verified_otpu_workbook(
         }
 
     if product.product_key == "EPR":
-        processed = _prepare_template_epr_origin_processed_workbook(operations, product)
+        processed = _template_product_builder_mod._prepare_template_epr_origin_processed_workbook(operations, product)
         if not processed.get("ok"):
             return {
                 "ok": False,
@@ -6079,7 +6088,7 @@ def _update_verified_uvvis_fixed_legend(
             "visible_plot_indices": list(visible_indices),
             "label_count": len(labels),
         }
-    written = update_native_legend(
+    written = _origin_operations_mod.update_native_legend(
         operations, graph_name,
         [labels[index - 1] for index in visible_indices],
         plot_indices=visible_indices,
@@ -6734,7 +6743,7 @@ def _apply_verified_otpu_post_plot_style(
                 "ok": False,
                 "message": "Verified Raman OTPU runtime must not apply an OTH asset.",
             }
-        snapshot_applied = apply_style_snapshot(
+        snapshot_applied = _origin_style_mimic_mod.apply_style_snapshot(
             operations,
             graph_name,
             reference_style,
@@ -6804,7 +6813,7 @@ def _apply_verified_otpu_post_plot_style(
                 "ok": False,
                 "message": "Verified Mott-Schottky plot styles require the reviewed data snapshot.",
             }
-        snapshot_applied = apply_style_snapshot(
+        snapshot_applied = _origin_style_mimic_mod.apply_style_snapshot(
             operations,
             graph_name,
             reference_style,
@@ -6874,7 +6883,7 @@ def _apply_verified_otpu_post_plot_style(
                 theme,
                 "Verified photocurrent OTH application failed.",
             )
-        snapshot_applied = apply_style_snapshot(
+        snapshot_applied = _origin_style_mimic_mod.apply_style_snapshot(
             operations,
             graph_name,
             reference_style,
@@ -6944,7 +6953,7 @@ def _apply_verified_otpu_post_plot_style(
                 theme,
                 f"Verified {product.product_key} OTH application failed.",
             )
-        snapshot_applied = apply_style_snapshot(
+        snapshot_applied = _origin_style_mimic_mod.apply_style_snapshot(
             operations,
             graph_name,
             reference_style,
@@ -7017,7 +7026,7 @@ def _apply_verified_otpu_post_plot_style(
     theme = operations.apply_graph_theme(graph_name, runtime_theme)
     if not getattr(theme, "ok", False):
         return _verified_otpu_failure(theme, "Verified EIS OTH application failed.")
-    snapshot_applied = apply_style_snapshot(
+    snapshot_applied = _origin_style_mimic_mod.apply_style_snapshot(
         operations,
         graph_name,
         reference_style,
@@ -7307,7 +7316,7 @@ def _validate_verified_bet_current_data(
     xy_ranges: list[dict[str, int]],
     graph_snapshot: dict[str, object],
 ) -> dict[str, object]:
-    return _validate_verified_current_data("BET", rows, xy_ranges, graph_snapshot)
+    return _template_numeric_mod._validate_verified_current_data("BET", rows, xy_ranges, graph_snapshot)
 
 
 def _populate_adaptive_xps_in_situ_workbooks(
@@ -7502,7 +7511,7 @@ def _export_saved_format_theme_product_with_origin(
             "status": "not_required",
         }
         if selected_oth_json and product.product_key == "EPR":
-            adaptive_epr_processing = _prepare_template_epr_origin_processed_workbook(
+            adaptive_epr_processing = _template_product_builder_mod._prepare_template_epr_origin_processed_workbook(
                 operations,
                 product,
             )
@@ -7738,7 +7747,7 @@ def _export_saved_format_theme_product_with_origin(
         adaptive_snapshot_style_applied = bool(
             selected_oth_json
             and saved_style_snapshot
-            and apply_style_snapshot(
+            and _origin_style_mimic_mod.apply_style_snapshot(
                 operations,
                 graph_name,
                 saved_style_snapshot,
@@ -8210,9 +8219,9 @@ def _export_saved_format_theme_product_with_origin(
         )
         render_refresh = _refresh_graph_for_export(operations, graph_name)
         legend_layout = (
-            avoid_native_legend_overlap(operations, graph_name, zero_based_column_plot=len(plot_pairs))
+            _origin_operations_mod.avoid_native_legend_overlap(operations, graph_name, zero_based_column_plot=len(plot_pairs))
             if adaptive_xrd
-            else avoid_native_legend_overlap(operations, graph_name)
+            else _origin_operations_mod.avoid_native_legend_overlap(operations, graph_name)
         )
         if not getattr(legend_layout, "ok", False):
             return {
@@ -8272,7 +8281,7 @@ def _export_saved_format_theme_product_with_origin(
             }
         reopened_graph = matching_graph_pages[0]
         try:
-            snapshot = read_graph_style_snapshot(
+            snapshot = _origin_style_mimic_mod.read_graph_style_snapshot(
                 operations,
                 reopened_graph,
                 source_label=product.origin_file.name,
@@ -8366,7 +8375,7 @@ def _export_saved_format_theme_product_with_origin(
             "XPS_non_in_situ",
             "XRD",
         }:
-            current_data_snapshot = read_graph_data_snapshot(
+            current_data_snapshot = _origin_style_assets_mod.read_graph_data_snapshot(
                 operations,
                 reopened_graph,
                 source_label=product.origin_file.name,
@@ -8392,7 +8401,7 @@ def _export_saved_format_theme_product_with_origin(
                     "template_format_plan": plan.to_dict(),
                     "current_data_snapshot": current_data_snapshot,
                 }
-            current_data_validation = _validate_verified_current_data(
+            current_data_validation = _template_numeric_mod._validate_verified_current_data(
                 product.product_key,
                 rows,
                 validation_ranges,
@@ -8681,7 +8690,7 @@ def _export_saved_format_theme_product_with_origin(
             if product.product_key in {"BET", "photocurrent", "UV-vis DRS", "Tauc"}
             else reference_style_snapshot
         )
-        conformance = compare_style_snapshots(
+        conformance = _origin_conformance_mod.compare_style_snapshots(
             conformance_reference,
             snapshot,
             required_line_width_pt=_verified_otpu_required_line_width_pt(
@@ -8735,7 +8744,7 @@ def _export_saved_format_theme_product_with_origin(
             else "saved_style_snapshot"
         )
         png = operations.export_graph(reopened_graph, runtime_png, "png", dpi=style.export_dpi)
-        tif = _export_native_tif_with_physical_validation(
+        tif = _template_product_builder_mod._export_native_tif_with_physical_validation(
             operations,
             reopened_graph,
             runtime_tif,
@@ -8957,7 +8966,7 @@ def _export_external_reference_preview_if_requested(
     exported = operations.export_graph(graph_name, runtime_reference_png, "png", dpi=style.export_dpi)
     snapshot_payload: dict[str, object] = {}
     try:
-        snapshot_payload = read_graph_style_snapshot(
+        snapshot_payload = _origin_style_mimic_mod.read_graph_style_snapshot(
             operations,
             graph_name,
             source_label=source.name,
@@ -9779,7 +9788,7 @@ def _apply_adaptive_xps_in_situ_text_policy(
             removed.append(object_name)
     measured_plot_indices = [1 + sample_index * 7 for sample_index in range(sample_count)]
     legend_font_size = _reviewed_template_legend_font_size(style_snapshot, style)
-    native_legend = update_native_legend(
+    native_legend = _origin_operations_mod.update_native_legend(
         operations, graph_name, sample_labels, plot_indices=measured_plot_indices,
     )
     _style_graph_object(
@@ -9872,7 +9881,7 @@ def _apply_adaptive_xps_non_in_situ_text_policy(
             removed.append(object_name)
     measured_plot_indices = [7 + sample_index * 9 for sample_index in range(sample_count)]
     legend_font_size = _reviewed_template_legend_font_size(style_snapshot, style)
-    native_legend = update_native_legend(
+    native_legend = _origin_operations_mod.update_native_legend(
         operations, graph_name, sample_labels, plot_indices=measured_plot_indices,
     )
     _style_graph_object(
@@ -9956,7 +9965,7 @@ def _apply_reviewed_template_plot_policy(
             "legend_entries": entries,
         }
     legend_font_size = _reviewed_template_legend_font_size(snapshot, style)
-    legend_com_text_refreshed = update_native_legend(
+    legend_com_text_refreshed = _origin_operations_mod.update_native_legend(
         operations, graph_name, entries, plot_indices=visible_indices,
     ).ok
     _style_graph_object(
@@ -10017,7 +10026,7 @@ def _refresh_reviewed_template_legend_com_text(
     entries = _plain_text_legend_entries(product)
     if len(entries) != len(visible_indices):
         return False
-    return update_native_legend(
+    return _origin_operations_mod.update_native_legend(
         operations, graph_name, entries, plot_indices=visible_indices,
     ).ok
 
@@ -10078,7 +10087,7 @@ def _update_eis_native_legend(
                     "plot_index": plot_index,
                 }
             visibility_commands.append(command)
-    updated = update_native_legend(
+    updated = _origin_operations_mod.update_native_legend(
         operations, graph_name, entries, plot_indices=visible_indices,
     )
     font_size = _reviewed_template_legend_font_size(snapshot, style)
@@ -10665,7 +10674,7 @@ def _apply_adaptive_dynamic_legend_policy(
                 "plot_index": index,
             }
         visibility_commands.append(command)
-    native_legend = update_native_legend(
+    native_legend = _origin_operations_mod.update_native_legend(
         operations, graph_name, entries,
         plot_indices=range(1, len(entries) + 1),
     )
@@ -10803,7 +10812,7 @@ def _apply_adaptive_bet_oth_json_text_policy(
         )
         for label in _plain_text_legend_entries(product)
     ]
-    legend_written = update_native_legend(
+    legend_written = _origin_operations_mod.update_native_legend(
         operations, graph_name, entries,
         plot_indices=range(1, len(entries) + 1),
     ).ok
@@ -11031,7 +11040,7 @@ def _apply_adaptive_ftir_oth_json_text_policy(
             str(headers[y_col - 1])[: -len("_transmittance")]
             for _x_col, y_col in pairs
         ]
-    written = update_native_legend(
+    written = _origin_operations_mod.update_native_legend(
         operations, graph_name, _ftir_native_legend_labels(entries),
         plot_indices=range(1, len(entries) + 1),
     ).ok
@@ -11079,7 +11088,7 @@ def _apply_adaptive_photocurrent_oth_json_text_policy(
         }
     _apply_exemplar_axis_title_text(operations, graph_name, snapshot)
     entries = _plain_text_legend_entries(product)
-    written = update_native_legend(
+    written = _origin_operations_mod.update_native_legend(
         operations, graph_name, entries,
         plot_indices=range(1, len(entries) + 1),
     ).ok
@@ -12620,7 +12629,7 @@ def _update_template_native_legend(
     entries: list[str],
     style: ResolvedPlotStyle,
 ) -> None:
-    result = update_native_legend(operations, graph_name, entries)
+    result = _origin_operations_mod.update_native_legend(operations, graph_name, entries)
     if not getattr(result, "ok", False):
         raise RuntimeError(getattr(result, "message", "native legend update failed"))
     _style_graph_object(
@@ -12803,7 +12812,7 @@ def _apply_xrd_standard_card_legend_and_label(
         index for index, (_csv_index, header) in enumerate(plotted_headers, start=1)
         if not is_template_xrd_reference_stick_header(header)
     ]
-    native_legend = update_native_legend(
+    native_legend = _origin_operations_mod.update_native_legend(
         operations, graph_name, labels, plot_indices=sample_plot_indices,
     )
     linked_text = str(getattr(native_legend, "payload", {}).get("text") or "")
@@ -13328,7 +13337,7 @@ def _update_verified_pl_legend(
         or len({label.casefold() for label in labels}) != len(labels)
     ):
         return {"applied": False, "reason": "pl_legend_requires_nonempty_unique_current_values"}
-    if not update_native_legend(
+    if not _origin_operations_mod.update_native_legend(
         operations, graph_name, labels,
         plot_indices=range(1, len(labels) + 1),
     ).ok:
@@ -13444,7 +13453,7 @@ def _update_verified_raman_label_objects(
         ), "ok", False))
 
     def _native(layer_index: int, plot_index: int, label: str, target_name: str) -> bool:
-        generated = update_native_legend(
+        generated = _origin_operations_mod.update_native_legend(
             operations, graph_name, [label], plot_indices=[plot_index], layer_index=layer_index,
         )
         if not getattr(generated, "ok", False):
@@ -13477,7 +13486,7 @@ def _update_verified_raman_label_objects(
     if not _restore(layer2, "Text1", text1_snapshot, left=sample_geometry["left"], centered_top=centered_top):
         return {"applied": False, "reason": "raman_native_legend_layout_restore_failed"}
 
-    if not update_native_legend(
+    if not _origin_operations_mod.update_native_legend(
         operations, graph_name, [labels[0]], plot_indices=[1], layer_index=1,
     ).ok or not _restore(layer1, "Legend", legend_snapshot):
         return {"applied": False, "reason": "raman_native_legend_generation_failed"}
@@ -13510,7 +13519,7 @@ def _update_verified_photocurrent_legend(
             "applied": False,
             "reason": "photocurrent_legend_requires_three_nonempty_unique_current_labels",
         }
-    if not update_native_legend(
+    if not _origin_operations_mod.update_native_legend(
         operations, graph_name, labels,
         plot_indices=range(1, len(labels) + 1),
     ).ok:
@@ -13539,7 +13548,7 @@ def _update_verified_ftir_legend(
             "applied": False,
             "reason": "ftir_legend_requires_exact_reviewed_series_labels",
         }
-    if not update_native_legend(
+    if not _origin_operations_mod.update_native_legend(
         operations, graph_name, _ftir_native_legend_labels(labels),
         plot_indices=range(1, len(labels) + 1),
     ).ok:
