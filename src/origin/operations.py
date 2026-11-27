@@ -276,6 +276,14 @@ def run_origin_jobs(jobs: list, *, max_workers: int = 1) -> list:
     import queue
     import threading
 
+    try:
+        # Importing pythoncom initialises COM for the importing thread.  Do it
+        # here so the caller keeps a COM apartment for its own later Origin
+        # work (e.g. the DRS/Tauc bundle) even when workers import it first.
+        import pythoncom  # noqa: F401
+    except ImportError:  # pragma: no cover - non-Windows
+        pass
+
     pending: "queue.SimpleQueue[int]" = queue.SimpleQueue()
     for index in range(len(jobs)):
         pending.put(index)

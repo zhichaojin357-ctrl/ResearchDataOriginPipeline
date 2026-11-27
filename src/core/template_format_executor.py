@@ -78,7 +78,6 @@ from src.core.template_product_builder import (
 from src.origin.conformance import compare_style_snapshots
 from src.origin.embedded_template_snapshots import embedded_template_snapshot
 from src.origin.operations import (
-    ORIGIN_MAX_CONCURRENT_INSTANCES,
     avoid_native_legend_overlap,
     connect_origin,
     quote_labtalk,
@@ -225,8 +224,11 @@ class TemplateFormatExecutorOptions:
     style_replay_report: Path | None = None
     origin_style_mode: str = "auto"
     uvvis_bundle: bool = False
-    # 0 = automatic: one task-owned Origin per product, up to the slot limit.
-    origin_workers: int = 0
+    # Parallel task-owned Origin processes for product export.  One shared
+    # process is the default: launches are serialized for PID ownership, so
+    # parallel workers only pay off for large batches (measured: 6 products
+    # 33 s sequential vs 30 s with 3 workers; 2 products + bundle 26 s vs 37 s).
+    origin_workers: int = 1
 
 
 def build_template_product_builder_options(options: TemplateFormatExecutorOptions) -> TemplateProductBuilderOptions:
@@ -257,7 +259,7 @@ def build_template_product_builder_options(options: TemplateFormatExecutorOption
         only_type=options.only_type,
         style_replay_report=options.style_replay_report,
         origin_style_mode=options.origin_style_mode,
-        origin_workers=options.origin_workers if options.origin_workers > 0 else ORIGIN_MAX_CONCURRENT_INSTANCES,
+        origin_workers=max(1, int(options.origin_workers or 1)),
     )
 
 

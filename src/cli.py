@@ -133,8 +133,8 @@ def build_parser() -> argparse.ArgumentParser:
     template_format.add_argument(
         "--origin-workers",
         type=int,
-        default=0,
-        help="parallel task-owned Origin processes for product export (default: automatic, at most 5)",
+        default=1,
+        help="parallel task-owned Origin processes for product export (default 1 shared process; at most 5)",
     )
     template_format.add_argument(
         "--origin-style-mode",
@@ -574,7 +574,7 @@ def main(argv: list[str] | None = None) -> int:
                 style_replay_report=args.style_replay_report,
                 origin_style_mode=args.origin_style_mode,
                 uvvis_bundle=bool(args.uvvis_bundle),
-                origin_workers=int(args.origin_workers or 0),
+                origin_workers=int(args.origin_workers or 1),
             ),
         )
         print(f"run_root={result['run_root']}")
