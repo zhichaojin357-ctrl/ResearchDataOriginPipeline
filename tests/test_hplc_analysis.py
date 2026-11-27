@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+import src.core.hplc.repeats as repeats_module
 import src.core.hplc_analysis as analysis
 
 
@@ -164,13 +165,13 @@ def test_repeat_groups_reuse_sequence_comparison_and_exclude_distant_dates(confi
             record["result_set_folder"] = f"result-{result_set}"
             records.append(record)
     comparisons = []
-    original = analysis.SequenceMatcher
+    original = repeats_module.SequenceMatcher
 
     def counted(*args, **kwargs):
         comparisons.append((args[1], args[2]))
         return original(*args, **kwargs)
 
-    monkeypatch.setattr(analysis, "SequenceMatcher", counted)
+    monkeypatch.setattr(repeats_module, "SequenceMatcher", counted)
     groups, evidence, edges, uncertain = analysis._assign_repeat_groups(records, config)
 
     assert len(comparisons) == 1
