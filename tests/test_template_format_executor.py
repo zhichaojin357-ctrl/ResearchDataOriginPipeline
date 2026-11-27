@@ -4263,7 +4263,16 @@ def test_embedded_snapshot_eis_axis_range_uses_processed_csv_bounds(tmp_path: Pa
     assert axis["y_min"] == 0.0
     assert 105 < float(axis["x_max"]) < 106
     assert 34 < float(axis["y_max"]) < 35
-    assert ops.commands == []
+    assert ops.commands == ['win -a "Graph1"; layer.x.label.divideBy=1; layer.y.label.divideBy=1;']
+    assert result["tick_label_divide_by"] == 1
+    assert result["template_aspect_ratio_applied"] is False
+
+    ops = _FakeAxisOps()
+    reference = {"layout_values": {"layer.x.from": 0.0, "layer.x.to": 35000.0, "layer.y.from": 0.0, "layer.y.to": 22000.0}}
+    widened = _apply_embedded_snapshot_data_axis_range(ops, "Graph1", product, reference_style_snapshot=reference)
+    assert widened["template_aspect_ratio_applied"] is True
+    axis = ops.axis_calls[0]
+    assert abs(float(axis["y_max"]) - float(axis["x_max"]) * 22000.0 / 35000.0) < 1e-9
 
 
 def test_xrd_direct_label_positions_follow_curve_offsets(tmp_path: Path) -> None:

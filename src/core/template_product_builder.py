@@ -6073,7 +6073,7 @@ def _saved_style_asset_exemplar_readback(
         checks["legend_frame_matches_exemplar"] = _reported_numeric_fields_match(
             exemplar_numeric,
             product_numeric,
-            legend_numeric_fields,
+            _visible_legend_frame_fields(exemplar_numeric, product_numeric, legend_numeric_fields),
         )
     if "legend.bold" in exemplar_numeric or str(exemplar_strings.get("legend.text$") or "").strip():
         checks["legend_bold_matches_exemplar"] = _legend_bold_readback(
@@ -6093,6 +6093,31 @@ def _style_snapshot_payload(snapshot: object) -> dict[str, object]:
     if isinstance(snapshot, OpjuStyleSnapshot):
         return snapshot.to_dict()
     return dict(snapshot) if isinstance(snapshot, dict) else {}
+
+
+def _visible_legend_frame_fields(
+    exemplar: dict[str, object],
+    product: dict[str, object],
+    fields: tuple[str, ...],
+) -> tuple[str, ...]:
+    """Drop colour fields of legend parts that neither graph draws.
+
+    A border colour is invisible when both legends have no border, frame or
+    border line; a fill colour is invisible when neither legend fills its
+    background.  Comparing them would only compare Origin's stored defaults.
+    """
+
+    def off(values: dict[str, object], names: tuple[str, ...]) -> bool:
+        return all(_to_float(values.get(name)) in (None, 0.0) for name in names)
+
+    hidden: set[str] = set()
+    border_parts = ("legend.border", "legend.frame", "legend.lineWidth")
+    if off(exemplar, border_parts) and off(product, border_parts):
+        hidden.add("legend.borderColor")
+    fill_parts = ("legend.fill", "legend.background")
+    if off(exemplar, fill_parts) and off(product, fill_parts):
+        hidden.add("legend.fillColor")
+    return tuple(field for field in fields if field not in hidden)
 
 
 def _reported_numeric_fields_match(

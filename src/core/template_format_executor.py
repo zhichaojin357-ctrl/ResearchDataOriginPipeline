@@ -7030,6 +7030,7 @@ def _apply_verified_otpu_post_plot_style(
         operations,
         graph_name,
         product,
+        reference_style_snapshot=reference_style if isinstance(reference_style, dict) else None,
     )
     if not axis_range_policy.get("applied"):
         return {
@@ -12267,9 +12268,35 @@ def _apply_embedded_snapshot_data_axis_range(
     y_from, y_to = _padded_axis_bounds(y_min, y_max, zero_floor=True)
     if y_max > 0:
         x_to = max(x_to, y_max * 1.75)
+    # Keep the reviewed template's Nyquist frame proportions (reference
+    # 0-35 x 0-22 kOhm) so the semicircles leave the template's legend corner
+    # free; the range is only ever widened to the template ratio.
+    reference_layout = (
+        dict(reference_style_snapshot.get("layout_values") or {})
+        if isinstance(reference_style_snapshot, dict)
+        else {}
+    )
+    ref_x_span = ref_y_span = None
+    ref_bounds = [
+        _snapshot_axis_value(reference_layout, f"layer.{axis}.{end}")
+        for axis in ("x", "y")
+        for end in ("from", "to")
+    ]
+    if None not in ref_bounds and ref_bounds[1] > ref_bounds[0] and ref_bounds[3] > ref_bounds[2]:
+        ref_x_span = ref_bounds[1] - ref_bounds[0]
+        ref_y_span = ref_bounds[3] - ref_bounds[2]
+    if ref_x_span and ref_y_span:
+        y_to = max(y_to, y_from + (x_to - x_from) * ref_y_span / ref_x_span)
     result = set_axis_range(graph_name, x_min=x_from, x_max=x_to, y_min=y_from, y_max=y_to)
     if not getattr(result, "ok", False):
         return {"applied": False, "reason": getattr(result, "message", "set_axis_range_failed")}
+    # The reviewed template stores ohms and divides tick labels by 1000 to
+    # show kOhm; products write kOhm columns, so the ticks must not divide again.
+    divisor = operations.run_labtalk(
+        f'win -a "{quote_labtalk(graph_name)}"; layer.x.label.divideBy=1; layer.y.label.divideBy=1;'
+    )
+    if not getattr(divisor, "ok", False):
+        return {"applied": False, "reason": "eis_kohm_tick_divisor_reset_failed"}
     return {
         "applied": True,
         "method": "eis_all_measured_overlay_bounds_after_embedded_template_style",
@@ -12277,6 +12304,8 @@ def _apply_embedded_snapshot_data_axis_range(
         "x_max": x_to,
         "y_min": y_from,
         "y_max": y_to,
+        "tick_label_divide_by": 1,
+        "template_aspect_ratio_applied": bool(ref_x_span and ref_y_span),
     }
 
 
