@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Iterable, Any
 
+from src.core.template_numeric import _finite_numeric_value as _to_float
 from src.core.epr_jeol import read_xy_xlsx
 from src.core.output_sanitizer import render_output_path
 from src.core.plot_labels import XRD_X_AXIS_TITLE, XRD_Y_AXIS_TITLE
@@ -917,11 +918,3 @@ def _series_sample_name(value: str) -> str:
     return safe_name(value.replace(" ", "_"))
 
 
-def _to_float(value: object) -> float | None:
-    try:
-        if value is None or value == "":
-            return None
-        number = float(value)
-    except (TypeError, ValueError):
-        return None
-    return number if math.isfinite(number) else None

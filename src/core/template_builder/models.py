@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
+from src.core.template_numeric import _finite_numeric_value as _to_float
 from src.core.template_product_common import ProductContext
 from src.origin.user_style import ResolvedPlotStyle
 
@@ -234,16 +235,6 @@ def _number_matches(value: object, expected: float, tolerance: float = 0.01) -> 
         return abs(float(value) - expected) <= tolerance
     except (TypeError, ValueError):
         return False
-
-
-def _to_float(value: object) -> float | None:
-    try:
-        if value is None or value == "":
-            return None
-        number = float(value)
-    except (TypeError, ValueError):
-        return None
-    return number if math.isfinite(number) else None
 
 
 def _list_value(values: list[float], index: int) -> float | None:

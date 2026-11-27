@@ -4,6 +4,7 @@ import math
 from dataclasses import dataclass, field
 from typing import Any
 
+from src.core.template_numeric import _finite_numeric_value as _to_float
 from src.origin.style_mimic import OpjuStyleSnapshot
 
 
@@ -478,11 +479,3 @@ def _within_absolute_tolerance(expected: float, actual: float, tolerance: float)
     return abs(expected - actual) <= tolerance
 
 
-def _to_float(value: object) -> float | None:
-    try:
-        if value is None or value == "":
-            return None
-        number = float(value)
-    except (TypeError, ValueError):
-        return None
-    return number if math.isfinite(number) else None

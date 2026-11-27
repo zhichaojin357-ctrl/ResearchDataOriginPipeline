@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from src.core.template_numeric import _finite_numeric_value as _to_float
 from src.origin.operations import quote_labtalk
 
 
@@ -636,11 +637,3 @@ def _has_real_axis_title(value: object) -> bool:
     return text.casefold() not in placeholders
 
 
-def _to_float(value: object) -> float | None:
-    try:
-        if value is None or value == "":
-            return None
-        number = float(value)
-    except (TypeError, ValueError):
-        return None
-    return number if math.isfinite(number) else None
