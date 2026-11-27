@@ -153,7 +153,8 @@ Origin 运行规则：
 
 - OriginPro 已安装，不得安装、替换或升级 OriginPro。
 - 使用 `Origin.Application`，不得使用 `Origin.ApplicationSI`。
-- 启动前检查现有 Origin 进程；若可能包含用户未保存工作，停止并询问，不得复用、强关或抢占。
+- 用户已打开的 Origin 可以与任务并存：`connect_origin` 用 `Origin.Application` + `DispatchEx` 新建进程，跨进程锁内比对启动前后 PID，只记录并回收本任务新增的进程；不得复用、强关或抢占用户实例。启动窗口内若出现多个新 PID，一律不强制结束。本项目同时运行的任务进程最多 5 个（`RESEARCH_PIPELINE_MAX_ORIGIN` 只能调低）。
+- 同一条命令的多个产品复用本任务的 Origin 会话，每个产品前后都 `NewProject`；`template-format-products` 默认按产品并行（`--origin-workers`），不受影响的单产品流程保持原生命周期。
 - 只操作本次任务自己的临时副本和输出文件。
 - 保存最终 OPJU 后重新打开，读回目标图页和关键属性，再导出 TIF/PNG。
 - Origin 页面尺寸单位为 0.001 inch；600 dpi 期望像素为 `round(page_dimension * 600 / 1000)`。必须同时核对 TIFF 标签、宽高像素和由最终页面物理尺寸反算的有效 DPI。

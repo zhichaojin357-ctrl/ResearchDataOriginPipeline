@@ -104,10 +104,6 @@ def run_gc_calibration(project_root: Path, *, source: Path, sheet_name: str,
     ensure_output_path_separate_from_inputs(project_root, root, [source])
     run_dir = root / "gc_calibration" / datetime.now().strftime("%Y%m%d_%H%M%S_%f")
     ensure_safe_output_file_target(run_dir, output_root=root)
-    if with_origin:
-        from src.origin.operations import origin_process_ids
-        if origin_process_ids():
-            raise RuntimeError("Origin is already running; user work must be closed or explicitly authorized first")
     run_dir.mkdir(parents=True, exist_ok=False)
     profile = SUPPORTED_PROCESSOR_PROFILES[DATA_TYPE]
     policy = load_json_compatible_yaml(project_root / "config" / "claim_policy.yaml")
