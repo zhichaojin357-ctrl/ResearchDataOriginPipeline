@@ -11,10 +11,8 @@ from src.core.template_product_common import (
     TargetPairing,
     _build_processed_plot_table,
     extract_xrd_raw_data_rows,
-    export_product_with_origin,
     build_default_root_map,
     load_target_pairings,
-    _write_no_label_audit,
 )
 
 
@@ -99,70 +97,6 @@ def test_xrd_product_label_uses_greek_theta_axis_title(tmp_path: Path) -> None:
     _headers, _rows, labels = _build_processed_plot_table(pairing)
 
     assert labels["x_label"] == "2θ (degree)"
-
-
-def test_export_product_with_origin_creates_output_parents_before_saving(tmp_path: Path, monkeypatch) -> None:
-    processed = _write(tmp_path / "processed" / "plot.csv", "x,y\n1,2\n2,3\n")
-    reference = _write(tmp_path / "reference.opju", "reference")
-    pairing = TargetPairing("BET", "BET", "", "root", [processed], "root", reference)
-    product = ProductContext(
-        product_key="BET",
-        slug="bet_test",
-        pairing=pairing,
-        processed_data=processed,
-        type_root=tmp_path / "missing" / "BET",
-        input_copies=[],
-        reference_opju_copy=reference,
-        reference_preview_png=tmp_path / "missing" / "BET" / "reference_exports" / "bet_test_reference_preview.png",
-        origin_file=tmp_path / "missing" / "origin_files" / "BET" / "bet_test.opju",
-        figure_tif=tmp_path / "missing" / "figures_tif" / "BET" / "bet_test.tif",
-        preview_png=tmp_path / "missing" / "figures_preview" / "BET" / "bet_test.png",
-        x_label="x",
-        y_label="y",
-        graph_title="title",
-        legend_entries=["measured"],
-    )
-    fake = _FakeOriginOps()
-    monkeypatch.setattr("src.core.template_product_common.connect_origin", lambda **_kwargs: fake)
-
-    result = export_product_with_origin(product)
-
-    assert result["ok"] is True
-    assert product.origin_file.exists()
-    assert product.figure_tif.exists()
-    assert product.preview_png.exists()
-    assert fake.save_parent_existed is True
-    assert fake.axis_title == ""
-    assert fake.legend_visible == [False]
-    assert fake.line_widths == [3.0]
-    assert any("xb.bold=1" in script and "yl.bold=1" in script for script in fake.labtalk_scripts)
-    assert fake.app.objects["XB"].Text == r"\b(x)"
-    assert fake.app.objects["YL"].Text == r"\b(y)"
-    assert fake.app.objects["XB"].props["fsize"] == 28
-    assert fake.app.objects["YL"].props["bold"] == 1
-    assert fake.app.objects["YL"].Top >= 120
-    assert fake.app.objects["XB"].Top <= 3200
-
-    fake.close = lambda: _FakeResult(False, "Origin still running")
-    close_failure = export_product_with_origin(product)
-    assert close_failure["ok"] is False
-    assert close_failure["failure_stage"] == "origin_close"
-    assert "Origin still running" in str(close_failure["message"])
-
-
-def test_no_label_audit_ignores_absolute_path_values_in_metadata(tmp_path: Path) -> None:
-    run_root = tmp_path / "run"
-    _write(run_root / "metadata" / "BET" / "meta.json", '{"source": "D:\\\\Codex Project\\\\file.csv"}')
-    _write(run_root / "reports" / "visible.md", "No forbidden visible label here.\n")
-
-    _write_no_label_audit(run_root)
-
-    audit = json.loads((run_root / "reports" / "product_no_label_audit.json").read_text(encoding="utf-8"))
-    assert audit["hit_count"] == 0
-    assert "forbidden_labels" not in audit
-    assert (run_root / "reports" / "product_label_audit.md").exists()
-    assert not (run_root / "reports" / "product_no_codex_label_audit.md").exists()
-    assert not (run_root / "reports" / "product_no_codex_label_audit.json").exists()
 
 
 def _root_map(tmp_path: Path) -> dict[str, Path]:

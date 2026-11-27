@@ -9,7 +9,6 @@ from src.core.xps_heterojunction import (
     XpsHeterojunctionOptions,
     build_comparison_plan,
 )
-from src.core.xps_in_situ import InSituRecordStatus, planned_panels
 
 
 ARTIFACT_SUFFIXES = {".opju", ".tif", ".tiff", ".png", ".pdf", ".xlsx", ".zip"}
@@ -90,23 +89,6 @@ def test_xps_heterojunction_missing_counterpart_stays_manual_review_only(tmp_pat
         }
     ]
     assert not output_dir.exists()
-    assert _artifact_paths(tmp_path) == []
-
-
-def test_xps_in_situ_panel_planning_is_no_artifact_metadata_only(tmp_path: Path) -> None:
-    statuses = [
-        InSituRecordStatus("BOBC", "Bi", "Bi4f", True),
-        InSituRecordStatus("BC Dark", "Bi", "Bi4f", True),
-        InSituRecordStatus("BC Light", "Bi", "Bi4f", True),
-        InSituRecordStatus("CWO", "Cu", "Cu2p", True),
-        InSituRecordStatus("BC Dark", "Cu", "Cu2p", True),
-        InSituRecordStatus("BC Light", "Cu", "Cu2p", False, "missing fitted envelope"),
-    ]
-
-    panels, missing = planned_panels(statuses)
-
-    assert [(panel.element, panel.region, panel.reference_sample) for panel in panels] == [("Bi", "Bi4f", "BOBC")]
-    assert missing["Cu"] == ["BC Light: missing fitted envelope"]
     assert _artifact_paths(tmp_path) == []
 
 

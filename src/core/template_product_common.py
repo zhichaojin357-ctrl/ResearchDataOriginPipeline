@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Callable, Iterable, Any
 
 from src.core.epr_jeol import read_xy_xlsx
-from src.core.output_sanitizer import render_output_path, scrub_output_text
+from src.core.output_sanitizer import render_output_path
 from src.core.plot_labels import XRD_X_AXIS_TITLE, XRD_Y_AXIS_TITLE
 from src.core.project import load_project_config
 from src.core.runtime_paths import resolve_optional_f_drive_backup
@@ -23,8 +23,6 @@ from src.core.xps_heterojunction import (
     build_comparison_plan,
     load_xps_fit_workbooks,
 )
-from src.origin.operations import connect_origin, quote_labtalk
-from src.origin.style_mimic import apply_style_snapshot, extract_style_snapshot
 from src.origin.text_format import origin_bold_text
 from src.origin.type_mimic import ALL_TYPE_MIMIC_SPECS, TYPE_MIMIC_SPECS
 from src.processors.base import safe_name
@@ -179,101 +177,6 @@ def extract_xrd_raw_data_rows(path: Path) -> list[list[float]]:
     if len(rows) < 2:
         raise ValueError(f"XRD RAW data section has fewer than 2 numeric rows: {path}")
     return rows
-
-
-class _OriginLifecycleFinalizationError(RuntimeError):
-    """Raised when an isolated Origin compatibility session cannot close."""
-
-
-def export_product_with_origin(product: ProductContext) -> dict[str, object]:
-    try:
-        return _export_product_with_origin_connected(product)
-    except _OriginLifecycleFinalizationError as exc:
-        return {
-            "ok": False,
-            "message": _product_status_message(product, exc),
-            "failure_stage": "origin_close",
-        }
-
-
-def _export_product_with_origin_connected(product: ProductContext) -> dict[str, object]:
-    operations = connect_origin(entrypoint="Origin.Application", isolated=True, visible=False)
-    try:
-        snapshot = extract_style_snapshot(operations, product.reference_opju_copy)
-        style = snapshot.to_dict()
-        if snapshot.graph_page:
-            operations.export_graph(snapshot.graph_page, product.reference_preview_png, "png")
-        operations.new_project()
-        imported = operations.import_csv_to_worksheet(product.processed_data, book_name=f"{product.slug}_data")
-        if not imported.ok:
-            return {"ok": False, "message": _product_status_message(product, imported.message), "style": style}
-        book_name = str(imported.payload["book_name"])
-        headers = _csv_header(product.processed_data)
-        graph_name = safe_name(product.slug)[:24] or "ProductGraph"
-        created = operations.create_graph(graph_name, book_name, "Sheet1", 1, 2, plot_type=product.plot_type)
-        if not created.ok:
-            return {"ok": False, "message": _product_status_message(product, created.message), "style": style}
-        graph_name = str(created.payload["graph_name"])
-        for column_index in range(3, min(len(headers), 10) + 1):
-            operations.add_plot_to_graph(graph_name, book_name, "Sheet1", 1, column_index, plot_type=product.plot_type)
-        if not apply_style_snapshot(operations, graph_name, snapshot):
-            operations.apply_graph4_fixed_style(graph_name)
-        _apply_product_layout(operations, graph_name)
-        operations.set_axis_labels(graph_name, product.x_label, product.y_label, "")
-        operations.set_graph_font(
-            graph_name,
-            axis_title_size=28,
-            x_tick_label_size=24,
-            y_tick_label_size=24,
-            legend_font_size=18,
-            annotation_font_size=18,
-        )
-        operations.run_labtalk("xb.bold=1; yl.bold=1;")
-        _set_bold_axis_title_objects(operations, graph_name, product.x_label, product.y_label)
-        x_min, x_max = _csv_x_bounds(product.processed_data)
-        if x_min is not None and x_max is not None:
-            operations.set_axis_range(graph_name, x_min=x_max if product.x_descending else x_min, x_max=x_min if product.x_descending else x_max)
-        operations.set_tick_style(graph_name)
-        operations.set_axis_and_tick_visibility(graph_name, y_axis=True, y_ticks=product.y_ticks, y_tick_values=product.y_tick_values)
-        operations.set_legend(graph_name, visible=False)
-        operations.run_labtalk("title.show=0;")
-        _style_basic_series(operations, graph_name, len(headers) - 1)
-        product.origin_file.parent.mkdir(parents=True, exist_ok=True)
-        saved = operations.save_project(product.origin_file)
-        if not saved.ok:
-            return {"ok": False, "message": _product_status_message(product, saved.message), "style": style}
-        png = operations.export_graph(graph_name, product.preview_png, "png")
-        tif = operations.export_graph(graph_name, product.figure_tif, "tif")
-        missing = [path for path in (product.origin_file, product.preview_png, product.figure_tif) if not path.exists() or path.stat().st_size == 0]
-        if missing:
-            return {
-                "ok": False,
-                "message": "missing artifacts: " + "; ".join(_product_output_path(product.type_root, path) for path in missing),
-                "style": style,
-            }
-        if not png.ok or not tif.ok:
-            return {"ok": False, "message": _product_status_message(product, f"{png.message}; {tif.message}"), "style": style}
-        return {"ok": True, "message": "Origin isolated export succeeded", "style": style}
-    except Exception as exc:
-        return {"ok": False, "message": _product_status_message(product, exc)}
-    finally:
-        try:
-            close_result = operations.close()
-        except Exception as exc:
-            raise _OriginLifecycleFinalizationError(
-                "Origin lifecycle close failed after compatibility export: "
-                f"{type(exc).__name__}: {exc}"
-            ) from exc
-        if not getattr(close_result, "ok", False):
-            raise _OriginLifecycleFinalizationError(
-                str(
-                    getattr(
-                        close_result,
-                        "message",
-                        "Origin lifecycle close did not confirm success after compatibility export.",
-                    )
-                )
-            )
 
 
 def _build_processed_plot_table(
@@ -672,49 +575,6 @@ def _product_output_path(run_root: Path, path: Path | str) -> str:
     return str(render_output_path(path, project_root=run_root))
 
 
-def _write_no_label_audit(run_root: Path) -> dict[str, object]:
-    hits = []
-    self_audit_names = {"product_label_audit.md", "product_no_codex_label_audit.md"}
-    for path in run_root.rglob("*"):
-        if not path.is_file():
-            continue
-        if path.name in self_audit_names:
-            continue
-        for label in FORBIDDEN_LABELS:
-            if label.casefold() in path.name.casefold():
-                hits.append({"path": _relative_to_run(run_root, path), "location": "filename", "label": label})
-        if path.suffix.casefold() not in {".csv", ".md", ".txt"}:
-            continue
-        try:
-            text = path.read_text(encoding="utf-8", errors="ignore")
-        except OSError:
-            continue
-        for label in FORBIDDEN_LABELS:
-            if label.casefold() in text.casefold():
-                hits.append({"path": _relative_to_run(run_root, path), "location": "text", "label": label})
-    audit = {"policy": "forbidden visible product labels checked", "hit_count": len(hits), "hits": hits}
-    (run_root / "reports" / "product_no_label_audit.json").write_text(json.dumps(audit, ensure_ascii=False, indent=2), encoding="utf-8")
-    lines = [
-        "# Product visible-label audit",
-        "",
-        f"- Hit count: {len(hits)}",
-        f"- Result: {'pass' if not hits else 'fail'}",
-        "",
-        "## Hits",
-    ]
-    if hits:
-        for hit in hits:
-            lines.append(f"- {hit['location']}: {_relative_to_run(run_root, Path(str(hit['path'])))} ({hit['label']})")
-    else:
-        lines.append("- none")
-    (run_root / "reports" / "product_label_audit.md").write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
-    return audit
-
-
-def _product_status_message(product: ProductContext, message: object) -> str:
-    return scrub_output_text(message, output_root=product.type_root.parent)
-
-
 def _selected_relative_paths(pairing: TargetPairing, key: str) -> list[str]:
     value = pairing.raw.get(key)
     if isinstance(value, list):
@@ -838,15 +698,6 @@ def _resolve_existing_opju_in_same_directory(path: Path) -> Path | None:
     return None
 
 
-def _apply_product_layout(operations: object, graph_name: str) -> None:
-    operations.run_labtalk(f'win -a "{quote_labtalk(graph_name)}";')
-    operations.run_labtalk(
-        "page.kar=0; page.customwidth=1; page.customheight=1; "
-        "layer.left=23; layer.top=10; layer.width=60; layer.height=62; "
-        "layer.x.thickness=3; layer.y.thickness=3;"
-    )
-
-
 def _set_bold_axis_title_objects(operations: object, graph_name: str, x_label: str, y_label: str) -> None:
     app = getattr(operations, "app", None)
     if app is None:
@@ -899,16 +750,6 @@ def _graph_object_by_name(layer: object, name: str) -> object | None:
         if getattr(obj, "Name", "") == name:
             return obj
     return None
-
-
-def _style_basic_series(operations: object, graph_name: str, series_count: int) -> None:
-    colors = ("blue", "red", "black", "orange", "purple", "green", "cyan", "magenta", "gray")
-    if not graph_name:
-        return
-    for index, color in enumerate(colors[:series_count], start=1):
-        result = operations.set_plot_style(graph_name, index, line_width=3.0, symbol_size=6, color=color)
-        if not result.ok and index == 1:
-            break
 
 
 def _csv_header(path: Path) -> list[str]:

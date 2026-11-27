@@ -101,45 +101,10 @@ class OriginPlotOutputPaths:
     job_script: Path
 
 
-@dataclass(frozen=True)
-class BetCombinedSource:
-    dataset_id: str
-    processed_csv: Path
-    source_file: Path
-
-
-@dataclass(frozen=True)
-class BetCombinedGroup:
-    page_name: str
-    plot_csv: Path
-    labels: tuple[str, ...]
-    curve_colors: tuple[int, ...]
-    column_count: int
-
-
-@dataclass(frozen=True)
-class BetCombinedOriginJob:
-    dataset_id: str
-    origin_file: Path
-    preview_dir: Path
-    helper_script: Path
-    reference_graph: str
-    automation_entrypoint: str
-    avoid_entrypoint: str
-    groups: tuple[BetCombinedGroup, ...]
-
-
 LINE_PLOT_TYPE = "200"
 LINE_SYMBOL_PLOT_TYPE = "202"
 COLUMN_PLOT_TYPE = "203"
 MAX_ORIGIN_PAGE_NAME = 24
-BET_PRIMARY_MATERIAL_ORDER = ("CWO", "BICU", "BOBC")
-BET_MATERIAL_DISPLAY_NAMES = {
-    "CWO": "CuWO4",
-    "BICU": "BiCu-10",
-    "BC": "BiCu-10",
-    "BOBC": "BiOBrCl",
-}
 GENERIC_SERIES_LABELS = {
     "y",
     "signal",
@@ -239,13 +204,6 @@ MATERIAL_PATTERNS = (
     ("MS", re.compile(r"(?<![A-Z])MS(?=[A-Z0-9_\-\s]|$)")),
     ("MB", re.compile(r"(?<![A-Z])MB(?=[A-Z0-9_\-\s]|$)")),
     ("MT", re.compile(r"(?<![A-Z])MT(?=[A-Z0-9_\-\s]|$)")),
-)
-
-BET_MATERIAL_PATTERNS = (
-    ("BOBC", re.compile(r"BOBC", re.IGNORECASE)),
-    ("CWO", re.compile(r"CWO", re.IGNORECASE)),
-    ("BICU", re.compile(r"BiCu|BiCu-?10", re.IGNORECASE)),
-    ("BC", re.compile(r"(?<![A-Z])BC(?=[A-Z0-9_\-\s]|$)", re.IGNORECASE)),
 )
 
 
@@ -489,193 +447,11 @@ def _fallback_color_for_key(key: str) -> dict[str, object]:
     }
 
 
-def _bet_material_key(text: str) -> str | None:
-    for key, pattern in BET_MATERIAL_PATTERNS:
-        if pattern.search(text):
-            return key
-    return None
-
-
-def _bet_material_display_name(text: str) -> str:
-    key = _bet_material_key(text)
-    if key is None:
-        cleaned = re.sub(r"[_\s]+", " ", Path(text).stem if any(sep in text for sep in ("/", "\\")) else text)
-        return cleaned.strip() or "Unknown sample"
-    return BET_MATERIAL_DISPLAY_NAMES[key]
-
-
-def _bet_material_color(material_key: str | None) -> int:
-    if material_key == "BICU":
-        return int(COLOR_BY_KEY["BC"]["origin_ocolor"])
-    if material_key and material_key in COLOR_BY_KEY:
-        return int(COLOR_BY_KEY[material_key]["origin_ocolor"])
-    return int(FALLBACK_COLOR_SEQUENCE[0])
-
-
 def _source_label(source_file: Path | None, dataset_id: str) -> str:
     value = source_file.stem if source_file else dataset_id
     value = re.sub(r"\((?:OCP|ocp)\)", "", value)
     value = re.sub(r"[_\s]+", " ", value).strip(" -_")
     return value or dataset_id
-
-
-def _split_bet_combined_sources(sources: tuple[BetCombinedSource, ...]) -> tuple[tuple[BetCombinedSource, ...], tuple[BetCombinedSource, ...]]:
-    keyed = [(source, _bet_material_key(" ".join((source.dataset_id, str(source.source_file))))) for source in sources]
-    selected_indexes: set[int] = set()
-    primary: list[BetCombinedSource] = []
-    for wanted_key in BET_PRIMARY_MATERIAL_ORDER:
-        for index, (source, key) in enumerate(keyed):
-            if index in selected_indexes or key != wanted_key:
-                continue
-            primary.append(source)
-            selected_indexes.add(index)
-            break
-    remaining = [source for index, (source, _key) in enumerate(keyed) if index not in selected_indexes]
-    return tuple(primary), tuple(remaining)
-
-
-def _read_bet_plot_rows(path: Path) -> dict[float, tuple[float | None, float | None]]:
-    with path.open("r", encoding="utf-8-sig", newline="") as handle:
-        reader = csv.DictReader(handle)
-        rows: dict[float, tuple[float | None, float | None]] = {}
-        for row in reader:
-            x = _float_or_none(row.get("relative_pressure_p_p0"))
-            if x is None:
-                continue
-            adsorption = _float_or_none(row.get("adsorbed_volume"))
-            desorption = _float_or_none(row.get("desorption_volume_optional") or row.get("desorption_volume"))
-            rows[x] = (adsorption, desorption)
-        return rows
-
-
-def _float_or_none(value: object) -> float | None:
-    try:
-        text = str(value).strip()
-        if not text:
-            return None
-        return float(text)
-    except (TypeError, ValueError):
-        return None
-
-
-def _format_float(value: float | None) -> str:
-    if value is None:
-        return ""
-    return f"{value:.12g}"
-
-
-def _write_bet_combined_group_csv(plot_csv: Path, sources: tuple[BetCombinedSource, ...]) -> tuple[tuple[str, ...], tuple[int, ...]]:
-    labels: list[str] = []
-    curve_colors: list[int] = []
-    source_rows: list[dict[float, tuple[float | None, float | None]]] = []
-    for source in sources:
-        material_text = " ".join((source.dataset_id, str(source.source_file)))
-        material_key = _bet_material_key(material_text)
-        material_label = _bet_material_display_name(material_text)
-        labels.extend((f"{material_label} adsorption", f"{material_label} desorption"))
-        curve_colors.extend((_bet_material_color(material_key), _bet_material_color(material_key)))
-        source_rows.append(_read_bet_plot_rows(source.processed_csv))
-    x_values = sorted({x for rows in source_rows for x in rows})
-    plot_csv.parent.mkdir(parents=True, exist_ok=True)
-    with plot_csv.open("w", encoding="utf-8", newline="") as handle:
-        writer = csv.writer(handle)
-        writer.writerow(["relative_pressure_p_p0", *labels])
-        for x in x_values:
-            row = [_format_float(x)]
-            for rows in source_rows:
-                adsorption, desorption = rows.get(x, (None, None))
-                row.extend((_format_float(adsorption), _format_float(desorption)))
-            writer.writerow(row)
-    return tuple(labels), tuple(curve_colors)
-
-
-def build_bet_combined_origin_job(
-    project_root: Path,
-    dataset_id: str,
-    sources: list[BetCombinedSource] | tuple[BetCombinedSource, ...],
-    *,
-    output_root: Path | None = None,
-) -> BetCombinedOriginJob:
-    source_tuple = tuple(sources)
-    if not source_tuple:
-        raise ValueError("BET combined Origin job requires at least one source.")
-    primary, remaining = _split_bet_combined_sources(source_tuple)
-    groups_raw = [
-        ("BET_primary_materials", primary),
-        ("BET_additional_materials", remaining),
-    ]
-    if output_root is not None:
-        job_dir = output_dir(project_root, "logs", "origin_jobs", output_root=output_root)
-    else:
-        job_dir = output_dir(project_root, "origin_jobs")
-    origin_dir = output_dir(project_root, "origin_files", output_root=output_root)
-    preview_dir = output_dir(project_root, "figures_preview", output_root=output_root)
-    groups: list[BetCombinedGroup] = []
-    for page_name, group_sources in groups_raw:
-        if not group_sources:
-            continue
-        plot_csv = job_dir / f"{dataset_id}_{page_name}_plot_input.csv"
-        labels, curve_colors = _write_bet_combined_group_csv(plot_csv, group_sources)
-        groups.append(
-            BetCombinedGroup(
-                page_name=page_name,
-                plot_csv=plot_csv,
-                labels=labels,
-                curve_colors=curve_colors,
-                column_count=len(labels) + 1,
-            )
-        )
-    style_config = _load_plot_style_config(project_root)
-    return BetCombinedOriginJob(
-        dataset_id=dataset_id,
-        origin_file=origin_dir / f"{safe_origin_file_name(dataset_id)}.opju",
-        preview_dir=preview_dir,
-        helper_script=resolve_origin_helper(project_root, plot_style_config=style_config),
-        reference_graph=_plot_style_value(style_config, "default_graph_page", "Graph4"),
-        automation_entrypoint=_plot_style_value(style_config, "automation_entrypoint", "Origin.Application"),
-        avoid_entrypoint=_plot_style_value(style_config, "avoid_entrypoint", "Origin.ApplicationSI"),
-        groups=tuple(groups),
-    )
-
-
-def safe_origin_file_name(value: str) -> str:
-    return re.sub(r"[^A-Za-z0-9_.-]+", "_", value.strip()).strip("_") or "origin_output"
-
-
-def build_bet_combined_origin_invocation_script(job: BetCombinedOriginJob) -> str:
-    policy = get_plot_policy("BET")
-    group_blocks = []
-    for group in job.groups:
-        group_blocks.append(
-            "@{\n"
-            f"  DataFile = {_ps_quote(group.plot_csv)}\n"
-            f"  PageName = {_ps_quote(group.page_name)}\n"
-            f"  ColumnCount = {group.column_count}\n"
-            f"  Labels = {_ps_array(group.labels)}\n"
-            f"  Palette = {_ps_int_array(group.curve_colors)}\n"
-            f"  PlotType = {_ps_quote(policy.origin_plot_code)}\n"
-            f"  PlotPrimitive = {_ps_quote(policy.plot_primitive)}\n"
-            f"  MarkerMode = {_ps_quote(policy.marker_policy)}\n"
-            f"  FitOverlayMode = {_ps_quote(policy.fit_overlay_condition)}\n"
-            f"  ShowYAxis = ${str(policy.y_axis_visible).lower()}\n"
-            f"  ShowYTicks = ${str(policy.y_ticks_visible).lower()}\n"
-            f"  ShowYTickValues = ${str(policy.y_tick_values_visible).lower()}\n"
-            f"  ShowXTickValues = ${str(policy.x_tick_values_visible).lower()}\n"
-            "  XTitle = 'Relative Pressure (P/P0)'\n"
-            "  YTitle = 'Quantity Adsorbed (cm3/g STP)'\n"
-            "}"
-        )
-    lines = [
-        "$ErrorActionPreference = 'Stop'",
-        "$groups = @(" + ", ".join(group_blocks) + ")",
-        f"& {_ps_quote(job.helper_script)} -ReferenceGraph {_ps_quote(job.reference_graph)} "
-        f"-OutputOpju {_ps_quote(job.origin_file)} -ExportDir {_ps_quote(job.preview_dir)} "
-        "-Groups $groups -Headless -CloseOrigin",
-    ]
-    script = "\n".join(lines) + "\n"
-    if job.avoid_entrypoint in script:
-        raise ValueError(f"BET combined Origin job script unexpectedly uses forbidden entrypoint {job.avoid_entrypoint}")
-    return script
 
 
 def _select_plot_columns(header: list[str], data_type: str) -> tuple[int, list[int]]:

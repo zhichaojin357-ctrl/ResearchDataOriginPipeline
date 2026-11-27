@@ -33,7 +33,6 @@ PowerShell helper for all MT groups and each measured EIS record.
 - `src/core/origin_style_assets.py`: style harvest and replay verification; byte-identical reference-OPJU self-replays are explicitly separated from independent asset validation, and external source OPJU access is confined to these workflows.
 - `src/core/template_product_common.py`: shared OPJU-backed product data structures and table helpers.
 - `src/core/remaining_template_products.py`: remaining non-XPS/XRD template-product helpers with manual-review boundaries.
-- `src/core/xps_in_situ.py`: quarantined legacy compatibility/test implementation; it is not reachable from the current formal XPS in-situ path.
 - `src/core/xps_heterojunction.py`: maintained stacked XPS product workflow with candidate-only peak labels and transactional Origin artifacts.
 - `src/core/xrd_overlay.py`: XRD overlay workflow.
 - `src/core/xrd_no_card_overlay.py`: no-card XRD overlay workflow.

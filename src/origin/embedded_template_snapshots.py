@@ -1725,17 +1725,9 @@ EMBEDDED_TEMPLATE_SNAPSHOTS: dict[str, dict[str, Any]] = json.loads(_EMBEDDED_TE
 EMBEDDED_TEMPLATE_SNAPSHOTS.pop("UV-vis DRS / Tauc", None)
 
 
-def embedded_template_product_keys() -> tuple[str, ...]:
-    return tuple(sorted(EMBEDDED_TEMPLATE_SNAPSHOTS))
-
-
 def embedded_template_snapshot_dict(product_key: str) -> dict[str, Any] | None:
     payload = EMBEDDED_TEMPLATE_SNAPSHOTS.get(product_key)
     return copy.deepcopy(payload) if payload is not None else None
-
-
-def has_embedded_template_snapshot(product_key: str) -> bool:
-    return product_key in EMBEDDED_TEMPLATE_SNAPSHOTS
 
 
 def embedded_template_path(product_key: str) -> Path:

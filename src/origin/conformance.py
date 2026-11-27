@@ -393,16 +393,6 @@ def compare_style_snapshots(
     )
 
 
-def conformance_distance(report: ConformanceReport | dict[str, Any]) -> float:
-    payload = report.to_dict() if isinstance(report, ConformanceReport) else report
-    compared = float(payload.get("compared_fields") or 0)
-    matched = float(payload.get("matched_fields") or 0)
-    issue_penalty = len(payload.get("issues") or []) * 0.25
-    if compared <= 0:
-        return float("inf")
-    return max(compared - matched, 0.0) / compared + issue_penalty
-
-
 def _snapshot_count(snapshot: OpjuStyleSnapshot | dict[str, Any], field_name: str) -> int:
     value = getattr(snapshot, field_name, 0) if isinstance(snapshot, OpjuStyleSnapshot) else snapshot.get(field_name, 0)
     try:

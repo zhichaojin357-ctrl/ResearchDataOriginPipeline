@@ -315,35 +315,6 @@ def test_xps_default_discovery_reads_configured_sample_dirs(tmp_path: Path):
     assert notes == []
 
 
-def test_xps_in_situ_quality_check_skips_dpi_when_pillow_missing(tmp_path: Path):
-    from src.core import xps_in_situ
-
-    def fake_import(name, *args, **kwargs):
-        if name == "PIL":
-            raise ImportError("No module named PIL")
-        return original_import(name, *args, **kwargs)
-
-    original_import = __import__
-    with patch("builtins.__import__", side_effect=fake_import):
-        result = xps_in_situ._quality_checks(tmp_path, {}, {"ok": True})
-
-    assert result["tif_dpi"] == {}
-    assert result["warnings"] == ["Pillow is not installed; skipped TIF DPI quality checks."]
-
-
-def test_xps_in_situ_quality_check_uses_output_relative_file_keys(tmp_path: Path):
-    from src.core import xps_in_situ
-
-    for name in ("xps_in_situ_combined.tif", "xps_in_situ_combined.png", "xps_in_situ_combined.pdf"):
-        (tmp_path / name).write_bytes(b"artifact")
-
-    result = xps_in_situ._quality_checks(tmp_path, {}, {"ok": True})
-    rendered = json.dumps(result, ensure_ascii=False)
-
-    assert str(tmp_path) not in rendered
-    assert "xps_in_situ_combined.tif" in result["files_saved"]
-
-
 def _queue_item(relative_path: str, source_hash: str, *, data_type: str = "EIS") -> dict:
     return {
         "queue_id": source_hash[:16],

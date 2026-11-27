@@ -11,7 +11,7 @@ from src.core.template_product_common import (
     _resolve_pairing_path,
     _root_for_label,
 )
-from src.core.table_reader import coerce_numeric_rows, read_table_with_metadata, read_text_with_fallback
+from src.core.table_reader import coerce_numeric_rows, read_table_with_metadata
 from src.processors.base import safe_name
 
 
@@ -150,30 +150,6 @@ def _coerced_xy_rows(path: Path) -> list[list[float | str | None]]:
     if len(numeric) < 2:
         raise ValueError(f"Fewer than 2 numeric rows could be read from {path}")
     return [[x, y] for x, y in numeric]
-
-
-def _data_points_rows(path: Path) -> list[list[float | str | None]]:
-    text = read_text_with_fallback(path)
-    lines = text.splitlines()
-    start = None
-    for index, line in enumerate(lines):
-        if line.strip().casefold() == "data points":
-            start = index + 1
-            break
-    if start is None:
-        return _coerced_xy_rows(path)
-    output = []
-    for line in lines[start + 1 :]:
-        parts = [part for part in re.split(r"[,\t; ]+", line.strip()) if part]
-        if len(parts) < 2:
-            continue
-        x_value = _to_float(parts[0])
-        y_value = _to_float(parts[1])
-        if x_value is not None and y_value is not None:
-            output.append([x_value, y_value])
-    if len(output) < 2:
-        raise ValueError(f"Fewer than 2 data-point rows could be read from {path}")
-    return output
 
 
 def _ftir_overlay_table(paths: list[Path]) -> tuple[list[str], list[list[float | str | None]], dict[str, str]]:

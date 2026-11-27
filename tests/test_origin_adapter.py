@@ -15,17 +15,13 @@ from src.core.image_artifacts import (
     validate_tif_physical_resolution,
 )
 from src.origin.adapter import (
-    BetCombinedSource,
     reexport_tif_from_reopened_opju,
     material_color_report_batch,
     _record_material_color_assignments,
     _ensure_tif_600_dpi,
-    _bet_material_display_name,
     _write_material_color_report,
     build_origin_invocation_script,
     build_origin_plot_job,
-    build_bet_combined_origin_job,
-    build_bet_combined_origin_invocation_script,
     export_plot,
     origin_smoke_test,
     validate_origin_dataset_id,
@@ -680,73 +676,6 @@ class OriginSmokeTestUnavailableDependencies(unittest.TestCase):
             self.assertFalse(job.color_assignments[1]["requires_user_review"])
             self.assertNotEqual(job.curve_colors[0], job.curve_colors[1])
             self.assertEqual(job.column_count, 3)
-
-    def test_bet_material_names_expand_to_full_formula_labels(self) -> None:
-        self.assertEqual(_bet_material_display_name("XWM-LL-260421-2-CWO-All Pore"), "CuWO4")
-        self.assertEqual(_bet_material_display_name("XWM-LL-260421-3-BiCu-All Pore"), "BiCu-10")
-        self.assertEqual(_bet_material_display_name("XWM-LL-260428-1-BOBC-All Pore"), "BiOBrCl")
-
-    def test_bet_combined_origin_job_groups_primary_three_then_remaining_in_one_opju(self) -> None:
-        with tempfile.TemporaryDirectory() as tmpdir:
-            project_root = _temp_project(tmpdir)
-
-            def write_processed(name: str, scale: float) -> Path:
-                path = project_root / f"{name}_processed.csv"
-                path.write_text(
-                    "\n".join(
-                        [
-                            "relative_pressure_p_p0,adsorbed_volume,desorption_volume_optional",
-                            f"0.01,{scale},{scale + 0.1}",
-                            f"0.99,{scale + 1},{scale + 1.1}",
-                        ]
-                    ),
-                    encoding="utf-8",
-                )
-                return path
-
-            sources = [
-                BetCombinedSource("BOBC early", write_processed("bobc_early", 1), project_root / "XWM-LL-260421-1-BOBC-All Pore.XLS"),
-                BetCombinedSource("CWO", write_processed("cwo", 2), project_root / "XWM-LL-260421-2-CWO-All Pore.XLS"),
-                BetCombinedSource("BiCu", write_processed("bicu", 3), project_root / "XWM-LL-260421-3-BiCu-All Pore.XLS"),
-                BetCombinedSource("BOBC xin", write_processed("bobc_xin", 4), project_root / "XWM-LL-260421-4-BOBC-4-XIN-All Pore.XLS"),
-                BetCombinedSource("BiCu later", write_processed("bicu_later", 5), project_root / "XWM-LL-1-260522-BiCu-All Pore.XLS"),
-                BetCombinedSource("BOBC later", write_processed("bobc_later", 6), project_root / "XWM-LL-260428-1-BOBC-All Pore.XLS"),
-            ]
-
-            job = build_bet_combined_origin_job(project_root, "BET_combined_26_5_29", sources)
-            script = build_bet_combined_origin_invocation_script(job)
-
-            self.assertEqual(job.origin_file.name, "BET_combined_26_5_29.opju")
-            self.assertEqual([group.page_name for group in job.groups], ["BET_primary_materials", "BET_additional_materials"])
-            self.assertEqual(
-                job.groups[0].labels,
-                (
-                    "CuWO4 adsorption",
-                    "CuWO4 desorption",
-                    "BiCu-10 adsorption",
-                    "BiCu-10 desorption",
-                    "BiOBrCl adsorption",
-                    "BiOBrCl desorption",
-                ),
-            )
-            self.assertEqual(
-                job.groups[1].labels,
-                (
-                    "BiOBrCl adsorption",
-                    "BiOBrCl desorption",
-                    "BiCu-10 adsorption",
-                    "BiCu-10 desorption",
-                    "BiOBrCl adsorption",
-                    "BiOBrCl desorption",
-                ),
-            )
-            self.assertIn("-OutputOpju", script)
-            self.assertEqual(script.count("PageName ="), 2)
-            self.assertIn("BET_primary_materials", script)
-            self.assertIn("BET_additional_materials", script)
-            self.assertIn("CuWO4 adsorption", script)
-            self.assertIn("BiCu-10 adsorption", script)
-            self.assertIn("BiOBrCl adsorption", script)
 
     def test_same_material_gets_same_curve_color_across_jobs(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
