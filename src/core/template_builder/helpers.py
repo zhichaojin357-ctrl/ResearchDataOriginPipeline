@@ -719,6 +719,78 @@ def _candidate_to_dict(candidate: _models_mod.TemplateCandidate) -> dict[str, ob
     }
 
 
+def _plotted_data_frame_check(
+    data_snapshot: object,
+    product_style: object,
+) -> dict[str, object]:
+    """Check that every visible, unmasked point of layer 1 lies inside its axes.
+
+    Uses the reopened graph's own data snapshot (plotted rows, worksheet masks)
+    and the reopened layer-1 axis range.  Hidden plot slots and plots on other
+    layers (whose axes are not read back) are not judged.
+    """
+
+    if not isinstance(data_snapshot, dict) or not isinstance(product_style, dict):
+        return {"status": "not_available", "reason": "reopened data snapshot or style readback missing"}
+    plots = [
+        plot
+        for plot in data_snapshot.get("plots", [])
+        if isinstance(plot, dict) and int(plot.get("layer_index") or 1) == 1
+    ]
+    if not plots:
+        return {"status": "not_available", "reason": "no layer-1 plots in the reopened data snapshot"}
+    layout = product_style.get("layout_values") if isinstance(product_style.get("layout_values"), dict) else {}
+    bounds = {}
+    for axis in ("x", "y"):
+        low = _models_mod._to_float(layout.get(f"layer.{axis}.from"))
+        high = _models_mod._to_float(layout.get(f"layer.{axis}.to"))
+        if low is None or high is None or not math.isfinite(low) or not math.isfinite(high) or low == high:
+            return {"status": "not_available", "reason": f"reopened layer-1 {axis} axis range is unavailable"}
+        low, high = sorted((low, high))
+        tolerance = (high - low) * 1e-6
+        bounds[axis] = (low - tolerance, high + tolerance, low, high)
+    visibility = product_style.get("plot_visibility")
+    visibility = list(visibility) if isinstance(visibility, list) and len(visibility) >= len(plots) else []
+    checked = 0
+    clipped: list[dict[str, object]] = []
+    data_extent = {"x": [math.inf, -math.inf], "y": [math.inf, -math.inf]}
+    for position, plot in enumerate(plots):
+        if visibility and _models_mod._to_float(visibility[position]) == 0.0:
+            continue
+        masked = {int(row) for row in (*plot.get("x_masked_rows", []), *plot.get("y_masked_rows", []))}
+        row_from = int(plot.get("plot_row_from") or 1)
+        outside = 0
+        for offset, (x_raw, y_raw) in enumerate(zip(plot.get("x_values") or [], plot.get("y_values") or [])):
+            if row_from + offset in masked:
+                continue
+            x_value = _models_mod._to_float(x_raw)
+            y_value = _models_mod._to_float(y_raw)
+            if x_value is None or y_value is None or not math.isfinite(x_value) or not math.isfinite(y_value):
+                continue
+            checked += 1
+            for axis, value in (("x", x_value), ("y", y_value)):
+                data_extent[axis][0] = min(data_extent[axis][0], value)
+                data_extent[axis][1] = max(data_extent[axis][1], value)
+            if not (bounds["x"][0] <= x_value <= bounds["x"][1] and bounds["y"][0] <= y_value <= bounds["y"][1]):
+                outside += 1
+        if outside:
+            clipped.append({"plot_index": plot.get("plot_index"), "points_outside": outside})
+    result: dict[str, object] = {
+        "status": "clipped" if clipped else "inside",
+        "checked_points": checked,
+        "axis_range": {axis: [values[2], values[3]] for axis, values in bounds.items()},
+        "data_range": {axis: values for axis, values in data_extent.items() if checked},
+        "clipped_plots": clipped,
+    }
+    if clipped:
+        total = sum(int(item["points_outside"]) for item in clipped)
+        result["message"] = (
+            f"{total} visible data point(s) in {len(clipped)} plot(s) lie outside the reopened axes "
+            f"(x {bounds['x'][2]:g}..{bounds['x'][3]:g}, y {bounds['y'][2]:g}..{bounds['y'][3]:g})"
+        )
+    return result
+
+
 def _line_widths_accepted(values: object, *, required_origin_units: float = 30.0) -> bool:
     if not isinstance(values, list) or not values:
         return False

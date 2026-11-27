@@ -327,6 +327,13 @@ def _build_template_acceptance(
         )
     if not axis_title_ok:
         notes.append("axis title bold/readback did not pass")
+    data_frame = _helpers_mod._plotted_data_frame_check(
+        export_status.get("current_data_snapshot"),
+        product_style,
+    )
+    if data_frame.get("status") == "clipped":
+        visual_ok = False
+        notes.append("data outside the plot frame: " + str(data_frame.get("message")))
     conformance_reasons = _template_conformance_acceptance_reasons(conformance)
     if saved_style_asset_mode and not conformance:
         conformance_reasons.append("saved style asset conformance is unavailable")
