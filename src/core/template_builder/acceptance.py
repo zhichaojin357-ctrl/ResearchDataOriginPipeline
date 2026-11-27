@@ -632,10 +632,10 @@ def _saved_style_asset_exemplar_readback(
         "legend.lineWidth",
     )
     if any(field in exemplar_numeric for field in legend_numeric_fields):
-        checks["legend_frame_matches_exemplar"] = _helpers_mod._reported_numeric_fields_match(
+        checks["legend_frame_matches_exemplar"] = _helpers_mod._legend_frame_matches_exemplar(
             exemplar_numeric,
             product_numeric,
-            _helpers_mod._visible_legend_frame_fields(exemplar_numeric, product_numeric, legend_numeric_fields),
+            legend_numeric_fields,
         )
     if "legend.bold" in exemplar_numeric or str(exemplar_strings.get("legend.text$") or "").strip():
         checks["legend_bold_matches_exemplar"] = _helpers_mod._legend_bold_matches_exemplar(

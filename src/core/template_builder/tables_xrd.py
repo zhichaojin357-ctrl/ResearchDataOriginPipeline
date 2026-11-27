@@ -40,6 +40,13 @@ def _build_template_xrd_multisource_table(pairing: TargetPairing, template: _mod
         used_files.append(path)
     if len(series) < 1:
         return None
+    pairing_labels = (
+        _tables_common_mod._template_pairing_display_labels(pairing, len(series), "XRD")
+        if len(used_files) == len(candidates)
+        else None
+    )
+    if pairing_labels is not None:
+        series = [(label, values) for label, (_old, values) in zip(pairing_labels, series, strict=True)]
     reference_card_evidence: dict[str, object] = {}
     reference_card = _template_xrd_reference_stick_series(pairing, template, series[0][1], evidence=reference_card_evidence)
     if reference_card is not None:
@@ -47,11 +54,15 @@ def _build_template_xrd_multisource_table(pairing: TargetPairing, template: _mod
         used_files.append(reference_card[1])
     headers, rows = _tables_common_mod._template_same_x_overlay_table("two_theta_deg", series)
     rows = _template_xrd_normalized_offset_rows(headers, rows)
-    legend_entries = [
-        _xrd_legend_label(label)
-        for label, _values in series
-        if not _models_mod.is_template_xrd_reference_stick_header(label)
-    ]
+    legend_entries = (
+        list(pairing_labels)
+        if pairing_labels is not None
+        else [
+            _xrd_legend_label(label)
+            for label, _values in series
+            if not _models_mod.is_template_xrd_reference_stick_header(label)
+        ]
+    )
     visual_plot_count = len(series)
     labels = {
         "x_label": XRD_X_AXIS_TITLE,
@@ -282,7 +293,11 @@ def _template_xrd_explicit_jade_reference_stick_series(
 
 
 def _template_xrd_reference_card_files(pairing: TargetPairing, template: _models_mod.TemplateCandidate) -> list[Path]:
-    roots = [pairing.reference_opju.parent, template.path.parent, *[path.parent for path in pairing.data_paths]]
+    roots = [
+        *([pairing.reference_opju.parent] if pairing.reference_opju is not None else []),
+        template.path.parent,
+        *[path.parent for path in pairing.data_paths],
+    ]
     candidates: list[Path] = []
     seen: set[str] = set()
     for root in roots:

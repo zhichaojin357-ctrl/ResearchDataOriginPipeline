@@ -213,10 +213,6 @@ def _export_template_base_product_with_origin_impl(
                         asset_only=asset_only,
                     )
                 )
-                if product.product_key == "XRD" and str(style_decision.get("selected_mode")) == "oth-json":
-                    project_reference_opju = getattr(style_asset, "template_opju_path", None)
-                    project_reference_graph = str(getattr(style_asset, "graph_page", "") or "")
-                    require_project_reference = bool(asset_only)
                 result = export_oth_json._export_saved_format_theme_product_with_origin(
                     operations,
                     product,

@@ -497,6 +497,12 @@ def _adaptive_xrd_standard_card_conformance_reference(
     layout_values["page.nlayers"] = 1.0
     result["layout_values"] = layout_values
     audit = dict(result.get("audit_numeric_values") or {})
+    current_audit = dict(product_style.get("audit_numeric_values") or {})
+    for field in ("legend.x", "legend.y"):
+        if field in current_audit:
+            audit[field] = current_audit[field]
+        elif field in current_layout:
+            audit[field] = current_layout[field]
     audit["page.nlayers"] = 1.0
     result["audit_numeric_values"] = audit
     return result
@@ -601,6 +607,17 @@ def _plain_label_for_length(label: object) -> str:
     return re.sub(r"\\[A-Za-z]+\(|\)|/|\\", "", text)
 
 
+def _resolved_xrd_legend_font_size(
+    snapshot: dict[str, object] | None,
+    style: ResolvedPlotStyle,
+) -> int:
+    layout = snapshot.get("layout_values") if isinstance(snapshot, dict) else None
+    saved_size = objects_io._snapshot_axis_value(layout, "legend.fsize")
+    if saved_size is not None and saved_size > 0:
+        return int(round(saved_size))
+    return int(style.legend_font_size or 26)
+
+
 def _apply_xrd_standard_card_legend_and_label(
     operations: object,
     graph_name: str,
@@ -609,6 +626,7 @@ def _apply_xrd_standard_card_legend_and_label(
     style: ResolvedPlotStyle,
     *,
     apply_reference_plot_style: bool = True,
+    snapshot: dict[str, object] | None = None,
 ) -> dict[str, object]:
     try:
         headers, _rows = objects_io._read_processed_csv(product.processed_data)
@@ -635,15 +653,38 @@ def _apply_xrd_standard_card_legend_and_label(
         index for index, (_csv_index, header) in enumerate(plotted_headers, start=1)
         if not is_template_xrd_reference_stick_header(header)
     ]
+    legend_font_size = _resolved_xrd_legend_font_size(snapshot, style)
+    snapshot_layout = snapshot.get("layout_values") if isinstance(snapshot, dict) else None
+    saved_legend_bold = objects_io._snapshot_axis_value(snapshot_layout, "legend.bold")
+    legend_bold = 1 if (saved_legend_bold is not None and saved_legend_bold > 0.5) else 0
     native_legend = _origin_operations_mod.update_native_legend(
         operations, graph_name, labels, plot_indices=sample_plot_indices,
     )
     linked_text = str(getattr(native_legend, "payload", {}).get("text") or "")
+    bold_rows = [origin_bold_text(row) for row in linked_text.splitlines() if row.strip()]
+    multiline_bold = "\r\n".join(bold_rows)
+    legend_com_text_applied = False
+    if multiline_bold:
+        app = getattr(operations, "app", None)
+        find_layer = getattr(app, "FindGraphLayer", None) if app is not None else None
+        if callable(find_layer):
+            try:
+                layer = find_layer(f"[{graph_name}]Layer1") or find_layer(graph_name)
+                legend_obj = objects_io._find_origin_graph_object(layer, "Legend") if layer else None
+                if legend_obj is not None:
+                    legend_obj.Text = multiline_bold
+                    legend_com_text_applied = True
+            except Exception:
+                legend_com_text_applied = False
     commands = [
         f'win -a "{graph}"; legend.show=1;',
-        *([f'legend.text$="{objects_io._quote_origin_rich_text(origin_bold_text(linked_text))}";'] if linked_text else []),
+        *(
+            [f'legend.text$="{multiline_bold.replace(chr(34), chr(92) + chr(34))}";']
+            if multiline_bold and not legend_com_text_applied
+            else []
+        ),
         f"legend.x={legend_x:g}; legend.y={legend_y:g};",
-        f'legend.font$="{quote_labtalk(style.font_family or "Arial")}"; legend.fsize={int(style.legend_font_size or 26)}; legend.bold=1;',
+        f'legend.font$="{quote_labtalk(style.font_family or "Arial")}"; legend.fsize={legend_font_size}; legend.bold={legend_bold};',
         "legend.background=0; legend.border=0; legend.frame=0; legend.fill=0; legend.fillColor=-4; legend.borderColor=1; legend.lineWidth=0;",
     ]
     results = [operations.run_labtalk(f'win -a "{graph}"; {command}' if not command.startswith("win -a") else command) for command in commands]
@@ -652,7 +693,7 @@ def _apply_xrd_standard_card_legend_and_label(
         graph_name,
         "Legend",
         font_name=style.font_family or "Arial",
-        font_size=int(style.legend_font_size or 26),
+        font_size=legend_font_size,
         color=1,
     )
     operations.run_labtalk(f'win -a "{graph}"; legend.x={legend_x:g}; legend.y={legend_y:g};')
@@ -705,6 +746,7 @@ def _apply_xrd_standard_card_legend_and_label(
             graph_name,
             card_label,
             style,
+            font_size=legend_font_size,
         )
         if existing_card_label_policy.get("applied"):
             card_label_applied = True
@@ -720,7 +762,7 @@ def _apply_xrd_standard_card_legend_and_label(
                 f"rdop_xrd_card_label.x=32; rdop_xrd_card_label.y={card_y:g}; "
                 f'rdop_xrd_card_label.font$="{quote_labtalk(style.font_family or "Arial")}"; '
                 f"rdop_xrd_card_label.font=font({quote_labtalk(style.font_family or 'Arial')}); "
-                f"rdop_xrd_card_label.fsize={int(style.legend_font_size or 26)}; "
+                f"rdop_xrd_card_label.fsize={legend_font_size}; "
                 "rdop_xrd_card_label.bold=1; rdop_xrd_card_label.color=color(181,91,0); "
                 "rdop_xrd_card_label.background=0; rdop_xrd_card_label.border=0; "
                 "rdop_xrd_card_label.frame=0; rdop_xrd_card_label.fill=0; rdop_xrd_card_label.show=1;"
@@ -730,7 +772,7 @@ def _apply_xrd_standard_card_legend_and_label(
                 graph_name,
                 "rdop_xrd_card_label",
                 font_name=style.font_family or "Arial",
-                font_size=int(style.legend_font_size or 26),
+                font_size=legend_font_size,
                 color=18128807,
                 width=2700,
                 height=260,
@@ -762,6 +804,8 @@ def _update_existing_xrd_card_label_object(
     graph_name: str,
     card_label: str,
     style: ResolvedPlotStyle,
+    *,
+    font_size: int | None = None,
 ) -> dict[str, object]:
     app = getattr(operations, "app", None)
     if app is None:
@@ -800,7 +844,7 @@ def _update_existing_xrd_card_label_object(
                     continue
                 for prop, value in (
                     ("font", font_code),
-                    ("fsize", int(style.legend_font_size or 26)),
+                    ("fsize", int(font_size or style.legend_font_size or 26)),
                     ("bold", 1),
                     ("color", 18128807),
                     ("background", 0),

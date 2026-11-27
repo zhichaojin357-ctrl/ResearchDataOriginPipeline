@@ -215,10 +215,27 @@ def _build_processed_plot_table(
             "notes": "Y-axis ticks and numeric labels are hidden by default for EPR overlays.",
         }
     if pairing.product_key == "XPS_in_situ":
-        return _build_xps_in_situ_table(pairing.data_paths, component_fill_mode=xps_component_fill_mode, selected_records=xps_records)
+        return _build_xps_in_situ_table(
+            pairing.data_paths,
+            component_fill_mode=xps_component_fill_mode,
+            selected_records=xps_records,
+            pairing_legend_entries=pairing.raw.get("legend_entries"),
+        )
     if pairing.product_key == "XPS_non_in_situ":
-        return _build_xps_non_in_situ_table(pairing.data_paths, component_fill_mode=xps_component_fill_mode, selected_records=xps_records)
+        return _build_xps_non_in_situ_table(
+            pairing.data_paths,
+            component_fill_mode=xps_component_fill_mode,
+            selected_records=xps_records,
+            pairing_legend_entries=pairing.raw.get("legend_entries"),
+        )
     raise ValueError(f"Unsupported product key: {pairing.product_key}")
+
+
+def _xps_region_title(record: XpsFitRecord) -> str:
+    """'Bi 4f' for a Bi4f record: element plus fitted orbital, never the element alone."""
+
+    match = re.fullmatch(r"([A-Z][a-z]?)\s*(\d+[spdf])", str(record.region or "").strip())
+    return f"{match.group(1)} {match.group(2)}" if match else str(record.element)
 
 
 def _build_xps_in_situ_table(
@@ -226,7 +243,8 @@ def _build_xps_in_situ_table(
     *,
     component_fill_mode: str = "plain",
     selected_records: list[XpsFitRecord] | None = None,
-) -> tuple[list[str], list[list[float | str | None]], dict[str, str]]:
+    pairing_legend_entries: object = None,
+) -> tuple[list[str], list[list[float | str | None]], dict[str, Any]]:
     if selected_records is None:
         sample_files = _xps_in_situ_sample_files(paths)
         records, manual_review = load_xps_fit_workbooks(sample_files)
@@ -249,16 +267,22 @@ def _build_xps_in_situ_table(
         higher_binding_component_first=True,
         independent_x_per_record=True,
     )
-    return headers, rows, {
+    labels: dict[str, Any] = {
         "x_label": "Binding Energy (eV)",
         "y_label": "Intensity (a.u.)",
-        "title": f"XPS in-situ {element} exemplar",
+        "title": f"XPS in-situ {_xps_region_title(table_records[0])} exemplar",
         "plot_type": "line",
         "x_descending": "true",
         "y_ticks": "false",
         "y_tick_values": "false",
         "notes": "Binding-energy calibration and fitted component assignments require manual review.",
     }
+    legend_entries = _xps_pairing_legend_entries_for_records(
+        table_records, paths, pairing_legend_entries,
+    )
+    if legend_entries:
+        labels["legend_entries"] = legend_entries
+    return headers, rows, labels
 
 
 def _build_xps_non_in_situ_table(
@@ -266,7 +290,8 @@ def _build_xps_non_in_situ_table(
     *,
     component_fill_mode: str = "plain",
     selected_records: list[XpsFitRecord] | None = None,
-) -> tuple[list[str], list[list[float | str | None]], dict[str, str]]:
+    pairing_legend_entries: object = None,
+) -> tuple[list[str], list[list[float | str | None]], dict[str, Any]]:
     if selected_records is None:
         sample_files = _xps_non_in_situ_sample_files(paths)
         records, manual_review = load_xps_fit_workbooks(sample_files)
@@ -281,17 +306,69 @@ def _build_xps_non_in_situ_table(
         include_components=True,
         component_fill_mode=component_fill_mode,
         series_layout="non_in_situ_template" if component_fill_mode == "template_line_fill" else "compact",
+        # The reviewed graph colours component 1 as the higher-binding-energy
+        # spin-orbit peak (Bi 4f5/2), whatever order the fit workbook uses.
+        higher_binding_component_first=True,
     )
-    return headers, rows, {
+    labels: dict[str, Any] = {
         "x_label": "Binding Energy (eV)",
         "y_label": "Intensity (a.u.)",
-        "title": f"XPS non-in-situ {selected_records[0].element} exemplar",
+        "title": f"XPS non-in-situ {_xps_region_title(selected_records[0])} exemplar",
         "plot_type": "line",
         "x_descending": "true",
         "y_ticks": "false",
         "y_tick_values": "false",
         "notes": "No valence, electron-transfer, or mechanism conclusion is generated.",
     }
+    legend_entries = _xps_pairing_legend_entries_for_records(
+        selected_records, paths, pairing_legend_entries,
+    )
+    if legend_entries:
+        labels["legend_entries"] = legend_entries
+    return headers, rows, labels
+
+
+def _xps_pairing_legend_entries_for_records(
+    records: list[XpsFitRecord],
+    data_paths: Iterable[Path],
+    raw_legend_entries: object,
+) -> list[str]:
+    """Align pairing ``legend_entries`` (ordered by ``data_paths``) to ``records`` order."""
+
+    if not records or not isinstance(raw_legend_entries, (list, tuple)):
+        return []
+    paths = list(data_paths)
+    entries = [str(value).strip() for value in raw_legend_entries]
+    if not entries or any(not entry for entry in entries):
+        return []
+    if not paths and len(entries) == len(records):
+        return entries if len({item.casefold() for item in entries}) == len(entries) else []
+    if len(entries) != len(paths) or len(entries) < len(records):
+        return []
+    by_resolved: dict[str, str] = {}
+    name_counts: dict[str, int] = {}
+    by_name: dict[str, str] = {}
+    for path, entry in zip(paths, entries):
+        resolved_key = str(Path(path).resolve(strict=False)).casefold()
+        by_resolved[resolved_key] = entry
+        name_key = Path(path).name.casefold()
+        name_counts[name_key] = name_counts.get(name_key, 0) + 1
+        by_name[name_key] = entry
+    mapped: list[str] = []
+    for record in records:
+        source_path = Path(record.source_file)
+        resolved_key = str(source_path.resolve(strict=False)).casefold()
+        entry = by_resolved.get(resolved_key)
+        if entry is None:
+            name_key = source_path.name.casefold()
+            if name_counts.get(name_key) == 1:
+                entry = by_name.get(name_key)
+        if not entry:
+            return []
+        mapped.append(entry)
+    if len(mapped) != len(records) or len({item.casefold() for item in mapped}) != len(mapped):
+        return []
+    return mapped
 
 
 def _xps_records_to_offset_table(
@@ -412,16 +489,52 @@ def _xps_records_to_offset_table(
                 append_series(f"{sample}_background", background)
                 append_series(f"{sample}_envelope", envelope)
         series_by_record.append(record_series)
+    # With one shared X column, every record is placed by binding energy on
+    # the first record's grid; row order would shift spectra measured on a
+    # different energy window (e.g. 169.08..154.08 vs 168.78..153.78 eV).
+    row_lookup: list[dict[float, int] | None] = [None] * len(records)
+    if not independent_x_per_record:
+        shared_x = x_by_record[0]
+        for record_index in range(1, len(records)):
+            positions = {
+                round(value, 6): index
+                for index, value in enumerate(x_by_record[record_index])
+                if value is not None
+            }
+            matched = sum(1 for value in shared_x if value is not None and round(value, 6) in positions)
+            if matched < len(shared_x) // 2:
+                raise ValueError(
+                    f"XPS records {records[0].sample} and {records[record_index].sample} do not share a "
+                    "binding-energy grid; plot them with independent X columns."
+                )
+            row_lookup[record_index] = positions
     rows: list[list[float | str | None]] = []
     for index in range(point_count):
         row: list[float | str | None] = []
         if not independent_x_per_record:
-            row.append(x_by_record[0][index])
+            shared_value = x_by_record[0][index]
+            shared_key = round(shared_value, 6) if shared_value is not None else None
+            aligned_indices: list[int | None] = []
+            for record_index in range(len(records)):
+                positions = row_lookup[record_index]
+                if positions is None:
+                    aligned_indices.append(index)
+                else:
+                    aligned_indices.append(
+                        positions.get(shared_key) if shared_key is not None else None
+                    )
+            if len(records) > 1 and any(source_idx is None for source_idx in aligned_indices):
+                continue
+            row.append(shared_value)
+        else:
+            aligned_indices = [index] * len(records)
         for record_index, record_series in enumerate(series_by_record):
             if independent_x_per_record:
                 row.append(x_by_record[record_index][index])
+            source_index = aligned_indices[record_index]
+            assert source_index is not None
             for series in record_series:
-                row.append(series[index])
+                row.append(series[source_index])
         rows.append(row)
     return headers, rows
 

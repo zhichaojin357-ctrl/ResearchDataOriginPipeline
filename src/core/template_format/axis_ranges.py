@@ -22,6 +22,31 @@ from src.core.template_format import legends_styles
 from src.core.template_format import objects_io
 from src.core.template_format import xrd_policies
 
+
+def _photocurrent_y_bounds(
+    y_min: float,
+    y_max: float,
+    *,
+    template_y_from: float,
+    template_y_to: float,
+    reference_series: list[tuple[list[float], list[float]]],
+    current_series_count: int,
+) -> tuple[float, float]:
+    """Compute Y bounds for changed photocurrent data preserving exemplar top headroom."""
+    ref_y_values = [value for series in reference_series for value in series[1]]
+    if ref_y_values and y_max > y_min and template_y_to > template_y_from:
+        ref_y_max = max(ref_y_values)
+        exemplar_top_fraction = (template_y_to - ref_y_max) / (template_y_to - template_y_from)
+        if template_y_from < ref_y_max < template_y_to and exemplar_top_fraction > 0.08:
+            extra_series = max(0, int(current_series_count) - len(reference_series))
+            target_top_fraction = min(0.55, max(0.32, exemplar_top_fraction) + 0.08 * extra_series)
+            span = y_max - y_min
+            y_from = y_min - 0.08 * span
+            y_to = y_max + (target_top_fraction / (1.0 - target_top_fraction)) * (y_max - y_from)
+            return (y_from, y_to)
+    return _padded_axis_bounds(y_min, y_max)
+
+
 def _validate_adaptive_epr_direct_labels(
     operations: object,
     graph_name: str,
@@ -679,7 +704,14 @@ def _apply_embedded_snapshot_data_axis_range(
         if not same_x:
             x_from, x_to = _padded_axis_bounds(x_min, x_max, zero_floor=x_min >= 0)
         if not same_y:
-            y_from, y_to = _padded_axis_bounds(y_min, y_max)
+            y_from, y_to = _photocurrent_y_bounds(
+                y_min,
+                y_max,
+                template_y_from=template_y_from,
+                template_y_to=template_y_to,
+                reference_series=reference_series,
+                current_series_count=len(current_series),
+            )
         result = set_axis_range(
             graph_name,
             x_min=x_from,
@@ -693,9 +725,9 @@ def _apply_embedded_snapshot_data_axis_range(
         if hasattr(operations, "run_labtalk"):
             recenter_commands: list[str] = []
             if not same_x:
-                recenter_commands.append("xb.x=(layer.x.from+layer.x.to)/2;")
+                recenter_commands.append("xb.x=(layer.x.from+layer.x.to)/2; xb.attach=1;")
             if not same_y:
-                recenter_commands.append("yl.y=(layer.y.from+layer.y.to)/2;")
+                recenter_commands.append("yl.y=(layer.y.from+layer.y.to)/2; yl.attach=1;")
             centered = operations.run_labtalk(
                 f'win -a "{quote_labtalk(graph_name)}"; '
                 + " ".join(recenter_commands)

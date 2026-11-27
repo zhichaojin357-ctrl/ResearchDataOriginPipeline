@@ -304,6 +304,29 @@ def _update_verified_xps_non_in_situ_annotations(
     )
 
 
+def _resolve_xps_sample_display_labels(
+    product: ProductContext,
+    source_samples: list[str],
+    *,
+    fallback_raw: bool = False,
+) -> list[str]:
+    """Prefer explicit per-sample pairing legend entries; fall back otherwise."""
+
+    explicit = [
+        str(value).strip()
+        for value in (getattr(product, "legend_entries", ()) or ())
+        if str(value).strip()
+    ]
+    if (
+        len(explicit) == len(source_samples)
+        and len({value.casefold() for value in explicit}) == len(source_samples)
+    ):
+        return explicit
+    if fallback_raw:
+        return list(source_samples)
+    return [_template_xps_sample_display_label(value) for value in source_samples]
+
+
 def _update_verified_xps_native_annotations(
     operations: object,
     graph_name: str,
@@ -325,7 +348,7 @@ def _update_verified_xps_native_annotations(
         for header in headers
         if str(header).strip().casefold().endswith("_measured")
     ]
-    labels = [_template_xps_sample_display_label(value) for value in source_samples]
+    labels = _resolve_xps_sample_display_labels(product, source_samples)
     if (
         len(labels) != expected_sample_count
         or len(sample_objects) != expected_sample_count
@@ -639,10 +662,11 @@ def _apply_adaptive_xps_in_situ_text_policy(
         return {"applied": False, "reason": "incomplete_xps_sample_groups"}
     sample_count = len(headers) // 8
     x_suffix = "_binding_energy_eV"
-    sample_labels = [
+    raw_samples = [
         str(headers[sample_index * 8])[: -len(x_suffix)]
         for sample_index in range(sample_count)
     ]
+    sample_labels = _resolve_xps_sample_display_labels(product, raw_samples, fallback_raw=True)
     graph = quote_labtalk(graph_name)
     native_objects = _restore_adaptive_xps_native_graph_objects(
         operations,
@@ -732,12 +756,13 @@ def _apply_adaptive_xps_non_in_situ_text_policy(
     if len(headers) < 10 or (len(headers) - 1) % 9 != 0:
         return {"applied": False, "reason": "incomplete_xps_non_in_situ_sample_groups"}
     sample_count = (len(headers) - 1) // 9
-    sample_labels = [
+    raw_samples = [
         str(headers[1 + sample_index * 9])[
             : -len(VERIFIED_XPS_NON_IN_SITU_ROLE_SUFFIXES[0])
         ]
         for sample_index in range(sample_count)
     ]
+    sample_labels = _resolve_xps_sample_display_labels(product, raw_samples, fallback_raw=True)
     graph = quote_labtalk(graph_name)
     object_names = ["Text", "Text1", "Text2", "Text3", "Text4", "Text5"]
     native_objects = _restore_adaptive_xps_native_graph_objects(

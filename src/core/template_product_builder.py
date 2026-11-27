@@ -182,6 +182,8 @@ from src.core.template_builder.helpers import (
     _xps_default_region_label,
     _style_snapshot_payload,
     _visible_legend_frame_fields,
+    _legend_frame_effectively_invisible,
+    _legend_frame_matches_exemplar,
     _reported_numeric_fields_match,
     _reported_string_fields_match,
     _template_source_files_for_completeness,
