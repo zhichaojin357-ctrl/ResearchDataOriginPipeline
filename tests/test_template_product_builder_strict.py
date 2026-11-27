@@ -1523,7 +1523,7 @@ def test_validated_otpu_does_not_require_runtime_reference_preview(tmp_path: Pat
 
 
 def test_template_raman_uses_only_explicit_independent_pairs_without_interpolation(tmp_path: Path, monkeypatch) -> None:
-    monkeypatch.setattr("src.core.template_builder.tables._template_candidate_files", lambda *args: pytest.fail("explicit Raman sources must not trigger a discarded directory scan"))
+    monkeypatch.setattr("src.core.template_builder.tables_common._template_candidate_files", lambda *args: pytest.fail("explicit Raman sources must not trigger a discarded directory scan"))
     data_root = tmp_path / "raman"
     data_root.mkdir()
     first = data_root / "BOBC.txt"
@@ -2024,7 +2024,7 @@ def test_template_pl_selects_only_requested_scan_family_and_material_labels(tmp_
 
 
 def test_template_pl_explicit_oth_json_uses_only_paired_current_curves(tmp_path: Path, monkeypatch) -> None:
-    monkeypatch.setattr("src.core.template_builder.tables._template_candidate_files", lambda *args: pytest.fail("explicit PL sources must not trigger a discarded directory scan"))
+    monkeypatch.setattr("src.core.template_builder.tables_common._template_candidate_files", lambda *args: pytest.fail("explicit PL sources must not trigger a discarded directory scan"))
     root = tmp_path / "PL" / "bobc+cwo+bc"
     root.mkdir(parents=True)
     paths = [root / f"{index}-EX-em640nm.txt" for index in range(1, 4)]
@@ -2336,7 +2336,7 @@ def test_template_photocurrent_oth_json_preserves_explicit_series_count_and_does
     series_count: int,
     monkeypatch,
 ) -> None:
-    monkeypatch.setattr("src.core.template_builder.tables._template_candidate_files", lambda *args: pytest.fail("explicit photocurrent sources must not trigger a discarded directory scan"))
+    monkeypatch.setattr("src.core.template_builder.tables_common._template_candidate_files", lambda *args: pytest.fail("explicit photocurrent sources must not trigger a discarded directory scan"))
     root = tmp_path / "photocurrent"
     paths = [
         root / "CWO" / "2-(OCP).txt",

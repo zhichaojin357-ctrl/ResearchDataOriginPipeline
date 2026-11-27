@@ -80,7 +80,7 @@ def test_explicit_jade_card_uses_only_the_configured_card_without_sibling_scan(t
     _FakeJadeIndex.calls = []
     monkeypatch.setattr("src.core.xrd_jade.JadeIndex", _FakeJadeIndex)
     monkeypatch.setattr(
-        "src.core.template_builder.tables._template_xrd_reference_card_files",
+        "src.core.template_builder.tables_xrd._template_xrd_reference_card_files",
         lambda *args: pytest.fail("an explicit Jade card must not scan text-card siblings"),
     )
 
@@ -108,7 +108,7 @@ def test_explicit_jade_card_failure_does_not_fall_back_to_text_cards(tmp_path: P
     pairing, template, _current, _database_dir = _pairing(tmp_path, {"card_id": "missing"})
     monkeypatch.setattr("src.core.xrd_jade.JadeIndex", _FakeJadeIndex)
     monkeypatch.setattr(
-        "src.core.template_builder.tables._template_xrd_reference_card_files",
+        "src.core.template_builder.tables_xrd._template_xrd_reference_card_files",
         lambda *args: pytest.fail("a bad explicit card must not fall back to a discovered text card"),
     )
 
@@ -122,7 +122,7 @@ def test_explicit_jade_card_requires_an_absolute_database_directory(tmp_path: Pa
         **{**pairing.__dict__, "raw": {"xrd_reference_card": {"database_dir": "relative-jade", "card_id": "97-000-0001"}}}
     )
     monkeypatch.setattr(
-        "src.core.template_builder.tables._template_xrd_reference_card_files",
+        "src.core.template_builder.tables_xrd._template_xrd_reference_card_files",
         lambda *args: pytest.fail("invalid explicit config must not scan text-card siblings"),
     )
 

@@ -87,12 +87,7 @@ def _require_asset_only_style_integrity(
             continue
         runtime_path = asset.runtime_asset_path
         expected_hash = str(asset.runtime_asset_sha256 or "").casefold()
-        if (
-            runtime_path is None
-            or not runtime_path.is_file()
-            or re.fullmatch(r"[0-9a-f]{64}", expected_hash) is None
-            or file_sha256(runtime_path) != expected_hash
-        ):
+        if not _file_matches_sha256(runtime_path, expected_hash):
             failures.append(f"{product_key}: runtime style asset does not match the manifest")
     manifest_evidence = _load_manifest_bound_otpu_replay_evidence(
         project_root,
@@ -1090,13 +1085,29 @@ def _append_template_acceptance_note(existing: object, note: str) -> str:
     return "; ".join(notes)
 
 
-def _is_verified_graph_template_preview_product(
+def _is_sha256_hex(value: str) -> bool:
+    return re.fullmatch(r"[0-9a-f]{64}", value) is not None
+
+
+def _file_matches_sha256(path: Path | None, expected_hash: str) -> bool:
+    return (
+        path is not None
+        and path.is_file()
+        and _is_sha256_hex(expected_hash)
+        and file_sha256(path) == expected_hash
+    )
+
+
+def _matches_preview_product(
     product: dict[str, object],
     metadata: dict[str, object],
+    *,
+    modes: set[str],
+    methods: set[str],
 ) -> bool:
-    if str(product.get("template_format_mode") or "") == "verified_graph_template":
+    if str(product.get("template_format_mode") or "") in modes:
         return True
-    if str(product.get("origin_processing_method") or "") == "fresh_graph_verified_otpu_explicit_xy":
+    if str(product.get("origin_processing_method") or "") in methods:
         return True
     origin_status = metadata.get("origin_status") if isinstance(metadata.get("origin_status"), dict) else {}
     template_format_plan = (
@@ -1104,35 +1115,35 @@ def _is_verified_graph_template_preview_product(
         if isinstance(origin_status.get("template_format_plan"), dict)
         else {}
     )
-    if str(template_format_plan.get("mode") or "") == "verified_graph_template":
+    if str(template_format_plan.get("mode") or "") in modes:
         return True
     for candidate in (metadata.get("origin_processing"), origin_status.get("origin_processing")):
-        if (
-            isinstance(candidate, dict)
-            and str(candidate.get("method") or "")
-            == "fresh_graph_verified_otpu_explicit_xy"
-        ):
+        if isinstance(candidate, dict) and str(candidate.get("method") or "") in methods:
             return True
     return False
+
+
+def _is_verified_graph_template_preview_product(
+    product: dict[str, object],
+    metadata: dict[str, object],
+) -> bool:
+    return _matches_preview_product(
+        product,
+        metadata,
+        modes={"verified_graph_template"},
+        methods={"fresh_graph_verified_otpu_explicit_xy"},
+    )
 
 
 def _is_saved_style_asset_preview_product(product: dict[str, object], metadata: dict[str, object]) -> bool:
     if _is_verified_graph_template_preview_product(product, metadata):
         return True
-    if str(product.get("template_format_mode") or "") in {"saved_format_theme", "cached_style_package", "cached_graph_template"}:
-        return True
-    if str(product.get("origin_processing_method") or "") in {"saved_format_theme_apply", "cached_style_package_graph_template"}:
-        return True
-    origin_status = metadata.get("origin_status") if isinstance(metadata.get("origin_status"), dict) else {}
-    template_format_plan = (
-        origin_status.get("template_format_plan") if isinstance(origin_status.get("template_format_plan"), dict) else {}
+    return _matches_preview_product(
+        product,
+        metadata,
+        modes={"saved_format_theme", "cached_style_package", "cached_graph_template"},
+        methods={"saved_format_theme_apply", "cached_style_package_graph_template"},
     )
-    if str(template_format_plan.get("mode") or "") in {"saved_format_theme", "cached_style_package", "cached_graph_template"}:
-        return True
-    for candidate in (metadata.get("origin_processing"), origin_status.get("origin_processing")):
-        if isinstance(candidate, dict) and str(candidate.get("method") or "") in {"saved_format_theme_apply", "cached_style_package_graph_template"}:
-            return True
-    return False
 
 
 def _style_replay_key(value: object) -> str:
@@ -1265,17 +1276,17 @@ def _validate_independent_style_replay_item(
         reasons.append("same_data_verified is false")
     reference_values_hash = str(item.get("reference_plot_values_sha256") or "").casefold()
     generated_values_hash = str(item.get("generated_plot_values_sha256") or "").casefold()
-    if not re.fullmatch(r"[0-9a-f]{64}", reference_values_hash):
+    if not _is_sha256_hex(reference_values_hash):
         reasons.append("reference plot-values hash is missing or malformed")
-    if not re.fullmatch(r"[0-9a-f]{64}", generated_values_hash):
+    if not _is_sha256_hex(generated_values_hash):
         reasons.append("generated plot-values hash is missing or malformed")
     if reference_values_hash and generated_values_hash and reference_values_hash != generated_values_hash:
         reasons.append("reference and generated plotted X/Y values differ")
     reference_mapping_hash = str(item.get("reference_plot_mapping_sha256") or "").casefold()
     generated_mapping_hash = str(item.get("generated_plot_mapping_sha256") or "").casefold()
-    if not re.fullmatch(r"[0-9a-f]{64}", reference_mapping_hash):
+    if not _is_sha256_hex(reference_mapping_hash):
         reasons.append("reference plot-mapping hash is missing or malformed")
-    if not re.fullmatch(r"[0-9a-f]{64}", generated_mapping_hash):
+    if not _is_sha256_hex(generated_mapping_hash):
         reasons.append("generated plot-mapping hash is missing or malformed")
     if reference_mapping_hash and generated_mapping_hash and reference_mapping_hash != generated_mapping_hash:
         reasons.append("reference and generated plot X/Y mappings differ")
@@ -1298,9 +1309,9 @@ def _validate_independent_style_replay_item(
 
     source_hash = str(item.get("source_opju_sha256") or "").casefold()
     generated_hash = str(item.get("generated_opju_sha256") or "").casefold()
-    if not re.fullmatch(r"[0-9a-f]{64}", source_hash):
+    if not _is_sha256_hex(source_hash):
         reasons.append("source OPJU hash is missing or malformed")
-    if not re.fullmatch(r"[0-9a-f]{64}", generated_hash):
+    if not _is_sha256_hex(generated_hash):
         reasons.append("generated OPJU hash is missing or malformed")
     if source_hash and generated_hash and source_hash == generated_hash:
         reasons.append("source and generated OPJU hashes are identical")
@@ -1420,7 +1431,7 @@ def _validate_manifest_bound_graph_template_evidence(
     ):
         left = str(same_data.get(left_key) or "").casefold()
         right = str(same_data.get(right_key) or "").casefold()
-        if not re.fullmatch(r"[0-9a-f]{64}", left) or not re.fullmatch(r"[0-9a-f]{64}", right):
+        if not _is_sha256_hex(left) or not _is_sha256_hex(right):
             gaps.append(f"reference and generated {label} hashes were not recorded")
         elif left != right:
             reasons.append(f"reference and generated {label} are not hash-identical")
@@ -1461,12 +1472,7 @@ def _validate_manifest_bound_graph_template_evidence(
             ),
         ]
         for label, path, recorded_hash, blocking in checks:
-            if (
-                path is None
-                or not path.is_file()
-                or re.fullmatch(r"[0-9a-f]{64}", recorded_hash) is None
-                or file_sha256(path) != recorded_hash
-            ):
+            if not _file_matches_sha256(path, recorded_hash):
                 (reasons if blocking else gaps).append(
                     f"{label} does not match the current manifest-bound asset"
                 )
@@ -1494,20 +1500,12 @@ def _validate_manifest_bound_graph_template_evidence(
 
 
 def _is_embedded_template_snapshot_preview_product(product: dict[str, object], metadata: dict[str, object]) -> bool:
-    if str(product.get("template_format_mode") or "") == "embedded_template_snapshot":
-        return True
-    if str(product.get("origin_processing_method") or "") == "embedded_template_snapshot_graph":
-        return True
-    origin_status = metadata.get("origin_status") if isinstance(metadata.get("origin_status"), dict) else {}
-    template_format_plan = (
-        origin_status.get("template_format_plan") if isinstance(origin_status.get("template_format_plan"), dict) else {}
+    return _matches_preview_product(
+        product,
+        metadata,
+        modes={"embedded_template_snapshot"},
+        methods={"embedded_template_snapshot_graph"},
     )
-    if str(template_format_plan.get("mode") or "") == "embedded_template_snapshot":
-        return True
-    for candidate in (metadata.get("origin_processing"), origin_status.get("origin_processing")):
-        if isinstance(candidate, dict) and str(candidate.get("method") or "") == "embedded_template_snapshot_graph":
-            return True
-    return False
 
 
 def _is_xrd_clean_rebuild_preview_product(product: dict[str, object], metadata: dict[str, object]) -> bool:
