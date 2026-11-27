@@ -1549,25 +1549,10 @@ def scipy_peak_positions(numeric: list[tuple[float, float]]) -> list[float]:
     x_values = [x for x, _ in numeric]
     y_values = [y for _, y in numeric]
     result = peak_detection_adapter.process_or_analyze(x_values, y_values)
-    if result.get("candidate_peaks"):
-        return [float(item["x"]) for item in result["candidate_peaks"]]
-    if (
-        result.get("ok")
-        and result.get("fallback_reason") is None
-        and result.get("metadata_provenance", {}).get("method") == "scipy.signal.find_peaks"
-    ):
-        # A successful empty result is final for SciPy; local_peak_positions
-        # still applies its existing neighbour fallback where required.
-        return []
-    try:
-        from scipy.signal import find_peaks
-    except Exception:
-        return []
-    try:
-        peak_indices, _ = find_peaks(y_values)
-    except Exception:
-        return []
-    return [float(numeric[index][0]) for index in peak_indices]
+    # The adapter already ran scipy.signal.find_peaks (or recorded why it fell
+    # back to neighbour peaks); an empty result is final.  local_peak_positions
+    # still applies its existing neighbour fallback where required.
+    return [float(item["x"]) for item in result.get("candidate_peaks") or []]
 
 
 def local_valley_positions(numeric: list[tuple[float, float]]) -> list[float]:
