@@ -155,6 +155,8 @@ def test_asset_reads_share_nested_scope_and_end_hash_still_reads_source(tmp_path
 
 @pytest.mark.parametrize("selected", [{"Text"}, set()])
 def test_xps_restores_only_objects_retained_by_current_annotation_policy(monkeypatch, selected) -> None:
+    from src.core.template_format import objects_io
+
     names = ["Text", "Text1", "Text2"]
     objects = {name: SimpleNamespace(Text="") for name in names}
     commands: list[str] = []
@@ -162,8 +164,8 @@ def test_xps_restores_only_objects_retained_by_current_annotation_policy(monkeyp
         app=SimpleNamespace(FindGraphLayer=lambda _name: object()),
         run_labtalk=lambda command: commands.append(command) or SimpleNamespace(ok=True),
     )
-    monkeypatch.setattr(executor, "_find_origin_graph_object", lambda _layer, name: objects[name])
-    monkeypatch.setattr(executor, "_style_graph_object", lambda *_args, **_kwargs: True)
+    monkeypatch.setattr(objects_io, "_find_origin_graph_object", lambda _layer, name: objects[name])
+    monkeypatch.setattr(objects_io, "_style_graph_object", lambda *_args, **_kwargs: True)
     snapshot = {"adaptive_native_graph_objects": [{"name": name, "text": name + " current"} for name in names]}
 
     result = executor._restore_adaptive_xps_native_graph_objects(

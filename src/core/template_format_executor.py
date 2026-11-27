@@ -119,124 +119,197 @@ from src.origin import style_mimic as _origin_style_mimic_mod
 from src.origin import style_registry as _origin_style_registry_mod
 from src.origin import user_style as _origin_user_style_mod
 
-
-TEMPLATE_FORMAT_SCOPE = "template_format_products"
-TEMPLATE_FORMAT_COMMAND = "template-format-products"
-FINAL_TEMPLATE_STYLE_OVERRIDE = {
-    "font_family": "Arial",
-    "line_width_pt": 3.0,
-    "axis_title_font_size": 36,
-    "font_bold": True,
-    "legend_no_frame": True,
-}
-XRD_STANDARD_CARD_SAMPLE_COLOR_SEQUENCE = (16814848, 33518174, 18128807, 16814848)
-XRD_STANDARD_CARD_ADAPTIVE_SAMPLE_COLORS = (16814848, 33518174, 18128807, 23709421)
-XRD_STANDARD_CARD_ADAPTIVE_CARD_COLOR = 22106449
-XRD_STANDARD_CARD_ADAPTIVE_STICK_COLOR = 11
-XRD_STANDARD_CARD_STICK_COLOR_EXPR = "color(181,91,0)"
-XRD_STANDARD_CARD_STICK_WIDTH = 1500
-XRD_STANDARD_CARD_STICK_WIDTH_PT = 3
-VERIFIED_GRAPH_TEMPLATE_PRODUCTS = {
-    "BET",
-    "EIS",
-    "EPR",
-    "Raman",
-    "PL",
-    "photocurrent",
-    "FTIR",
-    "Mott-Schottky",
-    "UV-vis DRS",
-    "Tauc",
-    "XPS_in_situ",
-    "XPS_non_in_situ",
-}
-
-VERIFIED_FTIR_SERIES_LABELS = ("BiOBr0.5Cl0.5", "CuWO4", "BiCu-10")
-VERIFIED_FTIR_RAW_TO_PLOTTED_OFFSETS = (
-    0.6992644978783592,
-    0.48749646393210766,
-    -0.174144271570014,
+from src.core.template_format import constants
+from src.core.template_format import objects_io
+from src.core.template_format import xrd_policies
+from src.core.template_format import legends_styles
+from src.core.template_format import axis_ranges
+from src.core.template_format import xps_policies
+from src.core.template_format import spectroscopy_policies
+from src.core.template_format import conformance as _conformance_mod
+from src.core.template_format.constants import (
+    TEMPLATE_FORMAT_SCOPE,
+    TEMPLATE_FORMAT_COMMAND,
+    FINAL_TEMPLATE_STYLE_OVERRIDE,
+    XRD_STANDARD_CARD_SAMPLE_COLOR_SEQUENCE,
+    XRD_STANDARD_CARD_ADAPTIVE_SAMPLE_COLORS,
+    XRD_STANDARD_CARD_ADAPTIVE_CARD_COLOR,
+    XRD_STANDARD_CARD_ADAPTIVE_STICK_COLOR,
+    XRD_STANDARD_CARD_STICK_COLOR_EXPR,
+    XRD_STANDARD_CARD_STICK_WIDTH,
+    XRD_STANDARD_CARD_STICK_WIDTH_PT,
+    VERIFIED_GRAPH_TEMPLATE_PRODUCTS,
+    VERIFIED_FTIR_SERIES_LABELS,
+    VERIFIED_FTIR_RAW_TO_PLOTTED_OFFSETS,
+    VERIFIED_FTIR_LAST_CURVE_TRANSLATE_ANNOTATIONS,
+    VERIFIED_PHOTOCURRENT_DESTINATION_PAIRS,
+    VERIFIED_RAMAN_DESTINATION_PAIRS,
+    VERIFIED_MOTT_DESTINATION_PAIRS,
+    VERIFIED_XPS_IN_SITU_BOOKS,
+    VERIFIED_XPS_IN_SITU_DESTINATION_Y_COLUMNS,
+    VERIFIED_XPS_IN_SITU_ROLE_SUFFIXES,
+    VERIFIED_XPS_NON_IN_SITU_ROLE_SUFFIXES,
+    VERIFIED_XPS_NON_IN_SITU_DESTINATION_Y_COLUMNS,
+    VERIFIED_XPS_NON_IN_SITU_VERTICAL_OFFSETS,
+    VERIFIED_PHOTOCURRENT_X_TITLE,
+    VERIFIED_BET_X_TITLE,
+    VERIFIED_BET_Y_TITLE,
+    TAUC_REFERENCE_GUIDE_OBJECTS,
+    TAUC_REFERENCE_INTERCEPT_LABELS,
+    BET_ADAPTIVE_Y_TITLE_OBJECT,
+    BET_ADAPTIVE_Y_TITLE_LEFT,
+    BET_ADAPTIVE_Y_TITLE_TOP,
+    TemplateFormatExecutorOptions,
+    _OriginLifecycleFailure,
 )
-VERIFIED_FTIR_LAST_CURVE_TRANSLATE_ANNOTATIONS = (
-    0.69926449787836,
-    0.48749646393211,
-    -0.62347949080622,
+from src.core.template_format.objects_io import (
+    _template_base_ordered_processed_table,
+    _processed_csv_template_source_pairs,
+    _read_template_plot_dataset_names,
+    _compact_graph_data_snapshot,
+    _record_origin_runtime_cleanup_failure,
+    _can_use_template_snapshot_fallback,
+    _verified_otpu_failure,
+    _uvvis_current_data_matches_reference,
+    _load_saved_style_snapshot,
+    _load_saved_data_snapshot,
+    _load_json_object,
+    _refresh_graph_for_export,
+    _to_int,
+    _saved_format_theme_xps_fill_intent,
+    _snapshot_axis_value,
+    _snapshot_axis_span,
+    _origin_number,
+    _processed_csv_plot_pairs,
+    _adjacent_independent_xy_pairs,
+    _legacy_shared_x_pairs,
+    _xrd_plotted_y_headers,
+    _apply_saved_template_legend_anchor,
+    _restore_graph_object_geometry,
+    _format_preserved_line_sample_legend,
+    _read_plot_style_options,
+    _quote_origin_rich_text,
+    _style_graph_object,
+    _find_origin_graph_object,
+    _find_unique_origin_graph_object,
+    _set_origin_graph_object_text,
+    _origin_font_code,
+    _origin_rich_text_for_labtalk,
+    _strip_raster_metadata,
+    _apply_template_base_global_policies,
+    _bold_template_axis_title_commands,
+    _bold_axis_title_message,
+    _template_base_xps_fill_intent,
+    _read_processed_csv,
+    _write_processed_csv,
+    _coerce_csv_cell,
 )
-VERIFIED_PHOTOCURRENT_DESTINATION_PAIRS = ((9, 10), (13, 14), (17, 18))
-VERIFIED_RAMAN_DESTINATION_PAIRS = ((1, 2), (3, 4), (5, 6))
-VERIFIED_MOTT_DESTINATION_PAIRS = ((5, 4), (5, 6), (7, 8), (9, 10), (11, 12))
-VERIFIED_XPS_IN_SITU_BOOKS = ("Book2", "Book3", "Book4")
-VERIFIED_XPS_IN_SITU_DESTINATION_Y_COLUMNS = (2, 3, 5, 4, 5, 5, 6)
-VERIFIED_XPS_IN_SITU_ROLE_SUFFIXES = (
-    "_measured",
-    "_component_1",
-    "_component_1_fill_baseline",
-    "_component_2",
-    "_component_2_fill_baseline",
-    "_background",
-    "_envelope",
+from src.core.template_format.xrd_policies import (
+    _position_adaptive_xrd_axis_titles,
+    _validate_xrd_axis_title_page_bounds,
+    _xrd_standard_card_sample_color_sequence,
+    _validate_adaptive_xrd_standard_card_headers,
+    _apply_adaptive_xrd_standard_card_plot_styles,
+    _adaptive_xrd_plot_style_specs,
+    _validate_adaptive_xrd_plot_styles,
+    _adaptive_xrd_standard_card_conformance_reference,
+    _apply_xrd_template_plain_legend_labels,
+    _xrd_direct_label_positions,
+    _plain_label_for_length,
+    _apply_xrd_standard_card_legend_and_label,
+    _update_existing_xrd_card_label_object,
+    _xrd_standard_card_legend_y,
+    _xrd_standard_card_label_y,
+    _xrd_card_label_from_header,
+    _xrd_standard_card_keeps_line_sample_legend,
+    _position_xrd_plain_legend_objects,
+    _xrd_plain_label_text,
 )
-VERIFIED_XPS_NON_IN_SITU_ROLE_SUFFIXES = (
-    "_component_1_fill_upper",
-    "_component_1_fill_baseline",
-    "_component_1_line",
-    "_component_2_fill_upper",
-    "_component_2_fill_baseline",
-    "_component_2_line",
-    "_measured",
-    "_background",
-    "_envelope",
+from src.core.template_format.legends_styles import (
+    _apply_mott_schottky_source_masks,
+    _apply_reviewed_template_plot_policy,
+    _reviewed_template_legend_rich_text,
+    _ftir_native_legend_labels,
+    _refresh_reviewed_template_legend_com_text,
+    _update_eis_native_legend,
+    _validate_reopened_adaptive_eis_legend,
+    _reviewed_template_legend_font_size,
+    _finalize_reviewed_template_legend,
+    _apply_reviewed_template_plot_styles,
+    _apply_adaptive_oth_json_plot_styles,
+    _apply_adaptive_dynamic_legend_policy,
+    _bold_native_linked_legend,
+    _apply_mott_schottky_candidate_guides,
+    _apply_cached_style_rich_text_policies,
+    _apply_exemplar_axis_title_text,
+    _update_template_native_legend,
+    _plain_text_legend_policy,
+    _plain_text_legend_entries,
+    _strip_redundant_measurement_suffixes,
+    _xps_measured_legend_entries,
+    _legend_entries_for_product,
+    _legend_entries_from_exemplar_snapshot,
+    _clean_exemplar_legend_entry,
 )
-VERIFIED_XPS_NON_IN_SITU_DESTINATION_Y_COLUMNS = tuple(range(2, 20))
-VERIFIED_XPS_NON_IN_SITU_VERTICAL_OFFSETS = (0.0, 1.35)
-VERIFIED_PHOTOCURRENT_X_TITLE = "Time (s)"
-VERIFIED_BET_X_TITLE = "Relative Pressure (P/Po)"
-VERIFIED_BET_Y_TITLE = "Quantity Adsorbed (cm3/g STP)"
-TAUC_REFERENCE_GUIDE_OBJECTS = (
-    "Line",
-    "Line1",
-    "Line2",
-    "Line3",
-    "Line4",
-    "Line5",
-    "Arrow",
-    "Arrow1",
-    "Arrow2",
-    "Arrow3",
-    "Text",
-    "Text1",
+from src.core.template_format.axis_ranges import (
+    _validate_adaptive_epr_direct_labels,
+    _validate_adaptive_epr_axis_bounds,
+    _apply_adaptive_epr_data_axis_range,
+    _position_adaptive_epr_axis_titles,
+    _apply_adaptive_epr_direct_labels,
+    _apply_xps_non_in_situ_data_axis_range,
+    _apply_embedded_snapshot_data_axis_range,
+    _apply_bet_data_axis_range,
 )
-TAUC_REFERENCE_INTERCEPT_LABELS = ("2.28", "2.94")
-BET_ADAPTIVE_Y_TITLE_OBJECT = "RDOPBETYL"
-# The reviewed Graph5 Y title starts at 391/78. Adaptive numeric tick labels
-# are wider than the reference integer labels, so the stable text replacement
-# is shifted left just enough to preserve a visible gap without moving the
-# page, layer, axes, or changing any font size.
-BET_ADAPTIVE_Y_TITLE_LEFT = 300
-BET_ADAPTIVE_Y_TITLE_TOP = 78
-
-
-@dataclass(frozen=True)
-class TemplateFormatExecutorOptions:
-    pairing_path: Path
-    output_root: Path | None = None
-    with_origin: bool = False
-    timestamp: str | None = None
-    f_drive_template_root: Path | None = None
-    xps_reference_template_root: Path | None = None
-    xps_non_in_situ_template_root: Path | None = None
-    user_style_path: Path | None = None
-    asset_only: bool = False
-    exemplar_driven: bool = False
-    compact_output: bool = False
-    only_type: str | None = None
-    style_replay_report: Path | None = None
-    origin_style_mode: str = "auto"
-    uvvis_bundle: bool = False
-    # Parallel task-owned Origin processes for product export; 0 chooses
-    # automatically from the product count (see auto_origin_workers).
-    origin_workers: int = 0
-
+from src.core.template_format.xps_policies import (
+    _xps_in_situ_component_source_order,
+    _transform_verified_xps_in_situ_rows,
+    _xps_in_situ_current_data_matches_reference,
+    _update_verified_xps_in_situ_annotations,
+    _update_verified_xps_non_in_situ_annotations,
+    _update_verified_xps_native_annotations,
+    _populate_adaptive_xps_in_situ_workbooks,
+    _restore_adaptive_xps_native_graph_objects,
+    _apply_adaptive_xps_in_situ_text_policy,
+    _apply_adaptive_xps_non_in_situ_text_policy,
+)
+from src.core.template_format.spectroscopy_policies import (
+    _validate_bet_axis_titles,
+    _validate_photocurrent_axis_titles,
+    _update_verified_uvvis_fixed_legend,
+    _apply_verified_uvvis_fixed_visibility,
+    _apply_uvvis_current_axis_titles,
+    _uvvis_axis_title_rich_text,
+    _remove_tauc_reference_candidate_guides,
+    _validate_tauc_reference_guides_removed,
+    _bet_template_legend_label,
+    _validate_verified_bet_current_data,
+    _apply_adaptive_bet_oth_json_text_policy,
+    _replace_adaptive_bet_y_axis_title,
+    _read_adaptive_bet_y_title_overlay,
+    _effective_bet_style_with_y_title_overlay,
+    _apply_adaptive_ftir_oth_json_text_policy,
+    _apply_adaptive_photocurrent_oth_json_text_policy,
+    _update_verified_epr_label_objects,
+    _update_verified_pl_legend,
+    _update_verified_raman_label_objects,
+    _update_verified_photocurrent_legend,
+    _update_verified_ftir_legend,
+)
+from src.core.template_format.conformance import (
+    _verified_otpu_conformance_reference,
+    _verified_otpu_style_contract,
+    _verified_otpu_required_line_width_pt,
+    _verified_otpu_axis_title_bold_policy,
+    _adaptive_oth_json_readback_validation,
+    _adaptive_photocurrent_validation_ranges,
+    _adaptive_series_count_conformance,
+    _adaptive_uvvis_conformance_reference,
+    _adaptive_epr_conformance_reference,
+    _adaptive_eis_conformance_reference,
+    _adaptive_pl_conformance_reference,
+    _adaptive_raman_conformance_reference,
+)
 
 def build_template_product_builder_options(options: TemplateFormatExecutorOptions) -> TemplateProductBuilderOptions:
     return TemplateProductBuilderOptions(
@@ -617,7 +690,7 @@ def _strict_adaptive_source_validation(
             if bounds is None:
                 continue
             row_from, row_to = bounds
-            component_order = _xps_in_situ_component_source_order(
+            component_order = xps_policies._xps_in_situ_component_source_order(
                 rows,
                 x_index,
                 first + 1,
@@ -733,7 +806,7 @@ def _strict_adaptive_source_validation(
         # current shared-X CSV in one clean layer.  Its semantic contract is
         # therefore explicit here rather than pretending its columns satisfy
         # the fixed multi-book binding.
-        semantic = _validate_adaptive_xrd_standard_card_headers(
+        semantic = xrd_policies._validate_adaptive_xrd_standard_card_headers(
             headers,
             [(x_index + 1, y_index + 1) for x_index, y_index in source_pairs],
         )
@@ -782,7 +855,7 @@ def _resolve_origin_style_execution_route(
 ) -> tuple[dict[str, object], object | None]:
     mode = _normalize_origin_style_mode(requested_mode)
     try:
-        headers, rows = _read_processed_csv(product.processed_data)
+        headers, rows = objects_io._read_processed_csv(product.processed_data)
     except (OSError, ValueError) as exc:
         return (
             _style_execution_decision(
@@ -798,7 +871,7 @@ def _resolve_origin_style_execution_route(
             ),
             None,
         )
-    plot_pairs = _processed_csv_plot_pairs(product, headers)
+    plot_pairs = objects_io._processed_csv_plot_pairs(product, headers)
     current_count = len(plot_pairs)
     if current_count <= 0:
         return (
@@ -1283,18 +1356,18 @@ def _resolve_origin_style_execution_route(
 
 
 def apply_template_base_data_replacement(operations: object, product: ProductContext, graph_name: str) -> dict[str, object]:
-    plot_names_result = _read_template_plot_dataset_names(operations, graph_name)
+    plot_names_result = objects_io._read_template_plot_dataset_names(operations, graph_name)
     if not plot_names_result["ok"]:
         return {"ok": False, "message": str(plot_names_result.get("message") or "plot dataset read failed")}
     plot_dataset_names = list(plot_names_result["plot_dataset_names"])
-    headers, rows = _read_processed_csv(product.processed_data)
-    headers, rows, column_mapping = _template_base_ordered_processed_table(product, headers, rows)
+    headers, rows = objects_io._read_processed_csv(product.processed_data)
+    headers, rows, column_mapping = objects_io._template_base_ordered_processed_table(product, headers, rows)
     updates = build_template_dataset_updates(
         plot_dataset_names,
         headers,
         rows,
         allow_partial=True,
-        paired_xy_columns=product.product_key == "XRD" and _xrd_standard_card_keeps_line_sample_legend(product),
+        paired_xy_columns=product.product_key == "XRD" and xrd_policies._xrd_standard_card_keeps_line_sample_legend(product),
     )
     if updates.status not in {"ready", "partial"}:
         return {
@@ -1318,94 +1391,6 @@ def apply_template_base_data_replacement(operations: object, product: ProductCon
         "processed_column_mapping": column_mapping,
         "template_plot_layers_read": plot_names_result["layers_read"],
     }
-
-
-def _template_base_ordered_processed_table(
-    product: ProductContext,
-    headers: list[str],
-    rows: list[list[object]],
-) -> tuple[list[str], list[list[object]], dict[str, object]]:
-    if product.product_key != "EPR":
-        return headers, rows, {"applied": False, "method": "csv_header_order"}
-    preferred_order = ["BOBC", "CWO", "BC"]
-    header_map = {str(header).strip().casefold(): index for index, header in enumerate(headers)}
-    if not headers or not all(name.casefold() in header_map for name in preferred_order):
-        return headers, rows, {
-            "applied": False,
-            "method": "csv_header_order",
-            "reason": "EPR preferred template-stack headers were not all present.",
-            "preferred_order": preferred_order,
-        }
-    indices = [0] + [header_map[name.casefold()] for name in preferred_order]
-    reordered_headers = [headers[index] for index in indices]
-    reordered_rows = [[row[index] if index < len(row) else "" for index in indices] for row in rows]
-    return reordered_headers, reordered_rows, {
-        "applied": True,
-        "method": "epr_template_bottom_to_top_plot_order",
-        "preferred_order": preferred_order,
-        "source_headers": headers,
-        "output_headers": reordered_headers,
-    }
-
-
-def _processed_csv_template_source_pairs(
-    product: ProductContext,
-    headers: list[str],
-) -> list[tuple[int, int]]:
-    pairs = [
-        (origin_x - 1, origin_y - 1)
-        for origin_x, origin_y in _processed_csv_plot_pairs(product, headers)
-    ]
-    if product.product_key == "XPS_in_situ":
-        pairs = [
-            (x_index, y_index)
-            for x_index, y_index in pairs
-            if not str(headers[y_index]).strip().casefold().endswith("_fill_baseline")
-        ]
-    return pairs
-
-
-def _read_template_plot_dataset_names(operations: object, graph_name: str, *, max_layers: int = 12) -> dict[str, object]:
-    names: list[str] = []
-    layers_read: list[int] = []
-    first_failure = ""
-    for layer_index in range(1, max_layers + 1):
-        result = operations.get_graph_plot_dataset_names(graph_name, layer_index=layer_index)
-        if not getattr(result, "ok", False):
-            if layer_index == 1:
-                first_failure = getattr(result, "message", "plot dataset read failed")
-            if names:
-                break
-            continue
-        layer_names = [str(name) for name in getattr(result, "payload", {}).get("plot_dataset_names", []) if str(name).strip()]
-        if not layer_names and names:
-            break
-        if layer_names:
-            layers_read.append(layer_index)
-            names.extend(layer_names)
-    if not names:
-        return {"ok": False, "message": first_failure or "No plot datasets were found in template graph.", "plot_dataset_names": [], "layers_read": []}
-    return {"ok": True, "plot_dataset_names": names, "layers_read": layers_read}
-
-
-class _OriginLifecycleFailure(RuntimeError):
-    def __init__(self, payload: dict[str, object]) -> None:
-        self.payload = payload
-        details: list[str] = []
-        if not bool(payload.get("origin_close_ok")):
-            close_message = str(payload.get("origin_close_message") or "").strip()
-            details.append(f"Origin close failed{': ' + close_message if close_message else ''}")
-        cleanup = payload.get("runtime_cleanup")
-        if isinstance(cleanup, dict) and not bool(cleanup.get("ok")):
-            cleanup_status = str(cleanup.get("status") or "failed")
-            cleanup_error = str(cleanup.get("error") or "").strip()
-            details.append(
-                f"runtime cleanup {cleanup_status}{': ' + cleanup_error if cleanup_error else ''}"
-            )
-        super().__init__(
-            "Origin lifecycle finalization failed; product acceptance is blocked"
-            + (": " + "; ".join(details) if details else "")
-        )
 
 
 def export_template_base_product_with_origin(
@@ -1625,7 +1610,7 @@ def _export_template_base_product_with_origin_impl(
                     graph_name,
                 )
             except Exception as exc:
-                if not preserve_exemplar_style and _can_use_template_snapshot_fallback(product):
+                if not preserve_exemplar_style and objects_io._can_use_template_snapshot_fallback(product):
                     replacement_failure = {
                         "ok": False,
                         "message": scrub_output_text(str(exc), output_root=product.type_root.parent),
@@ -1648,7 +1633,7 @@ def _export_template_base_product_with_origin_impl(
                     )
                 raise
             if not replacement.get("ok"):
-                if not preserve_exemplar_style and _can_use_template_snapshot_fallback(product):
+                if not preserve_exemplar_style and objects_io._can_use_template_snapshot_fallback(product):
                     return _export_template_snapshot_fallback_product_with_origin(
                         operations,
                         product,
@@ -1673,7 +1658,7 @@ def _export_template_base_product_with_origin_impl(
                 }
 
             if not preserve_exemplar_style:
-                _apply_template_base_global_policies(
+                objects_io._apply_template_base_global_policies(
                     operations,
                     graph_name,
                     product,
@@ -1689,11 +1674,11 @@ def _export_template_base_product_with_origin_impl(
                     "reason": "Strict exemplar mode preserves the template legend and graph objects unchanged.",
                 }
             else:
-                legend_entries = _plain_text_legend_entries(product, exemplar_snapshot)
-                xrd_keep_line_legend = _xrd_standard_card_keeps_line_sample_legend(product)
+                legend_entries = legends_styles._plain_text_legend_entries(product, exemplar_snapshot)
+                xrd_keep_line_legend = xrd_policies._xrd_standard_card_keeps_line_sample_legend(product)
                 if xrd_keep_line_legend:
-                    preserved_legend_policy = _format_preserved_line_sample_legend(operations, graph_name, style)
-                    xrd_card_label_policy = _apply_xrd_standard_card_legend_and_label(
+                    preserved_legend_policy = objects_io._format_preserved_line_sample_legend(operations, graph_name, style)
+                    xrd_card_label_policy = xrd_policies._apply_xrd_standard_card_legend_and_label(
                         operations,
                         graph_name,
                         product,
@@ -1711,7 +1696,7 @@ def _export_template_base_product_with_origin_impl(
                 else:
                     legend_anchor_policy = {"applied": False, "reason": "native_legend_layout_deferred"}
                     if product.product_key == "XRD":
-                        xrd_plain_label_policy = _apply_xrd_template_plain_legend_labels(
+                        xrd_plain_label_policy = xrd_policies._apply_xrd_template_plain_legend_labels(
                             operations,
                             graph_name,
                             product,
@@ -1719,20 +1704,20 @@ def _export_template_base_product_with_origin_impl(
                             style,
                         )
                     else:
-                        _update_template_native_legend(
+                        legends_styles._update_template_native_legend(
                             operations,
                             graph_name,
                             legend_entries,
                             style,
                         )
-                        xrd_plain_label_policy = _apply_xrd_template_plain_legend_labels(
+                        xrd_plain_label_policy = xrd_policies._apply_xrd_template_plain_legend_labels(
                             operations,
                             graph_name,
                             product,
                             legend_entries,
                             style,
                         )
-                legend_policy = _plain_text_legend_policy(
+                legend_policy = legends_styles._plain_text_legend_policy(
                     product,
                     entries=legend_entries,
                     anchor_policy=legend_anchor_policy,
@@ -1810,8 +1795,8 @@ def _export_template_base_product_with_origin_impl(
             metadata_warnings = [
                 warning
                 for warning in (
-                    _strip_raster_metadata(runtime_reference_png, dpi=style.export_dpi),
-                    _strip_raster_metadata(runtime_preview_png, dpi=style.export_dpi),
+                    objects_io._strip_raster_metadata(runtime_reference_png, dpi=style.export_dpi),
+                    objects_io._strip_raster_metadata(runtime_preview_png, dpi=style.export_dpi),
                 )
                 if warning
             ]
@@ -1860,8 +1845,8 @@ def _export_template_base_product_with_origin_impl(
             "conformance": conformance.to_dict(),
             "strict_style_readback": strict_readback,
             "same_data_comparison": same_data_comparison,
-            "reference_graph_data": _compact_graph_data_snapshot(reference_data_snapshot),
-            "product_graph_data": _compact_graph_data_snapshot(product_data_snapshot),
+            "reference_graph_data": objects_io._compact_graph_data_snapshot(reference_data_snapshot),
+            "product_graph_data": objects_io._compact_graph_data_snapshot(product_data_snapshot),
             "origin_processing": {
                 "required": True,
                 "applied": True,
@@ -1879,7 +1864,7 @@ def _export_template_base_product_with_origin_impl(
                     else "apply_resolved_style_policy"
                 ),
             },
-            "xps_component_fill": _template_base_xps_fill_intent(product, replacement),
+            "xps_component_fill": objects_io._template_base_xps_fill_intent(product, replacement),
             "reopened_graph": reopened_graph,
             "tif_resolution_evidence": tif.get("evidence", {}),
             "line_width_policy_pt": None if preserve_exemplar_style else style.line_width_pt,
@@ -1928,7 +1913,7 @@ def _export_template_base_product_with_origin_impl(
             or not bool(cleanup_result.get("ok"))
         ):
             try:
-                failure_payload = _record_origin_runtime_cleanup_failure(
+                failure_payload = objects_io._record_origin_runtime_cleanup_failure(
                     product,
                     close_result=close_result,
                     close_exception=close_exception,
@@ -1951,104 +1936,6 @@ def _export_template_base_product_with_origin_impl(
                     ),
                 }
             raise _OriginLifecycleFailure(failure_payload)
-
-
-def _compact_graph_data_snapshot(snapshot: dict[str, object]) -> dict[str, object]:
-    if not isinstance(snapshot, dict) or not snapshot:
-        return {}
-    plots = snapshot.get("plots")
-    compact_plots = []
-    if isinstance(plots, list):
-        for raw in plots:
-            if not isinstance(raw, dict):
-                continue
-            compact_plots.append(
-                {
-                    key: raw.get(key)
-                    for key in (
-                        "status",
-                        "layer_index",
-                        "plot_index",
-                        "x_dataset",
-                        "y_dataset",
-                        "plot_row_from",
-                        "plot_row_to",
-                        "row_count",
-                        "x_mapping_source",
-                        "plot_row_range_source",
-                        "x_data_sha256",
-                        "y_data_sha256",
-                        "xy_data_sha256",
-                    )
-                }
-            )
-    return {
-        key: snapshot.get(key)
-        for key in (
-            "schema_version",
-            "status",
-            "source_opju",
-            "graph_page",
-            "layer_count_with_plots",
-            "plot_count",
-            "plot_values_sha256",
-            "plot_mapping_sha256",
-            "plot_data_sha256",
-            "mapping_failure_count",
-        )
-    } | {"plots": compact_plots}
-
-
-def _record_origin_runtime_cleanup_failure(
-    product: ProductContext,
-    *,
-    close_result: object | None,
-    close_exception: str = "",
-    cleanup_result: dict[str, object],
-) -> dict[str, object]:
-    failure_path = product.type_root / "debug" / "origin_runtime_cleanup_failure.json"
-    failure_path.parent.mkdir(parents=True, exist_ok=True)
-    close_ok = not close_exception and (
-        close_result is None or bool(getattr(close_result, "ok", False))
-    )
-    payload = {
-        "status": "failed",
-        "origin_close_ok": close_ok,
-        "origin_close_message": scrub_output_text(
-            close_exception
-            or (getattr(close_result, "message", "") if close_result is not None else ""),
-            output_root=product.type_root.parent,
-        ),
-        "runtime_cleanup": {
-            "ok": bool(cleanup_result.get("ok")),
-            "status": str(cleanup_result.get("status") or ""),
-            "attempts": int(cleanup_result.get("attempts") or 0),
-            "runtime_directory": str(cleanup_result.get("runtime_directory") or ""),
-            "error": scrub_output_text(
-                str(cleanup_result.get("error") or ""),
-                output_root=product.type_root.parent,
-            ),
-        },
-        "manual_check_required": (
-            "Confirm the isolated Origin process has exited."
-            + (
-                " Remove the retained runtime directory only after its lock is released."
-                if not bool(cleanup_result.get("ok"))
-                else ""
-            )
-        ),
-    }
-    failure_path.write_text(
-        json.dumps(payload, ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
-    return payload
-
-
-def _can_use_template_snapshot_fallback(product: ProductContext) -> bool:
-    return embedded_template_snapshot(product.product_key) is not None
-
-
 
 
 def _export_template_snapshot_fallback_product_with_origin(
@@ -2080,7 +1967,7 @@ def _export_template_snapshot_fallback_product_with_origin(
                 "generated_preview_reuse_blocked": True,
             },
         }
-    headers, rows = _read_processed_csv(product.processed_data)
+    headers, rows = objects_io._read_processed_csv(product.processed_data)
     if len(headers) < 2:
         return {
             "ok": False,
@@ -2102,7 +1989,7 @@ def _export_template_snapshot_fallback_product_with_origin(
         }
     book_name = str(imported.payload["book_name"])
     graph_name = safe_name(product.slug)[:24] or "TemplateGraph"
-    plot_pairs = _processed_csv_plot_pairs(product, headers)
+    plot_pairs = objects_io._processed_csv_plot_pairs(product, headers)
     if not plot_pairs:
         return {
             "ok": False,
@@ -2166,11 +2053,11 @@ def _export_template_snapshot_fallback_product_with_origin(
             annotation_font_size=style.legend_font_size,
         )
     if preserve_exemplar_style:
-        _apply_exemplar_axis_title_text(operations, graph_name, exemplar_snapshot)
+        legends_styles._apply_exemplar_axis_title_text(operations, graph_name, exemplar_snapshot)
     elif hasattr(operations, "set_axis_labels"):
         operations.set_axis_labels(graph_name, product.x_label, product.y_label, "")
     if not preserve_exemplar_style:
-        _apply_template_base_global_policies(
+        objects_io._apply_template_base_global_policies(
             operations,
             graph_name,
             product,
@@ -2185,12 +2072,12 @@ def _export_template_snapshot_fallback_product_with_origin(
             y_ticks=product.y_ticks,
             y_tick_values=product.y_tick_values,
         )
-    data_axis_policy = _apply_embedded_snapshot_data_axis_range(operations, graph_name, product)
-    legend_entries = _plain_text_legend_entries(product, exemplar_snapshot)
-    xrd_keep_line_legend = _xrd_standard_card_keeps_line_sample_legend(product)
+    data_axis_policy = axis_ranges._apply_embedded_snapshot_data_axis_range(operations, graph_name, product)
+    legend_entries = legends_styles._plain_text_legend_entries(product, exemplar_snapshot)
+    xrd_keep_line_legend = xrd_policies._xrd_standard_card_keeps_line_sample_legend(product)
     if xrd_keep_line_legend:
-        preserved_legend_policy = _format_preserved_line_sample_legend(operations, graph_name, style)
-        xrd_card_label_policy = _apply_xrd_standard_card_legend_and_label(
+        preserved_legend_policy = objects_io._format_preserved_line_sample_legend(operations, graph_name, style)
+        xrd_card_label_policy = xrd_policies._apply_xrd_standard_card_legend_and_label(
             operations,
             graph_name,
             product,
@@ -2208,7 +2095,7 @@ def _export_template_snapshot_fallback_product_with_origin(
     else:
         legend_anchor_policy = {"applied": False, "reason": "native_legend_layout_deferred"}
         if product.product_key == "XRD":
-            xrd_plain_label_policy = _apply_xrd_template_plain_legend_labels(
+            xrd_plain_label_policy = xrd_policies._apply_xrd_template_plain_legend_labels(
                 operations,
                 graph_name,
                 product,
@@ -2216,13 +2103,13 @@ def _export_template_snapshot_fallback_product_with_origin(
                 style,
             )
         else:
-            _update_template_native_legend(
+            legends_styles._update_template_native_legend(
                 operations,
                 graph_name,
                 legend_entries,
                 style,
             )
-            xrd_plain_label_policy = _apply_xrd_template_plain_legend_labels(operations, graph_name, product, legend_entries, style)
+            xrd_plain_label_policy = xrd_policies._apply_xrd_template_plain_legend_labels(operations, graph_name, product, legend_entries, style)
     plot_sequence = _apply_external_reference_plot_sequence(
         operations,
         graph_name,
@@ -2287,8 +2174,8 @@ def _export_template_snapshot_fallback_product_with_origin(
     metadata_warnings = [
         warning
         for warning in (
-            _strip_raster_metadata(runtime_reference_png, dpi=style.export_dpi),
-            _strip_raster_metadata(runtime_preview_png, dpi=style.export_dpi),
+            objects_io._strip_raster_metadata(runtime_reference_png, dpi=style.export_dpi),
+            objects_io._strip_raster_metadata(runtime_preview_png, dpi=style.export_dpi),
         )
         if warning
     ]
@@ -2358,7 +2245,7 @@ def _export_template_snapshot_fallback_product_with_origin(
             "raster_metadata_stripped": not metadata_warnings,
             "metadata_warnings": metadata_warnings,
             "tif_resolution_evidence": tif.get("evidence", {}),
-            "legend_policy": _plain_text_legend_policy(
+            "legend_policy": legends_styles._plain_text_legend_policy(
                 product,
                 entries=legend_entries,
                 anchor_policy=legend_anchor_policy,
@@ -2369,7 +2256,7 @@ def _export_template_snapshot_fallback_product_with_origin(
                 xrd_standard_card_reference_sticks_present=xrd_keep_line_legend,
             ),
         },
-        "xps_component_fill": _template_base_xps_fill_intent(product, {"ok": True, "template_dataset_updates": {}}),
+        "xps_component_fill": objects_io._template_base_xps_fill_intent(product, {"ok": True, "template_dataset_updates": {}}),
         "reopened_graph": reopened_graph,
         "tif_resolution_evidence": tif.get("evidence", {}),
         "line_width_policy_pt": style.line_width_pt,
@@ -2402,7 +2289,7 @@ def _export_verified_graph_template_product_with_origin(
             "ok": False,
             "message": "Verified graph-template asset hash changed before Origin execution.",
         }
-    headers, rows = _read_processed_csv(product.processed_data)
+    headers, rows = objects_io._read_processed_csv(product.processed_data)
     binding = _prepare_verified_otpu_binding(
         product,
         headers,
@@ -2440,7 +2327,7 @@ def _export_verified_graph_template_product_with_origin(
     runtime_tif = runtime / product.figure_tif.name
     shutil.copy2(template_path, runtime_template)
     reference_style_path = getattr(style_asset, "style_snapshot_path", None)
-    reference_style = _load_json_object(reference_style_path)
+    reference_style = objects_io._load_json_object(reference_style_path)
     if not isinstance(reference_style, dict) or reference_style.get("status") != "extracted":
         return {
             "ok": False,
@@ -2450,7 +2337,7 @@ def _export_verified_graph_template_product_with_origin(
             "template_format_plan": plan_payload,
         }
     reference_data_path = getattr(style_asset, "data_snapshot_path", None)
-    reference_data = _load_json_object(reference_data_path)
+    reference_data = objects_io._load_json_object(reference_data_path)
     if product.product_key in {"Raman", "photocurrent", "Mott-Schottky", "UV-vis DRS", "Tauc", "XPS_in_situ", "XPS_non_in_situ"} and (
         not isinstance(reference_data, dict)
         or str(reference_data.get("status") or "") != "ready"
@@ -2464,7 +2351,7 @@ def _export_verified_graph_template_product_with_origin(
         }
     reference_axis_titles: dict[str, object] | None = None
     if product.product_key == "photocurrent":
-        reference_axis_titles = _validate_photocurrent_axis_titles(
+        reference_axis_titles = spectroscopy_policies._validate_photocurrent_axis_titles(
             reference_style,
             headers,
         )
@@ -2525,7 +2412,7 @@ def _export_verified_graph_template_product_with_origin(
     # _write_processed_csv below.  Later readback must use the transformed data.
     if product.product_key == "EPR":
         invalidate_processed_table(product.processed_data)
-    _validation_headers, validation_rows = _read_processed_csv(product.processed_data)
+    _validation_headers, validation_rows = objects_io._read_processed_csv(product.processed_data)
     book_name = str(workbook["book_name"])
     created = operations.create_graph_from_xy_pairs_template(
         str(binding["graph_page"]),
@@ -2580,7 +2467,7 @@ def _export_verified_graph_template_product_with_origin(
             "template_binding": binding,
             "post_plot_style": post_plot_style,
         }
-    render_refresh = _refresh_graph_for_export(operations, graph_name)
+    render_refresh = objects_io._refresh_graph_for_export(operations, graph_name)
     legend_layout = _origin_operations_mod.avoid_native_legend_overlap(operations, graph_name)
     if not getattr(legend_layout, "ok", False):
         return {
@@ -2645,7 +2532,7 @@ def _export_verified_graph_template_product_with_origin(
         product.product_key == "Tauc"
         and not bool(post_plot_style.get("reference_fit_guides_preserved"))
     ):
-        tauc_guide_cleanup_validation = _validate_tauc_reference_guides_removed(
+        tauc_guide_cleanup_validation = spectroscopy_policies._validate_tauc_reference_guides_removed(
             operations,
             graph_name,
             product_style,
@@ -2660,7 +2547,7 @@ def _export_verified_graph_template_product_with_origin(
             }
     product_axis_titles: dict[str, object] | None = None
     if product.product_key == "photocurrent":
-        product_axis_titles = _validate_photocurrent_axis_titles(
+        product_axis_titles = spectroscopy_policies._validate_photocurrent_axis_titles(
             product_style,
             headers,
         )
@@ -2673,13 +2560,13 @@ def _export_verified_graph_template_product_with_origin(
             }
     strict_readback = _strict_style_readback(product_style)
     conformance = _origin_conformance_mod.compare_style_snapshots(
-        _verified_otpu_conformance_reference(product.product_key, reference_style, product_style),
+        _conformance_mod._verified_otpu_conformance_reference(product.product_key, reference_style, product_style),
         product_snapshot,
-        required_line_width_pt=_verified_otpu_required_line_width_pt(
+        required_line_width_pt=_conformance_mod._verified_otpu_required_line_width_pt(
             product.product_key,
             style,
         ),
-        require_axis_title_bold=_verified_otpu_axis_title_bold_policy(
+        require_axis_title_bold=_conformance_mod._verified_otpu_axis_title_bold_policy(
             product.product_key,
             reference_style,
         ),
@@ -2762,7 +2649,7 @@ def _export_verified_graph_template_product_with_origin(
         dpi=style.export_dpi,
     )
     metadata_warning = (
-        _strip_raster_metadata(runtime_png, dpi=style.export_dpi)
+        objects_io._strip_raster_metadata(runtime_png, dpi=style.export_dpi)
         if runtime_png.exists()
         else ""
     )
@@ -2804,7 +2691,7 @@ def _export_verified_graph_template_product_with_origin(
             "applied": True,
             "method": "fresh_graph_verified_otpu_explicit_xy",
             "processing_location": "Origin fresh project with verified project-local OTPU and explicit current-data X/Y ranges",
-            "style_contract": _verified_otpu_style_contract(product.product_key),
+            "style_contract": _conformance_mod._verified_otpu_style_contract(product.product_key),
             "runtime_asset_kind": "otpu",
             "runtime_asset_path": _product_output_path(
                 product.type_root.parent,
@@ -2839,11 +2726,11 @@ def _export_verified_graph_template_product_with_origin(
         "xps_plot_style_validation": xps_plot_style_validation,
         "reopened_graph": graph_name,
         "tif_resolution_evidence": tif.get("evidence", {}),
-        "line_width_policy_pt": _verified_otpu_required_line_width_pt(
+        "line_width_policy_pt": _conformance_mod._verified_otpu_required_line_width_pt(
             product.product_key,
             style,
         ),
-        "axis_title_bold_policy": _verified_otpu_axis_title_bold_policy(
+        "axis_title_bold_policy": _conformance_mod._verified_otpu_axis_title_bold_policy(
             product.product_key,
             reference_style,
         ),
@@ -2902,141 +2789,6 @@ def _prepare_verified_otpu_binding(
     if cache is not None:
         cache.bindings[cache_key] = result
     return result
-
-
-def _verified_otpu_conformance_reference(
-    product_key: str,
-    reference_style: dict[str, object],
-    product_style: dict[str, object],
-) -> dict[str, object]:
-    if product_key in {"BET", "photocurrent", "UV-vis DRS", "Tauc"}:
-        adjusted = dict(reference_style)
-        data_dependent_fields = {
-            "layer.x.from",
-            "layer.x.to",
-            "layer.y.from",
-            "layer.y.to",
-            "xb.x",
-            "xb.y",
-            "yl.x",
-            "yl.y",
-            "legend.x",
-            "legend.y",
-        }
-        for section in ("layout_values", "audit_numeric_values"):
-            expected = dict(reference_style.get(section) or {})
-            actual = dict(product_style.get(section) or {})
-            expected.update(
-                {
-                    field: actual[field]
-                    for field in data_dependent_fields
-                    if field in actual
-                }
-            )
-            adjusted[section] = expected
-        expected_strings = dict(reference_style.get("audit_string_values") or {})
-        actual_strings = dict(product_style.get("audit_string_values") or {})
-        # Axis titles remain fixed reviewed content.  Axis ranges/coordinates
-        # and the legend text are current-data dependent for adaptive products.
-        if "legend.text$" in actual_strings:
-            expected_strings["legend.text$"] = actual_strings["legend.text$"]
-        if product_key in {"UV-vis DRS", "Tauc"}:
-            for field in ("xb.text$", "yl.text$"):
-                if field in actual_strings:
-                    expected_strings[field] = actual_strings[field]
-        adjusted["audit_string_values"] = expected_strings
-        return adjusted
-    if product_key in {"PL", "Raman", "Mott-Schottky"}:
-        adjusted = dict(reference_style)
-        expected_strings = dict(reference_style.get("audit_string_values") or {})
-        actual_strings = dict(product_style.get("audit_string_values") or {})
-        if "legend.text$" in actual_strings:
-            expected_strings["legend.text$"] = actual_strings["legend.text$"]
-        adjusted["audit_string_values"] = expected_strings
-        return adjusted
-    if product_key not in {"EIS", "EPR"}:
-        return reference_style
-    adjusted = dict(reference_style)
-    if product_key == "EIS":
-        fields = {
-            "layer.x.from", "layer.x.to", "layer.y.from", "layer.y.to",
-            "legend.x", "legend.y", "legend.show",
-            # Origin automatically moves titles away from tick-label extents when
-            # current data require a different numeric tick format.  Preserve the
-            # centered/template text styling, then audit visibility and overlap
-            # separately instead of treating these perpendicular offsets as fixed.
-            "xb.y", "yl.x",
-        }
-    else:
-        # EPR only permits the current magnetic-field range and the resulting
-        # horizontal-axis title coordinate to differ from its exact template.
-        fields = {"layer.x.from", "layer.x.to", "xb.x", "xb.y"}
-    for section in ("layout_values", "audit_numeric_values"):
-        expected = dict(reference_style.get(section) or {})
-        actual = dict(product_style.get(section) or {})
-        expected.update({field: actual[field] for field in fields if field in actual})
-        adjusted[section] = expected
-    return adjusted
-
-
-def _verified_otpu_style_contract(product_key: str) -> str:
-    return (
-        "preserve_exemplar_exact"
-        if product_key in {"EIS", "Raman", "photocurrent", "FTIR"}
-        else "verified_detached_otpu"
-    )
-
-
-def _verified_otpu_required_line_width_pt(
-    product_key: str,
-    style: ResolvedPlotStyle,
-) -> float | None:
-    # EIS preserves a template-specific width. The reviewed photocurrent Graph2
-    # and FTIR assets are explicitly audited at the current 3 pt product policy.
-    # Raman's reviewed graph spans two layers. The flattened page-level style
-    # snapshot cannot read the third plot width reliably; its per-layer data
-    # snapshot is validated explicitly after reopen instead.
-    return None if product_key in {"EIS", "Raman", "Mott-Schottky", "XPS_in_situ", "XPS_non_in_situ", "XRD"} else style.line_width_pt
-
-
-def _verified_otpu_axis_title_bold_policy(
-    product_key: str,
-    reference_style: dict[str, object],
-) -> bool:
-    if product_key in {"photocurrent", "FTIR"}:
-        return _style_snapshot_axis_title_bold_required(reference_style)
-    return True
-
-
-def _xps_in_situ_component_source_order(
-    rows: list[list[object]],
-    x_index: int,
-    first_component_index: int,
-    second_component_index: int,
-    *,
-    row_from: int,
-    row_to: int,
-) -> tuple[int, int] | None:
-    peak_binding_energies: list[tuple[float, int]] = []
-    for source_index in (first_component_index, second_component_index):
-        points: list[tuple[float, float]] = []
-        for row in rows[row_from - 1 : row_to]:
-            x_value = _finite_numeric_value(
-                row[x_index] if x_index < len(row) else None
-            )
-            y_value = _finite_numeric_value(
-                row[source_index] if source_index < len(row) else None
-            )
-            if x_value is not None and y_value is not None:
-                points.append((x_value, y_value))
-        if not points:
-            return None
-        peak_x, _peak_y = max(points, key=lambda point: point[1])
-        peak_binding_energies.append((peak_x, source_index))
-    if peak_binding_energies[0][0] == peak_binding_energies[1][0]:
-        return None
-    ordered = sorted(peak_binding_energies, reverse=True)
-    return ordered[0][1], ordered[1][1]
 
 
 def _prepare_verified_xps_in_situ_otpu_binding(
@@ -3206,7 +2958,7 @@ def _prepare_verified_xps_in_situ_otpu_binding(
         x_index = sample_index * 8
         first = x_index + 1
         row_from, row_to = bounds_by_sample[sample_index]
-        component_order = _xps_in_situ_component_source_order(
+        component_order = xps_policies._xps_in_situ_component_source_order(
             rows,
             x_index,
             first + 1,
@@ -3493,7 +3245,7 @@ def _prepare_verified_bet_otpu_binding(
             "ok": False,
             "message": "The reviewed BET template binding contract is unavailable.",
         }
-    source_pairs = _processed_csv_template_source_pairs(product, headers)
+    source_pairs = objects_io._processed_csv_template_source_pairs(product, headers)
     source_validation = validate_template_source_bindings(
         contract,
         headers,
@@ -3574,7 +3326,7 @@ def _prepare_verified_bet_otpu_binding(
                 else fallback.replace("_", " ").strip()
             )
             y_long_name = origin_bold_text(
-                _bet_template_legend_label(
+                spectroscopy_policies._bet_template_legend_label(
                     label or f"Series {plot.source_series_index}",
                     is_desorption=role_is_desorption,
                 )
@@ -3616,7 +3368,7 @@ def _prepare_verified_eis_otpu_binding(
     contract = contracts.get("eis")
     if contract is None or not contract.ready:
         return {"ok": False, "message": "The reviewed EIS binding contract is unavailable."}
-    source_pairs = _processed_csv_template_source_pairs(product, headers)
+    source_pairs = objects_io._processed_csv_template_source_pairs(product, headers)
     source_validation = validate_template_source_bindings(
         contract,
         headers,
@@ -4014,7 +3766,7 @@ def _prepare_verified_raman_otpu_binding(
             "ok": False,
             "message": "Raman processed CSV must contain exactly three adjacent X/Y pairs.",
         }
-    source_pairs = _adjacent_independent_xy_pairs(
+    source_pairs = objects_io._adjacent_independent_xy_pairs(
         headers,
         x_suffix="_raman_shift_cm-1",
         y_suffix="_intensity",
@@ -4299,133 +4051,6 @@ def _prepare_verified_mott_otpu_binding(
         "plot_format_contracts": plot_format_contracts,
         "xy_ranges": xy_ranges,
         "contract": contract.to_dict(),
-    }
-
-
-def _validate_bet_axis_titles(
-    snapshot: dict[str, object],
-    headers: list[str],
-) -> dict[str, object]:
-    """Reject dynamic or worksheet-internal BET titles after save/reopen."""
-
-    audit_strings = snapshot.get("audit_string_values")
-    if not isinstance(audit_strings, dict):
-        return {
-            "ok": False,
-            "message": "BET style readback does not contain axis-title text.",
-            "x_title": "",
-            "y_title": "",
-        }
-    x_title = str(audit_strings.get("xb.text$") or "").strip()
-    y_title = str(audit_strings.get("yl.text$") or "").strip()
-    folded_headers = {
-        str(value).strip().casefold()
-        for value in headers
-        if str(value).strip()
-    }
-    internal_title = (
-        x_title.casefold() in folded_headers
-        or y_title.casefold() in folded_headers
-        or any(
-            fragment in value.casefold()
-            for value in (x_title, y_title)
-            for fragment in (
-                "_relative_pressure_p_p0",
-                "_quantity_adsorbed_cm3_g_stp",
-            )
-        )
-    )
-    dynamic_title = any("%(" in value or "%[" in value for value in (x_title, y_title))
-    x_title_ok = VERIFIED_BET_X_TITLE.casefold() in x_title.casefold()
-    y_title_ok = VERIFIED_BET_Y_TITLE.casefold() in y_title.casefold()
-    reasons: list[str] = []
-    if internal_title:
-        reasons.append("an internal processed-data header was used as an axis title")
-    if dynamic_title:
-        reasons.append("a dynamic worksheet-title placeholder remains")
-    if not x_title_ok:
-        reasons.append(f"X title is not {VERIFIED_BET_X_TITLE!r}")
-    if not y_title_ok:
-        reasons.append(f"Y title is not {VERIFIED_BET_Y_TITLE!r}")
-    return {
-        "ok": not reasons,
-        "message": (
-            "BET axis titles match the reviewed Graph5 scientific titles."
-            if not reasons
-            else "BET axis-title hard gate failed: " + "; ".join(reasons)
-        ),
-        "x_title": x_title,
-        "y_title": y_title,
-        "internal_header_rejected": not internal_title,
-        "dynamic_placeholder_rejected": not dynamic_title,
-    }
-
-
-def _validate_photocurrent_axis_titles(
-    snapshot: dict[str, object],
-    headers: list[str],
-) -> dict[str, object]:
-    """Require the reviewed scientific titles, never worksheet-derived text."""
-    audit_strings = snapshot.get("audit_string_values")
-    if not isinstance(audit_strings, dict):
-        return {
-            "ok": False,
-            "message": "Photocurrent style readback does not contain axis-title text.",
-            "x_title": "",
-            "y_title": "",
-        }
-    x_title = str(audit_strings.get("xb.text$") or "").strip()
-    y_title = str(audit_strings.get("yl.text$") or "").strip()
-    normalized_headers = {
-        str(value).strip().casefold()
-        for value in headers
-        if str(value).strip()
-    }
-    title_values = {x_title.casefold(), y_title.casefold()}
-    internal_title = bool(title_values & normalized_headers) or any(
-        fragment in value.casefold()
-        for value in (x_title, y_title)
-        for fragment in ("_time_s", "_current_a")
-    )
-    dynamic_title = any("%(" in value or "%[" in value for value in (x_title, y_title))
-    placeholder_title = x_title.casefold() in {"a", "b"} or y_title.casefold() in {
-        "a",
-        "b",
-    }
-    x_title_ok = VERIFIED_PHOTOCURRENT_X_TITLE.casefold() in x_title.casefold()
-    y_folded = y_title.casefold()
-    y_unit_ok = any(
-        marker in y_folded
-        for marker in ("μa", "μ a", "a\\(41)", "microampere", "microamp")
-    )
-    y_title_ok = (
-        "photocurrent" in y_folded
-        and ("μ" in y_title or "micro" in y_folded)
-        and y_unit_ok
-    )
-    reasons: list[str] = []
-    if internal_title:
-        reasons.append("an internal processed-data header was used as an axis title")
-    if dynamic_title:
-        reasons.append("a dynamic worksheet-title placeholder remains")
-    if placeholder_title:
-        reasons.append("the placeholder title A or B remains")
-    if not x_title_ok:
-        reasons.append(f"X title is not {VERIFIED_PHOTOCURRENT_X_TITLE!r}")
-    if not y_title_ok:
-        reasons.append("Y title is not the reviewed Photocurrent (μA) title")
-    return {
-        "ok": not reasons,
-        "message": (
-            "Photocurrent axis titles match the reviewed scientific title snapshot."
-            if not reasons
-            else "Photocurrent axis-title hard gate failed: " + "; ".join(reasons)
-        ),
-        "x_title": x_title,
-        "y_title": y_title,
-        "internal_header_rejected": not internal_title,
-        "dynamic_placeholder_rejected": not dynamic_title,
-        "a_b_placeholder_rejected": not placeholder_title,
     }
 
 
@@ -4798,7 +4423,7 @@ def _prepare_verified_uvvis_otpu_binding(
                 "using the current processor-output header suffixes."
             ),
         }
-    source_pairs = _adjacent_independent_xy_pairs(
+    source_pairs = objects_io._adjacent_independent_xy_pairs(
         headers,
         x_suffix=expected_x_suffix,
         y_suffix=expected_y_suffix,
@@ -4919,121 +4544,6 @@ def _prepare_verified_uvvis_otpu_binding(
     }
 
 
-def _transform_verified_xps_in_situ_rows(
-    headers: list[str],
-    rows: list[list[object]],
-    binding: dict[str, object],
-) -> dict[str, object]:
-    raw_workbooks = binding.get("workbooks")
-    source_binding = binding.get("source_binding")
-    if (
-        len(headers) != 24
-        or not isinstance(raw_workbooks, list)
-        or len(raw_workbooks) != 3
-        or not isinstance(source_binding, dict)
-    ):
-        return {
-            "ok": False,
-            "message": "XPS in-situ reviewed normalization received an incomplete fixed binding.",
-        }
-    raw_bounds = source_binding.get("row_bounds_by_sample")
-    if not isinstance(raw_bounds, list) or len(raw_bounds) != 3:
-        return {
-            "ok": False,
-            "message": "XPS in-situ reviewed normalization received invalid finite row bounds.",
-        }
-    transformed_rows = [list(row) for row in rows]
-    transformations: list[dict[str, object]] = []
-    for sample_index, raw_workbook in enumerate(raw_workbooks):
-        if not isinstance(raw_workbook, dict):
-            return {"ok": False, "message": "XPS in-situ normalization binding is malformed."}
-        measured_index = int(raw_workbook.get("normalization_source_index") or 0)
-        target_offset = _finite_numeric_value(raw_workbook.get("reviewed_vertical_offset"))
-        expected_offset = XPS_IN_SITU_REVIEWED_VERTICAL_OFFSETS[sample_index]
-        first_role_index = sample_index * 8 + 1
-        if measured_index != first_role_index or target_offset != expected_offset:
-            return {
-                "ok": False,
-                "message": "XPS in-situ normalization binding does not match the reviewed sample offsets.",
-            }
-        sample_bounds = raw_bounds[sample_index]
-        if not isinstance(sample_bounds, list) or len(sample_bounds) != 2:
-            return {
-                "ok": False,
-                "message": "XPS in-situ normalization binding has malformed sample row bounds.",
-            }
-        row_from, row_to = (int(sample_bounds[0]), int(sample_bounds[1]))
-        if row_from < 1 or row_to < row_from or row_to > len(rows):
-            return {
-                "ok": False,
-                "message": "XPS in-situ reviewed normalization received invalid sample row bounds.",
-            }
-        measured_values = [
-            _finite_numeric_value(rows[row_index][measured_index])
-            for row_index in range(row_from - 1, row_to)
-        ]
-        if any(value is None for value in measured_values):
-            return {
-                "ok": False,
-                "message": f"XPS in-situ sample group {sample_index + 1} measured curve is incomplete.",
-            }
-        finite_measured = [float(value) for value in measured_values if value is not None]
-        minimum = min(finite_measured)
-        span = max(finite_measured) - minimum
-        if not math.isfinite(span) or span <= 0:
-            return {
-                "ok": False,
-                "message": f"XPS in-situ sample group {sample_index + 1} measured curve has no finite intensity span.",
-            }
-        if minimum == expected_offset and math.isclose(
-            span,
-            1.0,
-            rel_tol=0.0,
-            abs_tol=1e-12,
-        ):
-            transformations.append(
-                {
-                    "sample_identity": str(raw_workbook.get("sample_identity") or ""),
-                    "source_measured_index": measured_index,
-                    "source_minimum": minimum,
-                    "source_span": span,
-                    "reviewed_vertical_offset": expected_offset,
-                    "method": "already_normalized_with_reviewed_offset",
-                }
-            )
-            continue
-        for row_index in range(row_from - 1, row_to):
-            for source_index in range(first_role_index, first_role_index + 7):
-                value = _finite_numeric_value(rows[row_index][source_index])
-                if value is None:
-                    return {
-                        "ok": False,
-                        "message": (
-                            f"XPS in-situ sample group {sample_index + 1} role column "
-                            f"{source_index + 1} is incomplete within the reviewed row range."
-                        ),
-                    }
-                transformed_rows[row_index][source_index] = (
-                    (value - minimum) / span + expected_offset
-                )
-        transformations.append(
-            {
-                "sample_identity": str(raw_workbook.get("sample_identity") or ""),
-                "source_measured_index": measured_index,
-                "source_minimum": minimum,
-                "source_span": span,
-                "reviewed_vertical_offset": expected_offset,
-                "method": "minmax_normalized_with_reviewed_offset",
-            }
-        )
-    return {
-        "ok": True,
-        "message": "XPS in-situ curves were min-max normalized with reviewed vertical offsets without interpolation, smoothing, or refitting.",
-        "rows": transformed_rows,
-        "transformations": transformations,
-    }
-
-
 def _populate_verified_otpu_workbook(
     operations: object,
     product: ProductContext,
@@ -5048,7 +4558,7 @@ def _populate_verified_otpu_workbook(
                 "ok": False,
                 "message": "XPS in-situ workbook adapter requires exactly three reviewed workbooks.",
             }
-        transformed = _transform_verified_xps_in_situ_rows(headers, rows, binding)
+        transformed = xps_policies._transform_verified_xps_in_situ_rows(headers, rows, binding)
         if not transformed.get("ok"):
             return transformed
         # The transform already owns a new table; writing it and constructing
@@ -5059,7 +4569,7 @@ def _populate_verified_otpu_workbook(
                 "ok": False,
                 "message": "XPS in-situ reviewed normalization did not preserve the source row count.",
             }
-        _write_processed_csv(product.processed_data, headers, transformed_rows)
+        objects_io._write_processed_csv(product.processed_data, headers, transformed_rows)
         created_books: list[str] = []
         for raw_workbook in raw_workbooks:
             if not isinstance(raw_workbook, dict):
@@ -5078,7 +4588,7 @@ def _populate_verified_otpu_workbook(
                 }
             created = operations.create_worksheet(requested_book, sheet_name)
             if not getattr(created, "ok", False):
-                return _verified_otpu_failure(
+                return objects_io._verified_otpu_failure(
                     created,
                     f"XPS in-situ workbook {requested_book} creation failed.",
                 )
@@ -5112,7 +4622,7 @@ def _populate_verified_otpu_workbook(
                 columns,
             )
             if not getattr(written, "ok", False):
-                return _verified_otpu_failure(
+                return objects_io._verified_otpu_failure(
                     written,
                     f"XPS in-situ workbook {requested_book} data write failed.",
                 )
@@ -5131,7 +4641,7 @@ def _populate_verified_otpu_workbook(
                 metadata,
             )
             if not getattr(metadata_write, "ok", False):
-                return _verified_otpu_failure(
+                return objects_io._verified_otpu_failure(
                     metadata_write,
                     f"XPS in-situ workbook {requested_book} metadata write failed.",
                 )
@@ -5162,7 +4672,7 @@ def _populate_verified_otpu_workbook(
             book_name=str(binding["book_name"]),
         )
         if not getattr(imported, "ok", False):
-            return _verified_otpu_failure(
+            return objects_io._verified_otpu_failure(
                 imported,
                 "Processed XPS non-in-situ CSV import failed.",
             )
@@ -5189,7 +4699,7 @@ def _populate_verified_otpu_workbook(
             ],
         )
         if not getattr(metadata_write, "ok", False):
-            return _verified_otpu_failure(
+            return objects_io._verified_otpu_failure(
                 metadata_write,
                 "XPS non-in-situ worksheet metadata write failed.",
             )
@@ -5220,14 +4730,14 @@ def _populate_verified_otpu_workbook(
             book_name=str(binding["book_name"]),
         )
         if not getattr(imported, "ok", False):
-            return _verified_otpu_failure(imported, "Processed BET CSV import failed.")
+            return objects_io._verified_otpu_failure(imported, "Processed BET CSV import failed.")
         book_name = str(getattr(imported, "payload", {}).get("book_name") or "")
         metadata_write = operations.set_worksheet_column_metadata(
             book_name,
             list(binding["column_metadata"]),
         )
         if not getattr(metadata_write, "ok", False):
-            return _verified_otpu_failure(metadata_write, "BET worksheet metadata write failed.")
+            return objects_io._verified_otpu_failure(metadata_write, "BET worksheet metadata write failed.")
         return {
             "ok": True,
             "method": "processed_csv_single_sheet_import",
@@ -5238,7 +4748,7 @@ def _populate_verified_otpu_workbook(
     if product.product_key in {"UV-vis DRS", "Tauc"}:
         created = operations.create_worksheet(str(binding["book_name"]), "Sheet1")
         if not getattr(created, "ok", False):
-            return _verified_otpu_failure(created, f"{product.product_key} workbook creation failed.")
+            return objects_io._verified_otpu_failure(created, f"{product.product_key} workbook creation failed.")
         book_name = str(getattr(created, "payload", {}).get("book_name") or "")
         sheet_name = str(getattr(created, "payload", {}).get("sheet_name") or "Sheet1")
         if book_name != str(binding["book_name"]):
@@ -5297,10 +4807,10 @@ def _populate_verified_otpu_workbook(
             )
         written = operations.set_worksheet_data(book_name, sheet_name, columns)
         if not getattr(written, "ok", False):
-            return _verified_otpu_failure(written, f"{product.product_key} worksheet data write failed.")
+            return objects_io._verified_otpu_failure(written, f"{product.product_key} worksheet data write failed.")
         metadata_write = operations.set_worksheet_column_metadata(book_name, metadata)
         if not getattr(metadata_write, "ok", False):
-            return _verified_otpu_failure(metadata_write, f"{product.product_key} worksheet metadata write failed.")
+            return objects_io._verified_otpu_failure(metadata_write, f"{product.product_key} worksheet metadata write failed.")
         return {
             "ok": True,
             "method": "uvvis_explicit_processor_xy_pairs_to_reviewed_sparse_columns",
@@ -5333,7 +4843,7 @@ def _populate_verified_otpu_workbook(
     if product.product_key == "PL":
         created = operations.create_worksheet(str(binding["book_name"]), "Sheet1")
         if not getattr(created, "ok", False):
-            return _verified_otpu_failure(created, "PL workbook creation failed.")
+            return objects_io._verified_otpu_failure(created, "PL workbook creation failed.")
         book_name = str(getattr(created, "payload", {}).get("book_name") or "")
         sheet_name = str(getattr(created, "payload", {}).get("sheet_name") or "Sheet1")
         if not book_name:
@@ -5353,7 +4863,7 @@ def _populate_verified_otpu_workbook(
             ]
         written = operations.set_worksheet_data(book_name, sheet_name, columns)
         if not getattr(written, "ok", False):
-            return _verified_otpu_failure(written, "PL worksheet data write failed.")
+            return objects_io._verified_otpu_failure(written, "PL worksheet data write failed.")
         metadata_write = operations.set_worksheet_column_metadata(
             book_name,
             [
@@ -5364,7 +4874,7 @@ def _populate_verified_otpu_workbook(
             ],
         )
         if not getattr(metadata_write, "ok", False):
-            return _verified_otpu_failure(metadata_write, "PL worksheet metadata write failed.")
+            return objects_io._verified_otpu_failure(metadata_write, "PL worksheet metadata write failed.")
         return {
             "ok": True,
             "method": "pl_shared_x_explicit_a_b_d_f_copy",
@@ -5375,7 +4885,7 @@ def _populate_verified_otpu_workbook(
     if product.product_key == "Raman":
         created = operations.create_worksheet(str(binding["book_name"]), "Sheet1")
         if not getattr(created, "ok", False):
-            return _verified_otpu_failure(created, "Raman workbook creation failed.")
+            return objects_io._verified_otpu_failure(created, "Raman workbook creation failed.")
         book_name = str(getattr(created, "payload", {}).get("book_name") or "")
         sheet_name = str(getattr(created, "payload", {}).get("sheet_name") or "Sheet1")
         if book_name != "Book2":
@@ -5398,7 +4908,7 @@ def _populate_verified_otpu_workbook(
         ]
         written = operations.set_worksheet_data(book_name, sheet_name, columns)
         if not getattr(written, "ok", False):
-            return _verified_otpu_failure(written, "Raman worksheet data write failed.")
+            return objects_io._verified_otpu_failure(written, "Raman worksheet data write failed.")
         metadata = [
             {
                 "column_index": column_index,
@@ -5411,7 +4921,7 @@ def _populate_verified_otpu_workbook(
         ]
         metadata_write = operations.set_worksheet_column_metadata(book_name, metadata)
         if not getattr(metadata_write, "ok", False):
-            return _verified_otpu_failure(metadata_write, "Raman worksheet metadata write failed.")
+            return objects_io._verified_otpu_failure(metadata_write, "Raman worksheet metadata write failed.")
         return {
             "ok": True,
             "method": "raman_independent_a_b_c_d_e_f_copy_without_numeric_transform",
@@ -5426,7 +4936,7 @@ def _populate_verified_otpu_workbook(
     if product.product_key == "FTIR":
         created = operations.create_worksheet(str(binding["book_name"]), "Sheet1")
         if not getattr(created, "ok", False):
-            return _verified_otpu_failure(created, "FTIR workbook creation failed.")
+            return objects_io._verified_otpu_failure(created, "FTIR workbook creation failed.")
         book_name = str(getattr(created, "payload", {}).get("book_name") or "")
         sheet_name = str(getattr(created, "payload", {}).get("sheet_name") or "Sheet1")
         if not book_name:
@@ -5445,7 +4955,7 @@ def _populate_verified_otpu_workbook(
             ]
         written = operations.set_worksheet_data(book_name, sheet_name, columns)
         if not getattr(written, "ok", False):
-            return _verified_otpu_failure(written, "FTIR worksheet data write failed.")
+            return objects_io._verified_otpu_failure(written, "FTIR worksheet data write failed.")
         annotation_offsets = list(binding["last_origin_curve_translate_annotations"])
         comments = {
             column_index: (
@@ -5471,7 +4981,7 @@ def _populate_verified_otpu_workbook(
             )
         metadata_write = operations.set_worksheet_column_metadata(book_name, metadata)
         if not getattr(metadata_write, "ok", False):
-            return _verified_otpu_failure(metadata_write, "FTIR worksheet metadata write failed.")
+            return objects_io._verified_otpu_failure(metadata_write, "FTIR worksheet metadata write failed.")
         return {
             "ok": True,
             "method": "ftir_independent_a_b_e_f_g_h_copy_with_reserved_c_d",
@@ -5487,7 +4997,7 @@ def _populate_verified_otpu_workbook(
     if product.product_key == "Mott-Schottky":
         created = operations.create_worksheet(str(binding["book_name"]), "Sheet1")
         if not getattr(created, "ok", False):
-            return _verified_otpu_failure(
+            return objects_io._verified_otpu_failure(
                 created,
                 "Mott-Schottky workbook creation failed.",
             )
@@ -5536,7 +5046,7 @@ def _populate_verified_otpu_workbook(
             columns,
         )
         if not getattr(written, "ok", False):
-            return _verified_otpu_failure(
+            return objects_io._verified_otpu_failure(
                 written,
                 "Mott-Schottky worksheet data write failed.",
             )
@@ -5568,7 +5078,7 @@ def _populate_verified_otpu_workbook(
             )
         metadata_write = operations.set_worksheet_column_metadata(book_name, metadata)
         if not getattr(metadata_write, "ok", False):
-            return _verified_otpu_failure(
+            return objects_io._verified_otpu_failure(
                 metadata_write,
                 "Mott-Schottky worksheet metadata write failed.",
             )
@@ -5585,7 +5095,7 @@ def _populate_verified_otpu_workbook(
                 masked_rows,
             )
             if not getattr(mask_write, "ok", False):
-                return _verified_otpu_failure(
+                return objects_io._verified_otpu_failure(
                     mask_write,
                     "Mott-Schottky worksheet mask-state write failed.",
                 )
@@ -5606,7 +5116,7 @@ def _populate_verified_otpu_workbook(
     if product.product_key == "photocurrent":
         created = operations.create_worksheet(str(binding["book_name"]), "Sheet1")
         if not getattr(created, "ok", False):
-            return _verified_otpu_failure(created, "Photocurrent workbook creation failed.")
+            return objects_io._verified_otpu_failure(created, "Photocurrent workbook creation failed.")
         book_name = str(getattr(created, "payload", {}).get("book_name") or "")
         sheet_name = str(getattr(created, "payload", {}).get("sheet_name") or "Sheet1")
         if not book_name:
@@ -5640,7 +5150,7 @@ def _populate_verified_otpu_workbook(
             columns,
         )
         if not getattr(written, "ok", False):
-            return _verified_otpu_failure(
+            return objects_io._verified_otpu_failure(
                 written,
                 "Photocurrent worksheet data write failed.",
             )
@@ -5672,7 +5182,7 @@ def _populate_verified_otpu_workbook(
             metadata,
         )
         if not getattr(metadata_write, "ok", False):
-            return _verified_otpu_failure(
+            return objects_io._verified_otpu_failure(
                 metadata_write,
                 "Photocurrent worksheet metadata write failed.",
             )
@@ -5694,7 +5204,7 @@ def _populate_verified_otpu_workbook(
         return {"ok": False, "message": "EIS workbook requires exactly eight sheets."}
     created = operations.create_worksheet(str(binding["book_name"]), "Sheet1")
     if not getattr(created, "ok", False):
-        return _verified_otpu_failure(created, "EIS workbook creation failed.")
+        return objects_io._verified_otpu_failure(created, "EIS workbook creation failed.")
     book_name = str(getattr(created, "payload", {}).get("book_name") or "")
     if not book_name:
         return {"ok": False, "message": "Origin did not return the EIS workbook name."}
@@ -5711,7 +5221,7 @@ def _populate_verified_otpu_workbook(
         else:
             added = operations.add_worksheet(book_name, requested_sheet_name)
             if not getattr(added, "ok", False):
-                return _verified_otpu_failure(added, f"EIS sheet {sheet_index} creation failed.")
+                return objects_io._verified_otpu_failure(added, f"EIS sheet {sheet_index} creation failed.")
             sheet_name = str(
                 getattr(added, "payload", {}).get("sheet_name")
                 or requested_sheet_name
@@ -5733,7 +5243,7 @@ def _populate_verified_otpu_workbook(
             columns,
         )
         if not getattr(written, "ok", False):
-            return _verified_otpu_failure(written, f"EIS sheet {sheet_index} data write failed.")
+            return objects_io._verified_otpu_failure(written, f"EIS sheet {sheet_index} data write failed.")
         metadata_write = operations.set_worksheet_column_metadata(
             book_name,
             [
@@ -5743,807 +5253,12 @@ def _populate_verified_otpu_workbook(
             sheet_index=sheet_index,
         )
         if not getattr(metadata_write, "ok", False):
-            return _verified_otpu_failure(metadata_write, f"EIS sheet {sheet_index} metadata failed.")
+            return objects_io._verified_otpu_failure(metadata_write, f"EIS sheet {sheet_index} metadata failed.")
     return {
         "ok": True,
         "method": "eis_eight_sheet_explicit_e_g_copy",
         "book_name": book_name,
         "sheet_count": 8,
-    }
-
-
-def _verified_otpu_failure(result: object, fallback: str) -> dict[str, object]:
-    return {"ok": False, "message": getattr(result, "message", fallback)}
-
-
-def _uvvis_current_data_matches_reference(
-    product: ProductContext,
-    reference_data: dict[str, object] | None,
-) -> dict[str, object]:
-    if not isinstance(reference_data, dict) or str(reference_data.get("status") or "") != "ready":
-        return {"matches": False, "reason": "reference_data_snapshot_unavailable"}
-    try:
-        headers, rows = _read_processed_csv(product.processed_data)
-    except (OSError, ValueError) as exc:
-        return {"matches": False, "reason": f"processed_data_unavailable: {exc}"}
-    pairs = _processed_csv_plot_pairs(product, headers)
-    plots = sorted(
-        [dict(value) for value in reference_data.get("plots", []) if isinstance(value, dict)],
-        key=lambda value: (int(value.get("layer_index") or 0), int(value.get("plot_index") or 0)),
-    )
-    if len(pairs) != len(plots):
-        return {
-            "matches": False,
-            "reason": "series_count_differs",
-            "current_series_count": len(pairs),
-            "reference_series_count": len(plots),
-        }
-    for series_index, ((x_col, y_col), plot) in enumerate(zip(pairs, plots), start=1):
-        current_x: list[float] = []
-        current_y: list[float] = []
-        for row in rows:
-            x_value = _finite_numeric_value(row[x_col - 1] if x_col - 1 < len(row) else None)
-            y_value = _finite_numeric_value(row[y_col - 1] if y_col - 1 < len(row) else None)
-            if x_value is None and y_value is None:
-                continue
-            if x_value is None or y_value is None:
-                return {"matches": False, "reason": f"series_{series_index}_has_unpaired_values"}
-            current_x.append(x_value)
-            current_y.append(y_value)
-        reference_x = [float(value) for value in list(plot.get("x_values") or [])]
-        reference_y = [float(value) for value in list(plot.get("y_values") or [])]
-        if current_x != reference_x or current_y != reference_y:
-            return {"matches": False, "reason": f"series_{series_index}_values_differ"}
-    return {
-        "matches": True,
-        "reason": "all_current_xy_values_match_reference_snapshot",
-        "series_count": len(pairs),
-    }
-
-
-def _xps_in_situ_current_data_matches_reference(
-    product: ProductContext,
-    reference_data: dict[str, object] | None,
-) -> dict[str, object]:
-    """Return true only when all 21 current XPS curves exactly match the review snapshot."""
-
-    if not isinstance(reference_data, dict) or str(reference_data.get("status") or "") != "ready":
-        return {"matches": False, "reason": "reference_data_snapshot_unavailable"}
-    try:
-        headers, rows = _read_processed_csv(product.processed_data)
-    except (OSError, ValueError) as exc:
-        return {"matches": False, "reason": f"processed_data_unavailable: {exc}"}
-    if len(headers) != 24:
-        return {
-            "matches": False,
-            "reason": "processed_column_count_differs",
-            "current_column_count": len(headers),
-            "reference_column_count": 24,
-        }
-    plots = sorted(
-        [dict(value) for value in reference_data.get("plots", []) if isinstance(value, dict)],
-        key=lambda value: (int(value.get("layer_index") or 0), int(value.get("plot_index") or 0)),
-    )
-    expected_keys = [(1, index) for index in range(1, 22)]
-    actual_keys = [
-        (int(plot.get("layer_index") or 0), int(plot.get("plot_index") or 0))
-        for plot in plots
-    ]
-    if actual_keys != expected_keys:
-        return {
-            "matches": False,
-            "reason": "reference_plot_topology_differs",
-            "reference_plot_count": len(plots),
-        }
-    runtime_pairs: list[tuple[int, int]] = []
-    for sample_index in range(3):
-        x_index = sample_index * 8
-        first = x_index + 1
-        bounds = _paired_numeric_row_bounds(rows, x_index, first)
-        if bounds is None:
-            return {
-                "matches": False,
-                "reason": f"sample_{sample_index + 1}_row_bounds_unavailable",
-            }
-        row_from, row_to = bounds
-        component_order = _xps_in_situ_component_source_order(
-            rows,
-            x_index,
-            first + 1,
-            first + 3,
-            row_from=row_from,
-            row_to=row_to,
-        )
-        if component_order is None:
-            return {
-                "matches": False,
-                "reason": f"sample_{sample_index + 1}_component_order_ambiguous",
-            }
-        high_binding_component, low_binding_component = component_order
-        runtime_pairs.extend(
-            (x_index, source_y_index)
-            for source_y_index in (
-                first,
-                high_binding_component,
-                first + 2,
-                low_binding_component,
-                first + 4,
-                first + 5,
-                first + 6,
-            )
-        )
-    for plot_index, ((source_x_index, source_y_index), plot) in enumerate(
-        zip(runtime_pairs, plots),
-        start=1,
-    ):
-        current_x: list[float] = []
-        current_y: list[float] = []
-        for row in rows:
-            x_value = _finite_numeric_value(
-                row[source_x_index] if source_x_index < len(row) else None
-            )
-            y_value = _finite_numeric_value(
-                row[source_y_index] if source_y_index < len(row) else None
-            )
-            if x_value is None and y_value is None:
-                continue
-            if x_value is None or y_value is None:
-                return {
-                    "matches": False,
-                    "reason": f"plot_{plot_index}_has_unpaired_values",
-                }
-            current_x.append(x_value)
-            current_y.append(y_value)
-        reference_x = [float(value) for value in list(plot.get("x_values") or [])]
-        reference_y = [float(value) for value in list(plot.get("y_values") or [])]
-        if current_x != reference_x or current_y != reference_y:
-            return {
-                "matches": False,
-                "reason": f"plot_{plot_index}_values_differ",
-            }
-    return {
-        "matches": True,
-        "reason": "all_21_current_xy_values_match_reference_snapshot",
-        "series_count": 21,
-    }
-
-
-def _update_verified_xps_in_situ_annotations(
-    operations: object,
-    graph_name: str,
-    product: ProductContext,
-) -> dict[str, object]:
-    return _update_verified_xps_native_annotations(
-        operations,
-        graph_name,
-        product,
-        expected_sample_count=3,
-        sample_objects=("Text1", "Text4", "Text7"),
-        peak_objects=(("Text2", "Text3"), ("Text5", "Text6"), ("Text8", "Text9")),
-        route_name="xps_in_situ",
-    )
-
-
-def _update_verified_xps_non_in_situ_annotations(
-    operations: object,
-    graph_name: str,
-    product: ProductContext,
-) -> dict[str, object]:
-    return _update_verified_xps_native_annotations(
-        operations,
-        graph_name,
-        product,
-        expected_sample_count=2,
-        sample_objects=("Text", "Text1"),
-        peak_objects=(("Text2", "Text3"), ("Text4", "Text5")),
-        route_name="xps_non_in_situ",
-    )
-
-
-def _update_verified_xps_native_annotations(
-    operations: object,
-    graph_name: str,
-    product: ProductContext,
-    *,
-    expected_sample_count: int,
-    sample_objects: tuple[str, ...],
-    peak_objects: tuple[tuple[str, str], ...],
-    route_name: str,
-) -> dict[str, object]:
-    """Populate reviewed native XPS text objects from current candidate data."""
-
-    try:
-        headers, _rows = _read_processed_csv(product.processed_data)
-    except (OSError, ValueError) as exc:
-        return {"applied": False, "reason": f"processed_data_unavailable: {exc}"}
-    source_samples = [
-        str(header).strip()[: -len("_measured")]
-        for header in headers
-        if str(header).strip().casefold().endswith("_measured")
-    ]
-    labels = [_template_xps_sample_display_label(value) for value in source_samples]
-    if (
-        len(labels) != expected_sample_count
-        or len(sample_objects) != expected_sample_count
-        or len(peak_objects) != expected_sample_count
-        or any(not label for label in labels)
-        or len({label.casefold() for label in labels}) != expected_sample_count
-    ):
-        return {
-            "applied": False,
-            "reason": f"{route_name}_requires_{expected_sample_count}_nonempty_unique_current_sample_labels",
-            "labels": labels,
-        }
-    try:
-        annotations = _xps_peak_annotations_from_processed_data(
-            product.processed_data,
-            product_title=product.graph_title,
-        )
-    except (OSError, ValueError) as exc:
-        return {"applied": False, "reason": f"xps_peak_candidates_unavailable: {exc}"}
-    annotations_by_sample: dict[str, list[dict[str, object]]] = {}
-    for annotation in annotations:
-        annotations_by_sample.setdefault(str(annotation.get("sample") or ""), []).append(
-            dict(annotation)
-        )
-    if any(
-        len(annotations_by_sample.get(sample, [])) != 2 for sample in source_samples
-    ):
-        return {
-            "applied": False,
-            "reason": f"{route_name}_requires_exactly_two_current_component_peak_candidates_per_sample",
-            "sample_component_counts": {
-                sample: len(annotations_by_sample.get(sample, [])) for sample in source_samples
-            },
-        }
-    app = getattr(operations, "app", None)
-    if app is None:
-        return {"applied": False, "reason": "no_origin_app"}
-    try:
-        layer = (
-            app.FindGraphLayer(f"[{graph_name}]Layer1")
-            or app.FindGraphLayer(f"[{graph_name}]1")
-            or app.FindGraphLayer(graph_name)
-        )
-    except Exception:
-        layer = None
-    if not layer:
-        return {"applied": False, "reason": "graph_layer_unavailable"}
-
-    text_by_object: dict[str, str] = {}
-    for sample_index, (source_sample, display_label) in enumerate(
-        zip(source_samples, labels),
-    ):
-        text_by_object[sample_objects[sample_index]] = origin_bold_text(
-            _reviewed_template_legend_rich_text(display_label)
-        )
-        candidates = sorted(
-            annotations_by_sample[source_sample],
-            key=lambda value: float(value["x"]),
-            reverse=True,
-        )
-        for object_name, candidate in zip(peak_objects[sample_index], candidates):
-            candidate_text = str(candidate.get("text") or "").strip()
-            energy_text = f"{float(candidate['x']):.2f} eV"
-            prefix = (
-                candidate_text[: -len(energy_text)].strip()
-                if candidate_text.endswith(energy_text)
-                else candidate_text
-            )
-            if not prefix:
-                prefix = str(candidate.get("region") or "Peak").strip() or "Peak"
-            text_by_object[object_name] = (
-                f"{origin_bold_text(prefix)}\r\n{origin_bold_text(energy_text)}"
-            )
-
-    readback: dict[str, str] = {}
-    for object_name, expected_text in text_by_object.items():
-        graph_object = _find_unique_origin_graph_object(layer, object_name)
-        if graph_object is None:
-            return {
-                "applied": False,
-                "reason": "required_xps_annotation_missing_or_not_unique",
-                "object_name": object_name,
-            }
-        try:
-            graph_object.Text = expected_text
-            actual_text = str(getattr(graph_object, "Text", "") or "")
-        except Exception:
-            return {
-                "applied": False,
-                "reason": "xps_annotation_write_or_readback_failed",
-                "object_name": object_name,
-            }
-        if actual_text != expected_text:
-            return {
-                "applied": False,
-                "reason": "xps_annotation_readback_mismatch",
-                "object_name": object_name,
-                "expected": expected_text,
-                "actual": actual_text,
-            }
-        readback[object_name] = actual_text
-    return {
-        "applied": True,
-        "method": "reviewed_native_text_objects_with_current_sample_and_component_maximum_candidates",
-        "sample_labels": labels,
-        "peak_candidate_count": len(annotations),
-        "objects": readback,
-        "manual_check_required": True,
-        "claim_policy": "Peak positions are current-data candidates; no chemical-state or valence assignment is asserted.",
-    }
-
-
-def _update_verified_uvvis_fixed_legend(
-    operations: object,
-    graph_name: str,
-    product: ProductContext,
-) -> dict[str, object]:
-    labels = [str(value).strip() for value in product.legend_entries]
-    visible_indices = (4, 5, 6) if product.product_key == "UV-vis DRS" else (2, 3)
-    if len(labels) < max(visible_indices) or any(not labels[index - 1] for index in visible_indices):
-        return {
-            "applied": False,
-            "reason": "visible_plot_labels_unavailable",
-            "visible_plot_indices": list(visible_indices),
-            "label_count": len(labels),
-        }
-    written = _origin_operations_mod.update_native_legend(
-        operations, graph_name,
-        [labels[index - 1] for index in visible_indices],
-        plot_indices=visible_indices,
-    ).ok
-    return {
-        "applied": bool(written),
-        "method": "current_labels_for_reviewed_visible_plot_indices",
-        "visible_plot_indices": list(visible_indices),
-        "entries": [labels[index - 1] for index in visible_indices],
-    }
-
-
-def _apply_verified_uvvis_fixed_visibility(
-    operations: object,
-    graph_name: str,
-    reference_style: dict[str, object],
-) -> dict[str, object]:
-    plot_names = operations._plot_names(graph_name) if hasattr(operations, "_plot_names") else []
-    raw_visibility = reference_style.get("plot_visibility")
-    visibility = list(raw_visibility) if isinstance(raw_visibility, list) else []
-    if not plot_names or len(visibility) != len(plot_names):
-        return {
-            "applied": False,
-            "reason": "reference_visibility_or_current_plot_count_mismatch",
-            "plot_count": len(plot_names),
-            "visibility_count": len(visibility),
-        }
-    commands: list[str] = []
-    applied_visibility: list[int] = []
-    for index, value in enumerate(visibility, start=1):
-        numeric = _finite_numeric_value(value)
-        show = 1 if numeric is not None and numeric > 0.5 else 0
-        command = (
-            f'win -a "{quote_labtalk(graph_name)}"; '
-            f"layer.plot{index}.show={show};"
-        )
-        result = operations.run_labtalk(command)
-        if not getattr(result, "ok", False):
-            return {
-                "applied": False,
-                "reason": "reference_plot_visibility_restore_failed",
-                "plot_index": index,
-                "commands": commands,
-            }
-        commands.append(command)
-        applied_visibility.append(show)
-    return {
-        "applied": True,
-        "method": "reviewed_fixed_plot_visibility",
-        "plot_visibility": applied_visibility,
-        "commands": commands,
-    }
-
-
-def _apply_uvvis_current_axis_titles(
-    operations: object,
-    graph_name: str,
-    x_label: str,
-    y_label: str,
-) -> dict[str, object]:
-    labels = operations.set_axis_labels(graph_name, x_label, y_label, "")
-    if not getattr(labels, "ok", False):
-        return {"applied": False, "reason": "set_axis_labels_failed"}
-    app = getattr(operations, "app", None)
-    if app is None:
-        return {"applied": False, "reason": "origin_app_unavailable"}
-    try:
-        layer = (
-            app.FindGraphLayer(f"[{graph_name}]Layer1")
-            or app.FindGraphLayer(f"[{graph_name}]1")
-            or app.FindGraphLayer(graph_name)
-        )
-    except Exception:
-        layer = None
-    if not layer:
-        return {"applied": False, "reason": "graph_layer_unavailable"}
-    readback: dict[str, dict[str, object]] = {}
-    for object_name, plain_text in (("XB", x_label), ("YL", y_label)):
-        graph_object = _find_origin_graph_object(layer, object_name)
-        if graph_object is None:
-            return {
-                "applied": False,
-                "reason": "axis_title_object_unavailable",
-                "object_name": object_name,
-            }
-        rich_text = _uvvis_axis_title_rich_text(plain_text)
-        try:
-            graph_object.Text = rich_text
-            graph_object.SetNumProp("bold", 1)
-            graph_object.SetNumProp("show", 1)
-        except Exception as exc:
-            return {
-                "applied": False,
-                "reason": "axis_title_com_write_failed",
-                "object_name": object_name,
-                "error": f"{type(exc).__name__}: {exc}",
-            }
-        try:
-            actual_text = str(getattr(graph_object, "Text", "") or "")
-        except Exception:
-            actual_text = ""
-        try:
-            actual_bold = _finite_float(graph_object.GetNumProp("bold"))
-        except Exception:
-            actual_bold = None
-        if actual_bold is not None and actual_bold != 0.0 and abs(actual_bold) < 1e-250:
-            # Origin returns a tiny finite missing-value sentinel for some
-            # graph-object properties instead of raising or returning None.
-            actual_bold = None
-        elif actual_bold is not None and not (
-            math.isclose(actual_bold, 0.0, abs_tol=1e-9)
-            or math.isclose(actual_bold, 1.0, abs_tol=1e-9)
-        ):
-            actual_bold = None
-        if actual_bold is not None and not math.isclose(actual_bold, 1.0, abs_tol=1e-9):
-            return {
-                "applied": False,
-                "reason": "axis_title_immediate_bold_readback_mismatch",
-                "object_name": object_name,
-                "actual_text": actual_text,
-                "actual_bold": actual_bold,
-            }
-        readback[object_name] = {
-            "text": actual_text,
-            "bold": actual_bold,
-            "immediate_readback_available": bool(actual_text) and actual_bold is not None,
-        }
-    return {
-        "applied": True,
-        "method": "origin_native_axis_title_objects_with_save_reopen_hard_gate",
-        "readback": readback,
-    }
-
-
-def _uvvis_axis_title_rich_text(value: str) -> str:
-    compact = re.sub(r"\s+", "", str(value))
-    if compact == "hν(eV)":
-        return r"\b(\i(h\f:g(ν) )(eV))"
-    if compact == "(αhν)^2":
-        return r"\b(\(40)\i(\f:g(α)h\f:g(ν))\(41)\+(2))"
-    if compact == "(F(R)hν)^2":
-        return r"\b(\(40)\i(F\(40)R\(41)h\f:g(ν))\(41)\+(2))"
-    return origin_bold_text(value)
-
-
-def _position_adaptive_xrd_axis_titles(
-    operations: object,
-    graph_name: str,
-    x_label: str,
-    y_label: str,
-    style_snapshot: dict[str, object],
-    style: ResolvedPlotStyle,
-) -> dict[str, object]:
-    """Place native XRD axis-title objects from reviewed page/layer geometry."""
-
-    layout = style_snapshot.get("layout_values") if isinstance(style_snapshot, dict) else None
-    required = {
-        key: _snapshot_axis_value(layout, key)
-        for key in (
-            "page.width",
-            "page.height",
-            "layer.left",
-            "layer.top",
-            "layer.width",
-            "layer.height",
-        )
-    }
-    missing = [key for key, value in required.items() if value is None]
-    if missing:
-        return {
-            "applied": False,
-            "reason": "reviewed_page_layer_geometry_unavailable",
-            "missing": missing,
-        }
-    page_width = float(required["page.width"])
-    page_height = float(required["page.height"])
-    layer_left = float(required["layer.left"])
-    layer_top = float(required["layer.top"])
-    layer_width = float(required["layer.width"])
-    layer_height = float(required["layer.height"])
-    if page_width <= 0 or page_height <= 0 or layer_width <= 0 or layer_height <= 0:
-        return {"applied": False, "reason": "reviewed_page_layer_geometry_invalid"}
-
-    app = getattr(operations, "app", None)
-    if app is None:
-        return {"applied": False, "reason": "origin_app_unavailable"}
-    try:
-        layer = (
-            app.FindGraphLayer(f"[{graph_name}]Layer1")
-            or app.FindGraphLayer(f"[{graph_name}]1")
-            or app.FindGraphLayer(graph_name)
-        )
-    except Exception as exc:
-        return {
-            "applied": False,
-            "reason": "graph_layer_unavailable",
-            "error": f"{type(exc).__name__}: {exc}",
-        }
-    if not layer:
-        return {"applied": False, "reason": "graph_layer_unavailable"}
-
-    objects: dict[str, object] = {}
-    for object_name in ("XB", "YL"):
-        graph_object = _find_origin_graph_object(layer, object_name)
-        if graph_object is None:
-            return {
-                "applied": False,
-                "reason": "axis_title_object_unavailable",
-                "object_name": object_name,
-            }
-        objects[object_name] = graph_object
-
-    attach_result = operations.run_labtalk(
-        f'win -a "{quote_labtalk(graph_name)}"; xb.attach=1; yl.attach=1;'
-    )
-    if not getattr(attach_result, "ok", False):
-        return {"applied": False, "reason": "axis_title_page_attachment_failed"}
-    for graph_object in objects.values():
-        try:
-            graph_object.Attach = 1
-        except Exception:
-            # LabTalk is the authoritative write for special Origin axis-title
-            # objects; some COM wrappers do not expose Attach directly.
-            pass
-
-    font_code = _origin_font_code(app, style.font_family)
-    for object_name, plain_text in (("XB", x_label), ("YL", y_label)):
-        graph_object = objects[object_name]
-        try:
-            graph_object.Text = origin_bold_text(plain_text)
-            for prop, value in (
-                ("font", font_code),
-                ("fsize", int(style.axis_title_font_size)),
-                ("bold", 1 if style.font_bold else 0),
-                ("color", 1),
-                ("show", 1),
-                ("background", 0),
-                ("border", 0),
-                ("frame", 0),
-                ("fill", 0),
-            ):
-                graph_object.SetNumProp(prop, value)
-        except Exception as exc:
-            return {
-                "applied": False,
-                "reason": "axis_title_native_style_write_failed",
-                "object_name": object_name,
-                "error": f"{type(exc).__name__}: {exc}",
-            }
-
-    show_result = operations.run_labtalk(
-        f'win -a "{quote_labtalk(graph_name)}"; xb.show=1; yl.show=1; doc -uw;'
-    )
-    if not getattr(show_result, "ok", False):
-        return {"applied": False, "reason": "axis_title_native_refresh_failed"}
-
-    try:
-        xb_width = float(getattr(objects["XB"], "Width"))
-        xb_height = float(getattr(objects["XB"], "Height"))
-        yl_width = float(getattr(objects["YL"], "Width"))
-        yl_height = float(getattr(objects["YL"], "Height"))
-    except Exception as exc:
-        return {
-            "applied": False,
-            "reason": "axis_title_native_size_readback_failed",
-            "error": f"{type(exc).__name__}: {exc}",
-        }
-    if min(xb_width, xb_height, yl_width, yl_height) <= 0:
-        return {"applied": False, "reason": "axis_title_native_size_invalid"}
-
-    layer_center_x = page_width * (layer_left + layer_width / 2.0) / 100.0
-    layer_center_y = page_height * (layer_top + layer_height / 2.0) / 100.0
-    positions = {
-        "XB": {
-            "left": int(round(layer_center_x - xb_width / 2.0)),
-            "top": int(round(page_height * (layer_top + layer_height + 7.7) / 100.0)),
-            "width": int(round(xb_width)),
-            "height": int(round(xb_height)),
-        },
-        "YL": {
-            "left": int(round(page_width * layer_left / 100.0 - yl_width - page_width * 0.017)),
-            "top": int(round(layer_center_y - yl_height / 2.0)),
-            "width": int(round(yl_width)),
-            "height": int(round(yl_height)),
-        },
-    }
-    try:
-        for object_name, geometry in positions.items():
-            graph_object = objects[object_name]
-            graph_object.Left = geometry["left"]
-            graph_object.Top = geometry["top"]
-    except Exception as exc:
-        return {
-            "applied": False,
-            "reason": "axis_title_native_position_write_failed",
-            "error": f"{type(exc).__name__}: {exc}",
-        }
-
-    position_refresh = operations.run_labtalk(
-        f'win -a "{quote_labtalk(graph_name)}"; doc -uw;'
-    )
-    if not getattr(position_refresh, "ok", False):
-        return {"applied": False, "reason": "axis_title_position_refresh_failed"}
-
-    actual_positions: dict[str, dict[str, int]] = {}
-    failures: list[str] = []
-    for object_name, graph_object in objects.items():
-        try:
-            geometry = {
-                "left": int(round(float(getattr(graph_object, "Left")))),
-                "top": int(round(float(getattr(graph_object, "Top")))),
-                "width": int(round(float(getattr(graph_object, "Width")))),
-                "height": int(round(float(getattr(graph_object, "Height")))),
-            }
-        except Exception as exc:
-            failures.append(f"{object_name}: geometry readback failed ({type(exc).__name__})")
-            continue
-        actual_positions[object_name] = geometry
-        if geometry["left"] < 0 or geometry["top"] < 0:
-            failures.append(f"{object_name}: negative page coordinate")
-        if geometry["left"] + geometry["width"] > page_width + 1:
-            failures.append(f"{object_name}: exceeds page width")
-        if geometry["top"] + geometry["height"] > page_height + 1:
-            failures.append(f"{object_name}: exceeds page height")
-    return {
-        "applied": not failures,
-        "method": "origin_native_axis_title_page_geometry_from_reviewed_layout",
-        "attachment": "page",
-        "page_width": page_width,
-        "page_height": page_height,
-        "positions": actual_positions,
-        "failures": failures,
-    }
-
-
-def _validate_xrd_axis_title_page_bounds(product_style: dict[str, object]) -> dict[str, object]:
-    layout = product_style.get("layout_values") if isinstance(product_style, dict) else None
-    page_width = _snapshot_axis_value(layout, "page.width")
-    page_height = _snapshot_axis_value(layout, "page.height")
-    positions = product_style.get("graph_object_positions") if isinstance(product_style, dict) else None
-    if page_width is None or page_height is None or page_width <= 0 or page_height <= 0:
-        return {"ok": False, "status": "mismatch", "reason": "page_geometry_unavailable"}
-    if not isinstance(positions, dict):
-        return {"ok": False, "status": "mismatch", "reason": "graph_object_positions_unavailable"}
-    by_name = {str(name).casefold(): value for name, value in positions.items()}
-    checked: dict[str, dict[str, float]] = {}
-    failures: list[str] = []
-    for object_name in ("XB", "YL"):
-        raw = by_name.get(object_name.casefold())
-        if not isinstance(raw, dict):
-            failures.append(f"{object_name}: missing after save/reopen")
-            continue
-        geometry = {key: _finite_float(raw.get(key)) for key in ("left", "top", "width", "height")}
-        if any(value is None for value in geometry.values()):
-            failures.append(f"{object_name}: incomplete geometry after save/reopen")
-            continue
-        numeric = {key: float(value) for key, value in geometry.items() if value is not None}
-        checked[object_name] = numeric
-        if numeric["left"] < 0 or numeric["top"] < 0:
-            failures.append(f"{object_name}: outside page at negative coordinate")
-        if numeric["width"] <= 0 or numeric["height"] <= 0:
-            failures.append(f"{object_name}: invalid size")
-        if numeric["left"] + numeric["width"] > page_width + 1:
-            failures.append(f"{object_name}: outside page width")
-        if numeric["top"] + numeric["height"] > page_height + 1:
-            failures.append(f"{object_name}: outside page height")
-    return {
-        "ok": not failures,
-        "status": "matched" if not failures else "mismatch",
-        "message": (
-            "Adaptive native axis-title objects remain inside the page after save/reopen."
-            if not failures
-            else "; ".join(failures)
-        ),
-        "page_width": page_width,
-        "page_height": page_height,
-        "objects": checked,
-    }
-
-
-def _remove_tauc_reference_candidate_guides(
-    operations: object,
-    graph_name: str,
-) -> dict[str, object]:
-    command = f'win -a "{quote_labtalk(graph_name)}"; ' + " ".join(
-        f"label -r {name};" for name in TAUC_REFERENCE_GUIDE_OBJECTS
-    )
-    result = operations.run_labtalk(command)
-    return {
-        "applied": bool(getattr(result, "ok", False)),
-        "method": "remove_reference_data_dependent_fit_guides_and_intercept_labels",
-        "removed_objects": list(TAUC_REFERENCE_GUIDE_OBJECTS),
-        "removed_intercept_labels": list(TAUC_REFERENCE_INTERCEPT_LABELS),
-        "manual_check_required": True,
-        "visible_claim": "none",
-    }
-
-
-def _validate_tauc_reference_guides_removed(
-    operations: object,
-    graph_name: str,
-    product_style: dict[str, object],
-) -> dict[str, object]:
-    positions = product_style.get("graph_object_positions")
-    position_names = (
-        {str(name).casefold() for name in positions}
-        if isinstance(positions, dict)
-        else set()
-    )
-    present_names = [
-        name
-        for name in TAUC_REFERENCE_GUIDE_OBJECTS
-        if name.casefold() in position_names
-    ]
-    present_intercept_labels: list[str] = []
-    app = getattr(operations, "app", None)
-    layer = None
-    if app is not None:
-        try:
-            layer = app.FindGraphLayer(f"[{graph_name}]Layer1") or app.FindGraphLayer(graph_name)
-        except Exception:
-            layer = None
-    if layer:
-        for name in TAUC_REFERENCE_GUIDE_OBJECTS:
-            if _find_origin_graph_object(layer, name) is not None and name not in present_names:
-                present_names.append(name)
-        collection = getattr(layer, "GraphObjects", None)
-        if collection is not None:
-            try:
-                count = int(getattr(collection, "Count", 0))
-            except Exception:
-                count = 0
-            objects: list[object] = []
-            for base in (0, 1):
-                attempt: list[object] = []
-                for index in range(count):
-                    try:
-                        attempt.append(collection.Item(index + base))
-                    except Exception:
-                        continue
-                if len(attempt) == count:
-                    objects = attempt
-                    break
-            for graph_object in objects:
-                text = str(getattr(graph_object, "Text", "") or "")
-                for label in TAUC_REFERENCE_INTERCEPT_LABELS:
-                    if label in text and label not in present_intercept_labels:
-                        present_intercept_labels.append(label)
-    return {
-        "ok": not present_names and not present_intercept_labels,
-        "status": "pass" if not present_names and not present_intercept_labels else "fail",
-        "checked_objects": list(TAUC_REFERENCE_GUIDE_OBJECTS),
-        "present_objects": present_names,
-        "checked_intercept_labels": list(TAUC_REFERENCE_INTERCEPT_LABELS),
-        "present_intercept_labels": present_intercept_labels,
     }
 
 
@@ -6563,7 +5278,7 @@ def _apply_verified_otpu_post_plot_style(
                 "ok": False,
                 "message": "Verified XPS in-situ OTPU runtime must not apply an OTH asset.",
             }
-        same_data = _xps_in_situ_current_data_matches_reference(product, reference_data)
+        same_data = xps_policies._xps_in_situ_current_data_matches_reference(product, reference_data)
         if same_data.get("matches"):
             return {
                 "ok": True,
@@ -6573,7 +5288,7 @@ def _apply_verified_otpu_post_plot_style(
                 "reference_annotations_preserved": True,
                 "manual_check_required": True,
             }
-        annotation_policy = _update_verified_xps_in_situ_annotations(
+        annotation_policy = xps_policies._update_verified_xps_in_situ_annotations(
             operations,
             graph_name,
             product,
@@ -6600,7 +5315,7 @@ def _apply_verified_otpu_post_plot_style(
                 "ok": False,
                 "message": "Verified XPS non-in-situ OTPU runtime must not apply an OTH asset.",
             }
-        same_data = _uvvis_current_data_matches_reference(product, reference_data)
+        same_data = objects_io._uvvis_current_data_matches_reference(product, reference_data)
         if same_data.get("matches"):
             return {
                 "ok": True,
@@ -6610,7 +5325,7 @@ def _apply_verified_otpu_post_plot_style(
                 "reference_annotations_preserved": True,
                 "manual_check_required": True,
             }
-        annotation_policy = _update_verified_xps_non_in_situ_annotations(
+        annotation_policy = xps_policies._update_verified_xps_non_in_situ_annotations(
             operations,
             graph_name,
             product,
@@ -6634,8 +5349,8 @@ def _apply_verified_otpu_post_plot_style(
     if product.product_key == "BET":
         return {"ok": True, "method": "otpu_native_style_only"}
     if product.product_key in {"UV-vis DRS", "Tauc"}:
-        same_data = _uvvis_current_data_matches_reference(product, reference_data)
-        plot_style_policy = _apply_reviewed_template_plot_styles(
+        same_data = objects_io._uvvis_current_data_matches_reference(product, reference_data)
+        plot_style_policy = legends_styles._apply_reviewed_template_plot_styles(
             operations,
             graph_name,
             reference_data or {},
@@ -6646,7 +5361,7 @@ def _apply_verified_otpu_post_plot_style(
                 "message": f"Verified {product.product_key} per-plot style restore failed.",
                 "plot_style_policy": plot_style_policy,
             }
-        visibility_policy = _apply_verified_uvvis_fixed_visibility(
+        visibility_policy = spectroscopy_policies._apply_verified_uvvis_fixed_visibility(
             operations,
             graph_name,
             reference_style,
@@ -6658,7 +5373,7 @@ def _apply_verified_otpu_post_plot_style(
                 "visibility_policy": visibility_policy,
             }
         if same_data.get("matches"):
-            legend_restored = _update_verified_uvvis_fixed_legend(
+            legend_restored = spectroscopy_policies._update_verified_uvvis_fixed_legend(
                 operations, graph_name, product,
             ).get("applied", False)
             if not legend_restored:
@@ -6679,7 +5394,7 @@ def _apply_verified_otpu_post_plot_style(
                 },
                 "reference_fit_guides_preserved": product.product_key == "Tauc",
             }
-        legend_policy = _update_verified_uvvis_fixed_legend(
+        legend_policy = spectroscopy_policies._update_verified_uvvis_fixed_legend(
             operations,
             graph_name,
             product,
@@ -6690,7 +5405,7 @@ def _apply_verified_otpu_post_plot_style(
                 "message": f"Verified {product.product_key} current-label legend replacement failed.",
                 "legend_policy": legend_policy,
             }
-        axis_title_policy = _apply_uvvis_current_axis_titles(
+        axis_title_policy = spectroscopy_policies._apply_uvvis_current_axis_titles(
             operations,
             graph_name,
             product.x_label,
@@ -6702,7 +5417,7 @@ def _apply_verified_otpu_post_plot_style(
                 "message": f"Verified {product.product_key} current scientific axis titles failed.",
                 "axis_title_policy": axis_title_policy,
             }
-        axis_range_policy = _apply_embedded_snapshot_data_axis_range(
+        axis_range_policy = axis_ranges._apply_embedded_snapshot_data_axis_range(
             operations,
             graph_name,
             product,
@@ -6714,7 +5429,7 @@ def _apply_verified_otpu_post_plot_style(
                 "axis_range_policy": axis_range_policy,
             }
         guide_policy = (
-            _remove_tauc_reference_candidate_guides(operations, graph_name)
+            spectroscopy_policies._remove_tauc_reference_candidate_guides(operations, graph_name)
             if product.product_key == "Tauc"
             else {"applied": False, "reason": "not_tauc"}
         )
@@ -6755,7 +5470,7 @@ def _apply_verified_otpu_post_plot_style(
                 "ok": False,
                 "message": "Verified Raman style snapshot application failed.",
             }
-        label_policy = _update_verified_raman_label_objects(
+        label_policy = spectroscopy_policies._update_verified_raman_label_objects(
             operations,
             graph_name,
             product.legend_entries,
@@ -6781,7 +5496,7 @@ def _apply_verified_otpu_post_plot_style(
                 "ok": False,
                 "message": "Verified FTIR runtime must not apply an OTH asset.",
             }
-        legend_policy = _update_verified_ftir_legend(
+        legend_policy = spectroscopy_policies._update_verified_ftir_legend(
             operations,
             graph_name,
             product.legend_entries,
@@ -6826,7 +5541,7 @@ def _apply_verified_otpu_post_plot_style(
                 "ok": False,
                 "message": "Verified Mott-Schottky style snapshot application failed.",
             }
-        reviewed_policy = _apply_reviewed_template_plot_policy(
+        reviewed_policy = legends_styles._apply_reviewed_template_plot_policy(
             operations,
             graph_name,
             product,
@@ -6848,7 +5563,7 @@ def _apply_verified_otpu_post_plot_style(
                 "message": "Verified Mott-Schottky candidate guide construction failed.",
                 "reviewed_plot_policy": reviewed_policy,
             }
-        legend_anchor_policy = _apply_saved_template_legend_anchor(
+        legend_anchor_policy = objects_io._apply_saved_template_legend_anchor(
             operations,
             graph_name,
             reference_style,
@@ -6879,7 +5594,7 @@ def _apply_verified_otpu_post_plot_style(
             }
         theme = operations.apply_graph_theme(graph_name, runtime_theme)
         if not getattr(theme, "ok", False):
-            return _verified_otpu_failure(
+            return objects_io._verified_otpu_failure(
                 theme,
                 "Verified photocurrent OTH application failed.",
             )
@@ -6895,7 +5610,7 @@ def _apply_verified_otpu_post_plot_style(
                 "ok": False,
                 "message": "Verified photocurrent style snapshot application failed.",
             }
-        axis_range_policy = _apply_embedded_snapshot_data_axis_range(
+        axis_range_policy = axis_ranges._apply_embedded_snapshot_data_axis_range(
             operations,
             graph_name,
             product,
@@ -6908,7 +5623,7 @@ def _apply_verified_otpu_post_plot_style(
                 "message": "Verified photocurrent current-data axis range application failed.",
                 "axis_range_policy": axis_range_policy,
             }
-        legend_anchor_policy = _apply_saved_template_legend_anchor(
+        legend_anchor_policy = objects_io._apply_saved_template_legend_anchor(
             operations,
             graph_name,
             reference_style,
@@ -6919,7 +5634,7 @@ def _apply_verified_otpu_post_plot_style(
                 "message": "Verified photocurrent proportional legend anchoring failed.",
                 "legend_anchor_policy": legend_anchor_policy,
             }
-        legend_policy = _update_verified_photocurrent_legend(
+        legend_policy = spectroscopy_policies._update_verified_photocurrent_legend(
             operations,
             graph_name,
             product.legend_entries,
@@ -6949,7 +5664,7 @@ def _apply_verified_otpu_post_plot_style(
             }
         theme = operations.apply_graph_theme(graph_name, runtime_theme)
         if not getattr(theme, "ok", False):
-            return _verified_otpu_failure(
+            return objects_io._verified_otpu_failure(
                 theme,
                 f"Verified {product.product_key} OTH application failed.",
             )
@@ -6966,7 +5681,7 @@ def _apply_verified_otpu_post_plot_style(
                 "message": f"Verified {product.product_key} snapshot failed after OTH.",
             }
         if product.product_key == "PL":
-            legend_policy = _update_verified_pl_legend(
+            legend_policy = spectroscopy_policies._update_verified_pl_legend(
                 operations,
                 graph_name,
                 product.legend_entries,
@@ -6986,7 +5701,7 @@ def _apply_verified_otpu_post_plot_style(
                 "apply_axis_titles": True,
                 "legend_policy": legend_policy,
             }
-        axis_range_policy = _apply_embedded_snapshot_data_axis_range(
+        axis_range_policy = axis_ranges._apply_embedded_snapshot_data_axis_range(
             operations,
             graph_name,
             product,
@@ -6997,7 +5712,7 @@ def _apply_verified_otpu_post_plot_style(
                 "message": "Verified EPR current magnetic-field range could not be applied.",
                 "axis_range_policy": axis_range_policy,
             }
-        label_policy = _update_verified_epr_label_objects(
+        label_policy = spectroscopy_policies._update_verified_epr_label_objects(
             operations,
             graph_name,
             product.legend_entries,
@@ -7025,7 +5740,7 @@ def _apply_verified_otpu_post_plot_style(
 
     theme = operations.apply_graph_theme(graph_name, runtime_theme)
     if not getattr(theme, "ok", False):
-        return _verified_otpu_failure(theme, "Verified EIS OTH application failed.")
+        return objects_io._verified_otpu_failure(theme, "Verified EIS OTH application failed.")
     snapshot_applied = _origin_style_mimic_mod.apply_style_snapshot(
         operations,
         graph_name,
@@ -7035,7 +5750,7 @@ def _apply_verified_otpu_post_plot_style(
     )
     if not snapshot_applied:
         return {"ok": False, "message": "Verified EIS snapshot failed after OTH."}
-    axis_range_policy = _apply_embedded_snapshot_data_axis_range(
+    axis_range_policy = axis_ranges._apply_embedded_snapshot_data_axis_range(
         operations,
         graph_name,
         product,
@@ -7047,7 +5762,7 @@ def _apply_verified_otpu_post_plot_style(
             "message": "Verified EIS current-data axis range could not be applied.",
             "axis_range_policy": axis_range_policy,
         }
-    legend_anchor_policy = _apply_saved_template_legend_anchor(
+    legend_anchor_policy = objects_io._apply_saved_template_legend_anchor(
         operations,
         graph_name,
         reference_style,
@@ -7058,8 +5773,8 @@ def _apply_verified_otpu_post_plot_style(
             "message": "Verified EIS template legend anchor could not be restored.",
             "legend_anchor_policy": legend_anchor_policy,
         }
-    anchor_refresh = _refresh_graph_for_export(operations, graph_name)
-    legend_policy = _finalize_reviewed_template_legend(
+    anchor_refresh = objects_io._refresh_graph_for_export(operations, graph_name)
+    legend_policy = legends_styles._finalize_reviewed_template_legend(
         operations,
         graph_name,
         product,
@@ -7086,340 +5801,6 @@ def _apply_verified_otpu_post_plot_style(
     }
 
 
-def _bet_template_legend_label(label: str, *, is_desorption: bool) -> str:
-    """Keep the reviewed BET legend grammar while substituting the sample name."""
-    value = str(label).strip()
-    material = re.sub(
-        r"(?:[\s_]*\(?(?:adsorption|desorption)\)?)\s*$",
-        "",
-        value,
-        flags=re.IGNORECASE,
-    ).strip(" _")
-    if not material:
-        material = value or "Series"
-    branch = "Desorption" if is_desorption else "Adsorption"
-    return f"{material} ({branch})"
-
-
-def _apply_mott_schottky_source_masks(
-    operations: object,
-    book_name: str,
-    rows: list[list[object]],
-    plot_pairs: list[tuple[int, int]],
-) -> dict[str, object]:
-    mask_writer = getattr(operations, "set_worksheet_column_mask_rows", None)
-    if not callable(mask_writer):
-        return {"applied": False, "reason": "worksheet_mask_operation_unavailable"}
-    if not plot_pairs:
-        return {"applied": False, "reason": "mott_plot_pairs_unavailable"}
-    applied: list[dict[str, object]] = []
-    for series_index, (x_col, y_col) in enumerate(plot_pairs, start=1):
-        masked_rows = [
-            row_index
-            for row_index, row in enumerate(rows, start=1)
-            if x_col - 1 < len(row)
-            and y_col - 1 < len(row)
-            and (x_value := _finite_numeric_value(row[x_col - 1])) is not None
-            and _finite_numeric_value(row[y_col - 1]) is not None
-            and x_value < -1.0e-8
-        ]
-        written = mask_writer(book_name, y_col, masked_rows)
-        if not getattr(written, "ok", False):
-            return {
-                "applied": False,
-                "reason": "worksheet_mask_write_failed",
-                "series_index": series_index,
-                "y_column": y_col,
-                "message": getattr(written, "message", "mask write failed"),
-            }
-        applied.append(
-            {
-                "series_index": series_index,
-                "x_column": x_col,
-                "y_column": y_col,
-                "masked_rows": masked_rows,
-            }
-        )
-    return {
-        "applied": True,
-        "method": "origin_native_y_column_masks_for_negative_potential_rows",
-        "zero_tolerance_v": 1.0e-8,
-        "series": applied,
-    }
-
-
-def _validate_adaptive_epr_direct_labels(
-    operations: object,
-    graph_name: str,
-    product: ProductContext,
-    product_style: dict[str, object],
-) -> dict[str, object]:
-    entries = _plain_text_legend_entries(product)
-    names = [f"DL{index}" for index in range(1, len(entries) + 1)]
-    reader = getattr(operations, "read_graph_text_objects", None)
-    if not entries or not callable(reader):
-        return {
-            "ok": False,
-            "status": "blocked",
-            "message": "Adaptive EPR current labels or native object readback are unavailable.",
-        }
-    readback = reader(graph_name, names)
-    if not getattr(readback, "ok", False):
-        return {
-            "ok": False,
-            "status": "mismatch",
-            "message": getattr(readback, "message", "EPR native label readback failed"),
-        }
-    objects = [
-        dict(value)
-        for value in getattr(readback, "payload", {}).get("objects", [])
-        if isinstance(value, dict)
-    ]
-    expected_text = {
-        name: origin_bold_text(entry)
-        for name, entry in zip(names, entries)
-    }
-    failures: list[str] = []
-    actual_text = {str(value.get("name") or ""): str(value.get("text") or "") for value in objects}
-    if actual_text != expected_text:
-        failures.append("native direct-label text does not match the current EPR input labels")
-
-    layout = product_style.get("layout_values") if isinstance(product_style, dict) else None
-    page_width = _snapshot_axis_value(layout, "page.width")
-    page_height = _snapshot_axis_value(layout, "page.height")
-    positions = product_style.get("graph_object_positions")
-    position_names = {
-        str(name)
-        for name in positions
-        if isinstance(positions, dict) and re.fullmatch(r"DL\d+", str(name), flags=re.IGNORECASE)
-    }
-    if {name.casefold() for name in position_names} != {name.casefold() for name in names}:
-        failures.append("stale or missing EPR direct-label objects remain after save/reopen")
-    if page_width is None or page_height is None or page_width <= 0 or page_height <= 0:
-        failures.append("page bounds are unavailable for EPR label validation")
-    else:
-        for value in objects:
-            geometry = {
-                key: _finite_float(value.get(key))
-                for key in ("left", "top", "width", "height")
-            }
-            name = str(value.get("name") or "")
-            if any(number is None for number in geometry.values()):
-                failures.append(f"{name}: incomplete page geometry")
-                continue
-            left = float(geometry["left"])
-            top = float(geometry["top"])
-            width = float(geometry["width"])
-            height = float(geometry["height"])
-            if left < 0 or top < 0 or width <= 0 or height <= 0:
-                failures.append(f"{name}: invalid page geometry")
-            elif left + width > page_width + 1 or top + height > page_height + 1:
-                failures.append(f"{name}: outside the Origin page")
-    legend_show = _snapshot_axis_value(layout, "legend.show")
-    if legend_show is None or abs(legend_show) > 1e-9:
-        failures.append("EPR legend is visible even though native direct labels own the sample names")
-    return {
-        "ok": not failures,
-        "status": "matched" if not failures else "mismatch",
-        "message": (
-            "Adaptive EPR native direct labels contain only current sample names and remain inside the page."
-            if not failures
-            else "; ".join(failures)
-        ),
-        "entries": entries,
-        "object_names": names,
-        "objects": objects,
-        "failures": failures,
-    }
-
-
-def _validate_adaptive_epr_axis_bounds(
-    product_style: dict[str, object],
-    rows: list[list[object]],
-    plot_pairs: list[tuple[int, int]],
-    reference_style_snapshot: dict[str, object],
-) -> dict[str, object]:
-    series = _photocurrent_xy_series(rows, plot_pairs)
-    layout = product_style.get("layout_values") if isinstance(product_style, dict) else None
-    x_from = _snapshot_axis_value(layout, "layer.x.from")
-    x_to = _snapshot_axis_value(layout, "layer.x.to")
-    y_from = _snapshot_axis_value(layout, "layer.y.from")
-    y_to = _snapshot_axis_value(layout, "layer.y.to")
-    failures: list[str] = []
-    if len(series) != len(plot_pairs) or not series:
-        failures.append("current EPR X/Y series are unavailable")
-    if None in {x_from, x_to, y_from, y_to}:
-        failures.append("reopened EPR axis bounds are unavailable")
-    if not failures:
-        x_values = [value for values, _ in series for value in values]
-        y_values = [value for _, values in series for value in values]
-        x_low, x_high = sorted((float(x_from), float(x_to)))
-        y_low, y_high = sorted((float(y_from), float(y_to)))
-        x_tolerance = max((x_high - x_low) * 1e-9, 1e-12)
-        y_tolerance = max((y_high - y_low) * 1e-9, 1e-9)
-        if min(x_values) < x_low - x_tolerance or max(x_values) > x_high + x_tolerance:
-            failures.append("current EPR magnetic-field data are clipped by the reopened X axis")
-        if min(y_values) < y_low - y_tolerance or max(y_values) > y_high + y_tolerance:
-            failures.append("current EPR processed traces are clipped by the reopened Y axis")
-    if _snapshot_axis_value(layout, "layer.y.showLabels") != 0.0:
-        failures.append("reviewed EPR hidden Y tick-value style changed")
-    if _snapshot_axis_value(layout, "layer.x.showLabels") != 1.0:
-        failures.append("reviewed EPR visible X tick-value style changed")
-    page_bounds = _validate_xrd_axis_title_page_bounds(product_style)
-    if not page_bounds.get("ok"):
-        failures.append(str(page_bounds.get("message") or "EPR axis titles are outside the page"))
-    reference_positions = reference_style_snapshot.get("graph_object_positions")
-    current_positions = product_style.get("graph_object_positions")
-    for object_name in ("XB", "YL"):
-        expected = reference_positions.get(object_name) if isinstance(reference_positions, dict) else None
-        actual = current_positions.get(object_name) if isinstance(current_positions, dict) else None
-        if not isinstance(expected, dict) or not isinstance(actual, dict):
-            failures.append(f"reviewed EPR axis-title geometry is unavailable: {object_name}")
-            continue
-        mismatches = [
-            field
-            for field in ("left", "top", "width", "height")
-            if _finite_float(expected.get(field)) is None
-            or _finite_float(actual.get(field)) is None
-            or not math.isclose(
-                float(actual[field]),
-                float(expected[field]),
-                rel_tol=0.0,
-                abs_tol=1.0,
-            )
-        ]
-        if mismatches:
-            failures.append(
-                f"reviewed EPR axis-title page geometry changed for {object_name}: {', '.join(mismatches)}"
-            )
-    return {
-        "ok": not failures,
-        "status": "matched" if not failures else "mismatch",
-        "message": (
-            "Adaptive EPR axes contain every current processed point and preserve tick-label visibility."
-            if not failures
-            else "; ".join(failures)
-        ),
-        "axis_bounds": {
-            "x_from": x_from,
-            "x_to": x_to,
-            "y_from": y_from,
-            "y_to": y_to,
-        },
-        "axis_title_page_bounds": page_bounds,
-        "failures": failures,
-    }
-
-
-def _validate_verified_bet_current_data(
-    rows: list[list[object]],
-    xy_ranges: list[dict[str, int]],
-    graph_snapshot: dict[str, object],
-) -> dict[str, object]:
-    return _template_numeric_mod._validate_verified_current_data("BET", rows, xy_ranges, graph_snapshot)
-
-
-def _populate_adaptive_xps_in_situ_workbooks(
-    operations: object,
-    headers: list[str],
-    rows: list[list[object]],
-) -> dict[str, object]:
-    if len(headers) < 8 or len(headers) % 8 != 0:
-        return {"ok": False, "message": "Adaptive XPS source lacks complete sample groups."}
-    sample_count = len(headers) // 8
-    created_books: list[str] = []
-    plot_sources: list[dict[str, object]] = []
-    for sample_index in range(sample_count):
-        x_index = sample_index * 8
-        first = x_index + 1
-        bounds = _paired_numeric_row_bounds(rows, x_index, first)
-        if bounds is None:
-            return {
-                "ok": False,
-                "message": f"Adaptive XPS sample group {sample_index + 1} has no finite X/Y range.",
-            }
-        row_from, row_to = bounds
-        requested_book = f"Book{sample_index + 2}"
-        sheet_name = "Sheet1"
-        source_indices = [
-            x_index,
-            first,
-            first + 1,
-            first + 3,
-            first + 5,
-            first + 6,
-        ]
-        created = operations.create_worksheet(requested_book, sheet_name)
-        if not getattr(created, "ok", False):
-            return _verified_otpu_failure(
-                created,
-                f"Adaptive XPS workbook {requested_book} creation failed.",
-            )
-        actual_book = str(getattr(created, "payload", {}).get("book_name") or "")
-        actual_sheet = str(
-            getattr(created, "payload", {}).get("sheet_name") or sheet_name
-        )
-        if actual_book != requested_book:
-            return {
-                "ok": False,
-                "message": f"Origin did not preserve adaptive XPS workbook identity {requested_book}.",
-            }
-        columns = [
-            [
-                float(value)
-                if source_index < len(row)
-                and (value := _finite_numeric_value(row[source_index])) is not None
-                else math.nan
-                for row in rows
-            ]
-            for source_index in source_indices
-        ]
-        written = operations.set_worksheet_data(actual_book, actual_sheet, columns)
-        if not getattr(written, "ok", False):
-            return _verified_otpu_failure(
-                written,
-                f"Adaptive XPS workbook {requested_book} data write failed.",
-            )
-        sample_identity = str(headers[x_index])[: -len("_binding_energy_eV")]
-        metadata = [
-            {
-                "column_index": destination_index,
-                "long_name": headers[source_index],
-                "unit": "eV" if destination_index == 1 else "a.u.",
-                "comment": sample_identity,
-                "type": 4 if destination_index == 1 else 1,
-            }
-            for destination_index, source_index in enumerate(source_indices, start=1)
-        ]
-        metadata_write = operations.set_worksheet_column_metadata(actual_book, metadata)
-        if not getattr(metadata_write, "ok", False):
-            return _verified_otpu_failure(
-                metadata_write,
-                f"Adaptive XPS workbook {requested_book} metadata write failed.",
-            )
-        for y_column in VERIFIED_XPS_IN_SITU_DESTINATION_Y_COLUMNS:
-            plot_sources.append(
-                {
-                    "book_name": actual_book,
-                    "sheet_name": actual_sheet,
-                    "x_col": 1,
-                    "y_col": y_column,
-                    "row_from": row_from,
-                    "row_to": row_to,
-                }
-            )
-        created_books.append(actual_book)
-    return {
-        "ok": True,
-        "method": "xps_in_situ_adaptive_native_workbook_per_sample_with_shared_fill_baseline",
-        "book_name": created_books[0],
-        "book_names": created_books,
-        "sheet_count": sample_count,
-        "destination_columns_per_book": 6,
-        "plot_sources": plot_sources,
-    }
-
-
 def _export_saved_format_theme_product_with_origin(
     operations: object,
     product: ProductContext,
@@ -7437,7 +5818,7 @@ def _export_saved_format_theme_product_with_origin(
     theme_path = Path(str(getattr(plan, "style_package_path", "") or ""))
     if not theme_path.is_file():
         return {"ok": False, "message": f"Saved Origin format theme not found: {theme_path}", "template_format_plan": plan.to_dict()}
-    headers, rows = _read_processed_csv(product.processed_data)
+    headers, rows = objects_io._read_processed_csv(product.processed_data)
     if len(headers) < 2:
         return {"ok": False, "message": "processed CSV must contain at least one X column and one Y column", "template_format_plan": plan.to_dict()}
     runtime_context = (
@@ -7483,7 +5864,7 @@ def _export_saved_format_theme_product_with_origin(
                 "asset_only": True,
             }
 
-        plot_pairs = _processed_csv_plot_pairs(product, headers)
+        plot_pairs = objects_io._processed_csv_plot_pairs(product, headers)
         if not plot_pairs:
             return {"ok": False, "message": "processed CSV does not contain plottable column pairs", "template_format_plan": plan.to_dict()}
         selected_oth_json = str(
@@ -7494,7 +5875,7 @@ def _export_saved_format_theme_product_with_origin(
             "status": "not_required",
         }
         if selected_oth_json and product.product_key == "XRD":
-            xrd_adaptive_source_validation = _validate_adaptive_xrd_standard_card_headers(
+            xrd_adaptive_source_validation = xrd_policies._validate_adaptive_xrd_standard_card_headers(
                 headers,
                 plot_pairs,
             )
@@ -7527,7 +5908,7 @@ def _export_saved_format_theme_product_with_origin(
                 }
             invalidate_processed_table(product.processed_data)
             try:
-                headers, rows = _read_processed_csv(product.processed_data)
+                headers, rows = objects_io._read_processed_csv(product.processed_data)
             except (OSError, ValueError) as exc:
                 return {
                     "ok": False,
@@ -7535,7 +5916,7 @@ def _export_saved_format_theme_product_with_origin(
                     "template_format_plan": plan.to_dict(),
                     "adaptive_epr_processing": adaptive_epr_processing,
                 }
-            plot_pairs = _processed_csv_plot_pairs(product, headers)
+            plot_pairs = objects_io._processed_csv_plot_pairs(product, headers)
             if not plot_pairs:
                 return {
                     "ok": False,
@@ -7560,7 +5941,7 @@ def _export_saved_format_theme_product_with_origin(
             "status": "not_required",
         }
         if selected_oth_json and product.product_key == "XPS_in_situ":
-            adaptive_xps_workbooks = _populate_adaptive_xps_in_situ_workbooks(
+            adaptive_xps_workbooks = xps_policies._populate_adaptive_xps_in_situ_workbooks(
                 operations,
                 headers,
                 rows,
@@ -7611,7 +5992,7 @@ def _export_saved_format_theme_product_with_origin(
                     }
                 adaptive_plot_bounds[(x_col, y_col)] = bounds
         mott_mask_policy = (
-            _apply_mott_schottky_source_masks(
+            legends_styles._apply_mott_schottky_source_masks(
                 operations,
                 book_name,
                 rows,
@@ -7708,23 +6089,23 @@ def _export_saved_format_theme_product_with_origin(
         if not getattr(applied, "ok", False):
             return {"ok": False, "message": getattr(applied, "message", "format theme apply failed"), "template_format_plan": plan.to_dict()}
         operations.set_axis_labels(graph_name, product.x_label, product.y_label, "")
-        _apply_template_base_global_policies(operations, graph_name, product, style)
+        objects_io._apply_template_base_global_policies(operations, graph_name, product, style)
         data_axis_policy = (
             {"applied": False, "reason": "deferred_until_saved_snapshots_are_applied"}
             if product.product_key in {"EIS", "EPR", "PL", "photocurrent", "UV-vis DRS", "Tauc", "XPS_non_in_situ", "XRD"}
-            else _apply_embedded_snapshot_data_axis_range(operations, graph_name, product)
+            else axis_ranges._apply_embedded_snapshot_data_axis_range(operations, graph_name, product)
         )
-        saved_style_snapshot = _load_saved_style_snapshot(
+        saved_style_snapshot = objects_io._load_saved_style_snapshot(
             theme_path,
             explicit_path=style_snapshot_path,
         )
-        saved_data_snapshot = _load_saved_data_snapshot(
+        saved_data_snapshot = objects_io._load_saved_data_snapshot(
             theme_path,
             explicit_path=data_snapshot_path,
         )
         photocurrent_source_axis_titles: dict[str, object] | None = None
         if selected_oth_json and product.product_key == "photocurrent":
-            photocurrent_source_axis_titles = _validate_photocurrent_axis_titles(
+            photocurrent_source_axis_titles = spectroscopy_policies._validate_photocurrent_axis_titles(
                 saved_style_snapshot,
                 headers,
             )
@@ -7775,13 +6156,13 @@ def _export_saved_format_theme_product_with_origin(
             )
         )
         adaptive_plot_style_policy = (
-            _apply_adaptive_xrd_standard_card_plot_styles(
+            xrd_policies._apply_adaptive_xrd_standard_card_plot_styles(
                 operations,
                 graph_name,
                 headers,
             )
             if adaptive_xrd
-            else _apply_adaptive_oth_json_plot_styles(
+            else legends_styles._apply_adaptive_oth_json_plot_styles(
                 operations,
                 graph_name,
                 saved_data_snapshot,
@@ -7812,7 +6193,7 @@ def _export_saved_format_theme_product_with_origin(
         reviewed_plot_policy = (
             {"applied": False, "reason": "adaptive_route_uses_all_current_plots"}
             if adaptive_cardinality or adaptive_uvvis or adaptive_xrd or adaptive_epr or adaptive_eis
-            else _apply_reviewed_template_plot_policy(
+            else legends_styles._apply_reviewed_template_plot_policy(
                 operations,
                 graph_name,
                 product,
@@ -7822,7 +6203,7 @@ def _export_saved_format_theme_product_with_origin(
             )
         )
         if adaptive_xrd:
-            data_axis_policy = _apply_embedded_snapshot_data_axis_range(
+            data_axis_policy = axis_ranges._apply_embedded_snapshot_data_axis_range(
                 operations,
                 graph_name,
                 product,
@@ -7835,7 +6216,7 @@ def _export_saved_format_theme_product_with_origin(
                     "template_format_plan": plan.to_dict(),
                     "axis_range_policy": data_axis_policy,
                 }
-            axis_title_result = _position_adaptive_xrd_axis_titles(
+            axis_title_result = xrd_policies._position_adaptive_xrd_axis_titles(
                 operations,
                 graph_name,
                 product.x_label,
@@ -7860,7 +6241,7 @@ def _export_saved_format_theme_product_with_origin(
             and product.product_key == "Mott-Schottky"
             and adaptive_cardinality
         ):
-            adaptive_mott_guide_policy = _apply_mott_schottky_candidate_guides(
+            adaptive_mott_guide_policy = legends_styles._apply_mott_schottky_candidate_guides(
                 operations,
                 graph_name,
                 product,
@@ -7891,7 +6272,7 @@ def _export_saved_format_theme_product_with_origin(
                         "mott_schottky_candidate_guides": adaptive_mott_guide_policy,
                     }
         if product.product_key == "XPS_in_situ" and selected_oth_json:
-            legend_policy = _apply_adaptive_xps_in_situ_text_policy(
+            legend_policy = xps_policies._apply_adaptive_xps_in_situ_text_policy(
                 operations,
                 graph_name,
                 product,
@@ -7907,7 +6288,7 @@ def _export_saved_format_theme_product_with_origin(
                     "legend_policy": legend_policy,
                 }
         elif product.product_key == "XPS_non_in_situ" and selected_oth_json:
-            data_axis_policy = _apply_xps_non_in_situ_data_axis_range(
+            data_axis_policy = axis_ranges._apply_xps_non_in_situ_data_axis_range(
                 operations,
                 graph_name,
                 product,
@@ -7921,7 +6302,7 @@ def _export_saved_format_theme_product_with_origin(
                     "template_format_plan": plan.to_dict(),
                     "axis_range_policy": data_axis_policy,
                 }
-            legend_policy = _apply_adaptive_xps_non_in_situ_text_policy(
+            legend_policy = xps_policies._apply_adaptive_xps_non_in_situ_text_policy(
                 operations,
                 graph_name,
                 product,
@@ -7937,7 +6318,7 @@ def _export_saved_format_theme_product_with_origin(
                     "legend_policy": legend_policy,
                 }
         elif adaptive_eis:
-            data_axis_policy = _apply_embedded_snapshot_data_axis_range(
+            data_axis_policy = axis_ranges._apply_embedded_snapshot_data_axis_range(
                 operations,
                 graph_name,
                 product,
@@ -7951,7 +6332,7 @@ def _export_saved_format_theme_product_with_origin(
                     "template_format_plan": plan.to_dict(),
                     "axis_range_policy": data_axis_policy,
                 }
-            legend_anchor_policy = _apply_saved_template_legend_anchor(
+            legend_anchor_policy = objects_io._apply_saved_template_legend_anchor(
                 operations,
                 graph_name,
                 saved_style_snapshot,
@@ -7967,7 +6348,7 @@ def _export_saved_format_theme_product_with_origin(
                 str(value).strip() for value in product.legend_entries
                 if str(value).strip()
             ]
-            legend_policy = _update_eis_native_legend(
+            legend_policy = legends_styles._update_eis_native_legend(
                 operations,
                 graph_name,
                 product,
@@ -7986,7 +6367,7 @@ def _export_saved_format_theme_product_with_origin(
                 }
             legend_policy["anchor_policy"] = legend_anchor_policy
         elif adaptive_epr:
-            data_axis_policy = _apply_adaptive_epr_data_axis_range(
+            data_axis_policy = axis_ranges._apply_adaptive_epr_data_axis_range(
                 operations,
                 graph_name,
                 product,
@@ -8000,7 +6381,7 @@ def _export_saved_format_theme_product_with_origin(
                     "template_format_plan": plan.to_dict(),
                     "axis_range_policy": data_axis_policy,
                 }
-            legend_policy = _apply_adaptive_epr_direct_labels(
+            legend_policy = axis_ranges._apply_adaptive_epr_direct_labels(
                 operations,
                 graph_name,
                 product,
@@ -8017,7 +6398,7 @@ def _export_saved_format_theme_product_with_origin(
                     "legend_policy": legend_policy,
                 }
         elif product.product_key == "FTIR" and selected_oth_json:
-            legend_policy = _apply_adaptive_ftir_oth_json_text_policy(
+            legend_policy = spectroscopy_policies._apply_adaptive_ftir_oth_json_text_policy(
                 operations,
                 graph_name,
                 product,
@@ -8025,7 +6406,7 @@ def _export_saved_format_theme_product_with_origin(
                 saved_style_snapshot,
             )
         elif product.product_key == "BET" and selected_oth_json:
-            data_axis_policy = _apply_embedded_snapshot_data_axis_range(
+            data_axis_policy = axis_ranges._apply_embedded_snapshot_data_axis_range(
                 operations,
                 graph_name,
                 product,
@@ -8039,7 +6420,7 @@ def _export_saved_format_theme_product_with_origin(
                     "template_format_plan": plan.to_dict(),
                     "axis_range_policy": data_axis_policy,
                 }
-            legend_policy = _apply_adaptive_bet_oth_json_text_policy(
+            legend_policy = spectroscopy_policies._apply_adaptive_bet_oth_json_text_policy(
                 operations,
                 graph_name,
                 product,
@@ -8055,7 +6436,7 @@ def _export_saved_format_theme_product_with_origin(
                     "legend_policy": legend_policy,
                 }
         elif product.product_key == "photocurrent" and selected_oth_json:
-            data_axis_policy = _apply_embedded_snapshot_data_axis_range(
+            data_axis_policy = axis_ranges._apply_embedded_snapshot_data_axis_range(
                 operations,
                 graph_name,
                 product,
@@ -8069,7 +6450,7 @@ def _export_saved_format_theme_product_with_origin(
                     "template_format_plan": plan.to_dict(),
                     "axis_range_policy": data_axis_policy,
                 }
-            legend_policy = _apply_adaptive_photocurrent_oth_json_text_policy(
+            legend_policy = spectroscopy_policies._apply_adaptive_photocurrent_oth_json_text_policy(
                 operations,
                 graph_name,
                 product,
@@ -8084,7 +6465,7 @@ def _export_saved_format_theme_product_with_origin(
                     "legend_policy": legend_policy,
                 }
         elif product.product_key == "PL" and selected_oth_json:
-            data_axis_policy = _apply_embedded_snapshot_data_axis_range(
+            data_axis_policy = axis_ranges._apply_embedded_snapshot_data_axis_range(
                 operations,
                 graph_name,
                 product,
@@ -8098,7 +6479,7 @@ def _export_saved_format_theme_product_with_origin(
                     "template_format_plan": plan.to_dict(),
                     "axis_range_policy": data_axis_policy,
                 }
-            legend_policy = _update_verified_pl_legend(
+            legend_policy = spectroscopy_policies._update_verified_pl_legend(
                 operations,
                 graph_name,
                 product.legend_entries,
@@ -8111,11 +6492,11 @@ def _export_saved_format_theme_product_with_origin(
                     "legend_policy": legend_policy,
                 }
         elif adaptive_xrd:
-            legend_policy = _apply_xrd_standard_card_legend_and_label(
+            legend_policy = xrd_policies._apply_xrd_standard_card_legend_and_label(
                 operations,
                 graph_name,
                 product,
-                _plain_text_legend_entries(product),
+                legends_styles._plain_text_legend_entries(product),
                 style,
                 apply_reference_plot_style=False,
             )
@@ -8127,7 +6508,7 @@ def _export_saved_format_theme_product_with_origin(
                     "legend_policy": legend_policy,
                 }
         elif adaptive_cardinality or adaptive_uvvis:
-            legend_policy = _apply_adaptive_dynamic_legend_policy(
+            legend_policy = legends_styles._apply_adaptive_dynamic_legend_policy(
                 operations,
                 graph_name,
                 product,
@@ -8135,7 +6516,7 @@ def _export_saved_format_theme_product_with_origin(
                 saved_style_snapshot,
             )
         else:
-            legend_policy = _apply_cached_style_rich_text_policies(
+            legend_policy = legends_styles._apply_cached_style_rich_text_policies(
                 operations,
                 graph_name,
                 product,
@@ -8151,7 +6532,7 @@ def _export_saved_format_theme_product_with_origin(
             "reason": "not_required_for_product",
         }
         if adaptive_uvvis:
-            data_axis_policy = _apply_embedded_snapshot_data_axis_range(
+            data_axis_policy = axis_ranges._apply_embedded_snapshot_data_axis_range(
                 operations,
                 graph_name,
                 product,
@@ -8163,7 +6544,7 @@ def _export_saved_format_theme_product_with_origin(
                     "template_format_plan": plan.to_dict(),
                     "axis_range_policy": data_axis_policy,
                 }
-            uvvis_axis_title_policy = _apply_uvvis_current_axis_titles(
+            uvvis_axis_title_policy = spectroscopy_policies._apply_uvvis_current_axis_titles(
                 operations,
                 graph_name,
                 product.x_label,
@@ -8177,7 +6558,7 @@ def _export_saved_format_theme_product_with_origin(
                     "axis_title_policy": uvvis_axis_title_policy,
                 }
             if product.product_key == "Tauc":
-                uvvis_guide_policy = _remove_tauc_reference_candidate_guides(
+                uvvis_guide_policy = spectroscopy_policies._remove_tauc_reference_candidate_guides(
                     operations,
                     graph_name,
                 )
@@ -8209,7 +6590,7 @@ def _export_saved_format_theme_product_with_origin(
             if selected_oth_json and product.product_key in {"BET", "EIS", "EPR", "FTIR", "PL", "photocurrent", "UV-vis DRS", "Tauc", "XRD"}
             else {"applied": False, "reason": "adaptive_cardinality_uses_dynamic_current_legend"}
             if adaptive_cardinality or adaptive_uvvis or adaptive_xrd
-            else _finalize_reviewed_template_legend(
+            else legends_styles._finalize_reviewed_template_legend(
                 operations,
                 graph_name,
                 product,
@@ -8217,7 +6598,7 @@ def _export_saved_format_theme_product_with_origin(
                 style,
             )
         )
-        render_refresh = _refresh_graph_for_export(operations, graph_name)
+        render_refresh = objects_io._refresh_graph_for_export(operations, graph_name)
         legend_layout = (
             _origin_operations_mod.avoid_native_legend_overlap(operations, graph_name, zero_based_column_plot=len(plot_pairs))
             if adaptive_xrd
@@ -8316,7 +6697,7 @@ def _export_saved_format_theme_product_with_origin(
             "status": "not_required",
         }
         if adaptive_xrd:
-            adaptive_xrd_axis_title_validation = _validate_xrd_axis_title_page_bounds(
+            adaptive_xrd_axis_title_validation = xrd_policies._validate_xrd_axis_title_page_bounds(
                 product_style
             )
             if not adaptive_xrd_axis_title_validation.get("ok"):
@@ -8326,7 +6707,7 @@ def _export_saved_format_theme_product_with_origin(
                     "template_format_plan": plan.to_dict(),
                     "adaptive_xrd_axis_title_validation": adaptive_xrd_axis_title_validation,
                 }
-            adaptive_xrd_plot_style_validation = _validate_adaptive_xrd_plot_styles(
+            adaptive_xrd_plot_style_validation = xrd_policies._validate_adaptive_xrd_plot_styles(
                 operations,
                 reopened_graph,
                 len(plot_pairs),
@@ -8343,7 +6724,7 @@ def _export_saved_format_theme_product_with_origin(
             "status": "not_required",
         }
         if selected_oth_json and product.product_key == "Tauc":
-            tauc_guide_cleanup_validation = _validate_tauc_reference_guides_removed(
+            tauc_guide_cleanup_validation = spectroscopy_policies._validate_tauc_reference_guides_removed(
                 operations,
                 reopened_graph,
                 product_style,
@@ -8385,7 +6766,7 @@ def _export_saved_format_theme_product_with_origin(
                     "EPR",
                 },
             )
-            validation_ranges = _adaptive_photocurrent_validation_ranges(
+            validation_ranges = _conformance_mod._adaptive_photocurrent_validation_ranges(
                 rows,
                 plot_pairs,
                 mask_negative_x=product.product_key == "Mott-Schottky",
@@ -8506,7 +6887,7 @@ def _export_saved_format_theme_product_with_origin(
                     "template_format_plan": plan.to_dict(),
                     "adaptive_eis_plot_style_validation": adaptive_eis_plot_style_validation,
                 }
-            adaptive_eis_legend_validation = _validate_reopened_adaptive_eis_legend(
+            adaptive_eis_legend_validation = legends_styles._validate_reopened_adaptive_eis_legend(
                 operations,
                 reopened_graph,
                 [str(value).strip() for value in product.legend_entries if str(value).strip()],
@@ -8537,7 +6918,7 @@ def _export_saved_format_theme_product_with_origin(
                     "template_format_plan": plan.to_dict(),
                     "adaptive_epr_plot_style_validation": adaptive_epr_plot_style_validation,
                 }
-            adaptive_epr_direct_label_validation = _validate_adaptive_epr_direct_labels(
+            adaptive_epr_direct_label_validation = axis_ranges._validate_adaptive_epr_direct_labels(
                 operations,
                 reopened_graph,
                 product,
@@ -8553,7 +6934,7 @@ def _export_saved_format_theme_product_with_origin(
                     "template_format_plan": plan.to_dict(),
                     "adaptive_epr_direct_label_validation": adaptive_epr_direct_label_validation,
                 }
-            adaptive_epr_axis_validation = _validate_adaptive_epr_axis_bounds(
+            adaptive_epr_axis_validation = axis_ranges._validate_adaptive_epr_axis_bounds(
                 product_style,
                 rows,
                 plot_pairs,
@@ -8571,7 +6952,7 @@ def _export_saved_format_theme_product_with_origin(
                 }
         bet_product_axis_titles: dict[str, object] | None = None
         if selected_oth_json and product.product_key == "BET":
-            bet_y_title_overlay = _read_adaptive_bet_y_title_overlay(
+            bet_y_title_overlay = spectroscopy_policies._read_adaptive_bet_y_title_overlay(
                 operations,
                 reopened_graph,
             )
@@ -8587,7 +6968,7 @@ def _export_saved_format_theme_product_with_origin(
                         "product_style": product_style,
                         "bet_y_title_overlay": bet_y_title_overlay,
                     }
-                product_style = _effective_bet_style_with_y_title_overlay(
+                product_style = spectroscopy_policies._effective_bet_style_with_y_title_overlay(
                     product_style,
                     bet_y_title_overlay,
                 )
@@ -8601,7 +6982,7 @@ def _export_saved_format_theme_product_with_origin(
                         product_style.get("audit_string_values") or {}
                     ),
                 )
-            bet_product_axis_titles = _validate_bet_axis_titles(
+            bet_product_axis_titles = spectroscopy_policies._validate_bet_axis_titles(
                 product_style,
                 headers,
             )
@@ -8616,7 +6997,7 @@ def _export_saved_format_theme_product_with_origin(
                 }
         photocurrent_product_axis_titles: dict[str, object] | None = None
         if selected_oth_json and product.product_key == "photocurrent":
-            photocurrent_product_axis_titles = _validate_photocurrent_axis_titles(
+            photocurrent_product_axis_titles = spectroscopy_policies._validate_photocurrent_axis_titles(
                 product_style,
                 headers,
             )
@@ -8640,40 +7021,40 @@ def _export_saved_format_theme_product_with_origin(
             else saved_style_snapshot
         )
         conformance_reference = (
-            _adaptive_eis_conformance_reference(
+            _conformance_mod._adaptive_eis_conformance_reference(
                 reference_style_snapshot,
                 saved_data_snapshot,
                 len(plot_pairs),
                 product_style,
             )
             if adaptive_eis
-            else _adaptive_epr_conformance_reference(
+            else _conformance_mod._adaptive_epr_conformance_reference(
                 reference_style_snapshot,
                 saved_data_snapshot,
                 len(plot_pairs),
                 product_style,
             )
             if selected_oth_json and product.product_key == "EPR"
-            else _adaptive_raman_conformance_reference(
+            else _conformance_mod._adaptive_raman_conformance_reference(
                 reference_style_snapshot,
                 saved_data_snapshot,
                 len(plot_pairs),
             )
             if selected_oth_json and product.product_key == "Raman"
-            else _adaptive_xrd_standard_card_conformance_reference(
+            else xrd_policies._adaptive_xrd_standard_card_conformance_reference(
                 reference_style_snapshot,
                 len(plot_pairs),
                 product_style,
             )
             if selected_oth_json and product.product_key == "XRD"
-            else _adaptive_pl_conformance_reference(
+            else _conformance_mod._adaptive_pl_conformance_reference(
                 reference_style_snapshot,
                 product_style,
             )
             if selected_oth_json and product.product_key == "PL"
-            else _verified_otpu_conformance_reference(
+            else _conformance_mod._verified_otpu_conformance_reference(
                 product.product_key,
-                _adaptive_uvvis_conformance_reference(
+                _conformance_mod._adaptive_uvvis_conformance_reference(
                     product.product_key,
                     reference_style_snapshot,
                     saved_data_snapshot,
@@ -8682,7 +7063,7 @@ def _export_saved_format_theme_product_with_origin(
                 product_style,
             )
             if selected_oth_json and product.product_key in {"UV-vis DRS", "Tauc"}
-            else _verified_otpu_conformance_reference(
+            else _conformance_mod._verified_otpu_conformance_reference(
                 product.product_key,
                 reference_style_snapshot,
                 product_style,
@@ -8693,7 +7074,7 @@ def _export_saved_format_theme_product_with_origin(
         conformance = _origin_conformance_mod.compare_style_snapshots(
             conformance_reference,
             snapshot,
-            required_line_width_pt=_verified_otpu_required_line_width_pt(
+            required_line_width_pt=_conformance_mod._verified_otpu_required_line_width_pt(
                 product.product_key,
                 style,
             ),
@@ -8701,7 +7082,7 @@ def _export_saved_format_theme_product_with_origin(
                 reference_style_snapshot
             ),
         ).to_dict()
-        adaptive_validation = _adaptive_oth_json_readback_validation(
+        adaptive_validation = _conformance_mod._adaptive_oth_json_readback_validation(
             product,
             plot_pairs,
             product_style,
@@ -8722,7 +7103,7 @@ def _export_saved_format_theme_product_with_origin(
                 "adaptive_oth_json_validation": adaptive_validation,
             }
         if adaptive_validation.get("series_cardinality_relaxed"):
-            conformance = _adaptive_series_count_conformance(
+            conformance = _conformance_mod._adaptive_series_count_conformance(
                 conformance,
                 adaptive_validation,
             )
@@ -8753,7 +7134,7 @@ def _export_saved_format_theme_product_with_origin(
         metadata_warnings = [
             warning
             for warning in (
-                _strip_raster_metadata(runtime_png, dpi=style.export_dpi),
+                objects_io._strip_raster_metadata(runtime_png, dpi=style.export_dpi),
             )
             if warning
         ]
@@ -8857,10 +7238,10 @@ def _export_saved_format_theme_product_with_origin(
         "photocurrent_axis_titles": photocurrent_product_axis_titles,
         "current_data_snapshot": current_data_snapshot,
         "current_data_validation": current_data_validation,
-        "xps_component_fill": _saved_format_theme_xps_fill_intent(product),
+        "xps_component_fill": objects_io._saved_format_theme_xps_fill_intent(product),
         "reopened_graph": reopened_graph,
         "tif_resolution_evidence": tif.get("evidence", {}),
-        "line_width_policy_pt": _verified_otpu_required_line_width_pt(
+        "line_width_policy_pt": _conformance_mod._verified_otpu_required_line_width_pt(
             product.product_key,
             style,
         ),
@@ -8974,7 +7355,7 @@ def _export_external_reference_preview_if_requested(
         ).to_dict()
     except Exception as exc:
         snapshot_payload = {"status": "readback_failed", "message": str(exc)}
-    metadata_warning = _strip_raster_metadata(runtime_reference_png, dpi=style.export_dpi) if runtime_reference_png.exists() else ""
+    metadata_warning = objects_io._strip_raster_metadata(runtime_reference_png, dpi=style.export_dpi) if runtime_reference_png.exists() else ""
     if not getattr(exported, "ok", False) or not runtime_reference_png.exists() or runtime_reference_png.stat().st_size == 0:
         return {
             "requested": True,
@@ -9023,7 +7404,7 @@ def _apply_external_reference_plot_sequence(
 ) -> dict[str, object]:
     if not isinstance(snapshot, dict):
         return {"applied": False, "reason": "missing external reference style snapshot"}
-    colors = [_to_int(value) for value in snapshot.get("plot_colors", []) if _to_int(value) is not None]
+    colors = [objects_io._to_int(value) for value in snapshot.get("plot_colors", []) if objects_io._to_int(value) is not None]
     if not colors:
         return {"applied": False, "reason": "external reference style snapshot has no plot colors"}
     plot_names = operations._plot_names(graph_name) if hasattr(operations, "_plot_names") else []
@@ -9033,10 +7414,10 @@ def _apply_external_reference_plot_sequence(
     plotted_headers: list[tuple[int, str]] = []
     if product is not None and product.product_key == "XRD":
         try:
-            headers, _rows = _read_processed_csv(product.processed_data)
+            headers, _rows = objects_io._read_processed_csv(product.processed_data)
         except Exception:
             headers = []
-        plotted_headers = _xrd_plotted_y_headers(product, headers)
+        plotted_headers = objects_io._xrd_plotted_y_headers(product, headers)
         skipped_reference_plots = [
             index
             for index, (_csv_index, header) in enumerate(plotted_headers, start=1)
@@ -9044,7 +7425,7 @@ def _apply_external_reference_plot_sequence(
         ]
     operations.run_labtalk(f'win -a "{quote_labtalk(graph_name)}";')
     applied: list[dict[str, object]] = []
-    sample_color_sequence = _xrd_standard_card_sample_color_sequence(colors) if skipped_reference_plots else ()
+    sample_color_sequence = xrd_policies._xrd_standard_card_sample_color_sequence(colors) if skipped_reference_plots else ()
     for index, plot_name in enumerate(plot_names, start=1):
         if index in skipped_reference_plots:
             continue
@@ -9063,4834 +7444,6 @@ def _apply_external_reference_plot_sequence(
         "applied_plots": applied,
         "skipped_reference_plot_indices": skipped_reference_plots,
     }
-
-
-def _xrd_standard_card_sample_color_sequence(colors: list[int]) -> tuple[int, ...]:
-    sequence: list[int] = []
-    for index, fallback_color in enumerate(XRD_STANDARD_CARD_SAMPLE_COLOR_SEQUENCE):
-        color = colors[index] if index < len(colors) and colors[index] not in (0, 1) else fallback_color
-        sequence.append(color)
-    return tuple(sequence)
-
-
-def _validate_adaptive_xrd_standard_card_headers(
-    headers: list[str],
-    plot_pairs: list[tuple[int, int]],
-) -> dict[str, object]:
-    """Validate the one-layer shared-X XRD+card adaptive input contract."""
-
-    failures: list[str] = []
-    if not headers or str(headers[0]).strip().casefold() != "two_theta_deg":
-        failures.append("adaptive XRD shared X header must be 'two_theta_deg'")
-    y_headers = [str(header).strip() for header in headers[1:]]
-    if not y_headers or any(not header for header in y_headers):
-        failures.append("adaptive XRD requires nonempty sample and reference-card headers")
-    expected_pairs = [(1, index) for index in range(2, len(headers) + 1)]
-    if plot_pairs != expected_pairs:
-        failures.append("adaptive XRD must plot every shared-X Y column in CSV order")
-    card_indices = [
-        index
-        for index, header in enumerate(y_headers, start=1)
-        if is_template_xrd_reference_stick_header(header)
-    ]
-    if len(card_indices) != 1:
-        failures.append(
-            "adaptive XRD requires exactly one reference-card header; "
-            "use XRD_no_card when no standard card is supplied"
-        )
-    elif card_indices[0] != len(y_headers):
-        failures.append("adaptive XRD reference-card header must be the final Y column")
-    sample_headers = [
-        header for header in y_headers if not is_template_xrd_reference_stick_header(header)
-    ]
-    if not sample_headers:
-        failures.append("adaptive XRD requires at least one sample column before the card")
-    if len({header.casefold() for header in sample_headers}) != len(sample_headers):
-        failures.append("adaptive XRD sample headers must be unique")
-    ok = not failures
-    return {
-        "ok": ok,
-        "status": "ready" if ok else "blocked",
-        "message": (
-            "Adaptive XRD has one final reference-card column and all current sample columns."
-            if ok
-            else "; ".join(failures)
-        ),
-        "failures": failures,
-        "sample_headers": sample_headers,
-        "reference_card_header": (
-            y_headers[card_indices[0] - 1] if len(card_indices) == 1 else ""
-        ),
-        "reference_card_count": len(card_indices),
-        "expected_plot_count": len(y_headers),
-    }
-
-
-def _apply_adaptive_xrd_standard_card_plot_styles(
-    operations: object,
-    graph_name: str,
-    headers: list[str],
-) -> dict[str, object]:
-    """Apply native sample-line/card-drop roles to the adaptive one-layer graph."""
-
-    validation = _validate_adaptive_xrd_standard_card_headers(
-        headers,
-        [(1, index) for index in range(2, len(headers) + 1)],
-    )
-    if not validation.get("ok"):
-        return {"applied": False, "reason": validation.get("message"), "validation": validation}
-    plot_names = operations._plot_names(graph_name) if hasattr(operations, "_plot_names") else []
-    styles = _adaptive_xrd_plot_style_specs(int(validation["expected_plot_count"]))
-    if len(plot_names) != len(styles):
-        return {
-            "applied": False,
-            "reason": "current_plot_count_does_not_match_xrd_card_role_mapping",
-            "expected_plot_count": len(styles),
-            "actual_plot_count": len(plot_names),
-        }
-    graph = quote_labtalk(graph_name)
-    for plot_name, spec in zip(plot_names, styles):
-        commands = " ".join(
-            f"set {plot_name} -{option} {_origin_number(value)};"
-            for option, value in dict(spec["style"]).items()
-        )
-        result = operations.run_labtalk(f'win -a "{graph}"; {commands}')
-        if not getattr(result, "ok", False):
-            return {
-                "applied": False,
-                "reason": "origin_xrd_adaptive_native_style_write_failed",
-                "plot_index": spec["plot_index"],
-                "plot_name": plot_name,
-            }
-    readback = _validate_adaptive_xrd_plot_styles(operations, graph_name, len(styles))
-    return {
-        **readback,
-        "applied": bool(readback.get("ok")),
-        "method": "adaptive_xrd_one_layer_native_sample_lines_and_reference_card_column_sticks",
-    }
-
-
-def _adaptive_xrd_plot_style_specs(plot_count: int) -> list[dict[str, object]]:
-    sample_count = max(0, plot_count - 1)
-    colors = [
-        XRD_STANDARD_CARD_ADAPTIVE_SAMPLE_COLORS[
-            (sample_count - index - 1) % len(XRD_STANDARD_CARD_ADAPTIVE_SAMPLE_COLORS)
-        ]
-        for index in range(sample_count)
-    ]
-    specs = [
-        {
-            "plot_index": index + 1,
-            "role": "sample_pattern",
-            "style": {"c": color, "cl": color, "w": 1500, "d": 0, "l": 1, "k": 0, "z": 9, "lh": 0, "lv": 0, "s": 1},
-        }
-        for index, color in enumerate(colors)
-    ]
-    if plot_count > 0:
-        specs.append(
-            {
-                "plot_index": plot_count,
-                "role": "reference_card_sticks",
-                "style": {
-                    "c": XRD_STANDARD_CARD_ADAPTIVE_CARD_COLOR,
-                    "cl": XRD_STANDARD_CARD_ADAPTIVE_CARD_COLOR,
-                    "w": 250,
-                    "d": 0,
-                    "l": 0,
-                    "k": 0,
-                    "z": 9,
-                    "lh": 0,
-                    "lv": 0,
-                    "pbc": XRD_STANDARD_CARD_ADAPTIVE_STICK_COLOR,
-                    "pfb": XRD_STANDARD_CARD_ADAPTIVE_STICK_COLOR,
-                    "pfc": XRD_STANDARD_CARD_ADAPTIVE_STICK_COLOR,
-                    "pbs": 0,
-                    "pbw": 0.5,
-                    "s": 1,
-                },
-            }
-        )
-    return specs
-
-
-def _validate_adaptive_xrd_plot_styles(
-    operations: object,
-    graph_name: str,
-    plot_count: int,
-) -> dict[str, object]:
-    plot_names = operations._plot_names(graph_name) if hasattr(operations, "_plot_names") else []
-    specs = _adaptive_xrd_plot_style_specs(plot_count)
-    if len(plot_names) != len(specs):
-        return {
-            "ok": False,
-            "status": "mismatch",
-            "message": "adaptive XRD plot count changed before native style readback",
-            "expected_plot_count": len(specs),
-            "actual_plot_count": len(plot_names),
-        }
-    plots: list[dict[str, object]] = []
-    failures: list[str] = []
-    for plot_name, spec in zip(plot_names, specs):
-        expected = dict(spec["style"])
-        values = _read_plot_style_options(
-            operations,
-            plot_name,
-            tuple(f"-{option}" for option in expected),
-        )
-        mismatches: list[str] = []
-        for option, expected_value in expected.items():
-            value = _finite_float(values.get(option))
-            if value is None:
-                mismatches.append(option)
-                continue
-            if not math.isclose(value, float(expected_value), rel_tol=0.0, abs_tol=1e-6):
-                mismatches.append(option)
-        if mismatches:
-            failures.append(f"plot {spec['plot_index']}: {', '.join(mismatches)}")
-        plots.append({**spec, "plot_name": plot_name, "readback": values, "mismatches": mismatches})
-    return {
-        "ok": not failures,
-        "status": "matched" if not failures else "mismatch",
-        "message": (
-            "Adaptive XRD native sample-line and reference-card column-stick styles match."
-            if not failures
-            else "; ".join(failures)
-        ),
-        "plot_count": len(plots),
-        "sample_count": max(0, len(plots) - 1),
-        "reference_card_plot_index": len(plots),
-        "plots": plots,
-    }
-
-
-def _adaptive_xrd_standard_card_conformance_reference(
-    style_snapshot: dict[str, object],
-    plot_count: int,
-    product_style: dict[str, object],
-) -> dict[str, object]:
-    """Create the explicit one-layer semantic comparison target for adaptive XRD."""
-
-    result = dict(style_snapshot)
-    sample_count = max(0, plot_count - 1)
-    specs = _adaptive_xrd_plot_style_specs(plot_count)
-    sample_colors = [int(dict(spec["style"])["c"]) for spec in specs[:-1]]
-    result.update(
-        {
-            "layer_count": 1,
-            "plot_count": plot_count,
-            "plot_colors": sample_colors + [XRD_STANDARD_CARD_ADAPTIVE_CARD_COLOR],
-            "plot_line_colors": sample_colors + [XRD_STANDARD_CARD_ADAPTIVE_CARD_COLOR],
-            "plot_line_widths": [
-                XRD_STANDARD_CARD_STICK_WIDTH
-            ] * sample_count + [250],
-            "marker_shapes": [0] * plot_count,
-            "marker_sizes": [9] * plot_count,
-            "plot_visibility": [1.0] * plot_count,
-        }
-    )
-    layout_values = dict(result.get("layout_values") or {})
-    current_layout = dict(product_style.get("layout_values") or {})
-    for field in (
-        "layer.y.from",
-        "layer.y.to",
-        "xb.x",
-        "xb.y",
-        "yl.x",
-        "yl.y",
-        "legend.x",
-        "legend.y",
-    ):
-        if field in current_layout:
-            layout_values[field] = current_layout[field]
-    layout_values["page.nlayers"] = 1.0
-    result["layout_values"] = layout_values
-    audit = dict(result.get("audit_numeric_values") or {})
-    audit["page.nlayers"] = 1.0
-    result["audit_numeric_values"] = audit
-    return result
-
-
-def _adaptive_oth_json_readback_validation(
-    product: ProductContext,
-    plot_pairs: list[tuple[int, int]],
-    product_style: dict[str, object],
-    decision: dict[str, object] | None,
-    conformance: dict[str, object],
-    *,
-    current_data_validation: dict[str, object] | None = None,
-) -> dict[str, object]:
-    if str((decision or {}).get("selected_mode") or "") != "oth-json":
-        return {"ok": True, "status": "not_required", "series_cardinality_relaxed": False}
-    expected = len(plot_pairs)
-    try:
-        actual = int(product_style.get("plot_count") or 0)
-    except (TypeError, ValueError):
-        actual = 0
-    contract_count = int((decision or {}).get("contract_series_count") or 0)
-    relaxed = contract_count > 0 and expected != contract_count
-    failures: list[str] = []
-    if actual != expected:
-        failures.append(
-            f"reopened graph has {actual} curves; current CSV requires {expected}"
-        )
-    raw_visibility = product_style.get("plot_visibility")
-    visibility = (
-        [_finite_float(value) for value in raw_visibility]
-        if isinstance(raw_visibility, list)
-        else []
-    )
-    all_current_plots_visible = (
-        len(visibility) == expected
-        and all(value is not None and value > 0.5 for value in visibility)
-    )
-    requires_all_current_plots_visible = relaxed or product.product_key in {
-        "EIS",
-        "EPR",
-        "PL",
-        "UV-vis DRS",
-        "Tauc",
-        "XRD",
-    }
-    if requires_all_current_plots_visible and not all_current_plots_visible:
-        failures.append(
-            "not every current CSV curve is visible after adaptive save/reopen"
-        )
-    if not relaxed and str(conformance.get("status") or "").casefold() == "fail":
-        failures.append("fixed-cardinality OTH+JSON style conformance failed")
-    requires_current_data_match = product.product_key in {
-        "BET",
-        "EIS",
-        "EPR",
-        "PL",
-        "Raman",
-        "photocurrent",
-        "Mott-Schottky",
-        "UV-vis DRS",
-        "Tauc",
-        "XPS_in_situ",
-        "XPS_non_in_situ",
-        "XRD",
-    }
-    current_data_match = bool(
-        isinstance(current_data_validation, dict)
-        and current_data_validation.get("ok") is True
-        and current_data_validation.get("status") == "matched"
-    )
-    if requires_current_data_match and not current_data_match:
-        failures.append("reopened graph X/Y values do not match the current processed CSV")
-    xrd_structure: dict[str, object] = {"ok": True, "status": "not_required"}
-    if product.product_key == "XRD":
-        try:
-            layer_count = int(product_style.get("layer_count") or 0)
-        except (TypeError, ValueError):
-            layer_count = 0
-        xrd_structure = {
-            "ok": layer_count == 1 and actual == expected,
-            "status": "matched" if layer_count == 1 and actual == expected else "mismatch",
-            "expected_layer_count": 1,
-            "actual_layer_count": layer_count,
-            "expected_plot_count": expected,
-            "actual_plot_count": actual,
-        }
-        if layer_count != 1:
-            failures.append(
-                f"adaptive XRD must reopen as one layer; found {layer_count}"
-            )
-    epr_structure: dict[str, object] = {"ok": True, "status": "not_required"}
-    if product.product_key == "EPR":
-        try:
-            layer_count = int(product_style.get("layer_count") or 0)
-        except (TypeError, ValueError):
-            layer_count = 0
-        epr_structure = {
-            "ok": layer_count == 1 and actual == expected,
-            "status": "matched" if layer_count == 1 and actual == expected else "mismatch",
-            "expected_layer_count": 1,
-            "actual_layer_count": layer_count,
-            "expected_plot_count": expected,
-            "actual_plot_count": actual,
-        }
-        if layer_count != 1:
-            failures.append(f"adaptive EPR must reopen as one layer; found {layer_count}")
-    eis_structure: dict[str, object] = {"ok": True, "status": "not_required"}
-    if product.product_key == "EIS":
-        try:
-            layer_count = int(product_style.get("layer_count") or 0)
-        except (TypeError, ValueError):
-            layer_count = 0
-        eis_structure = {
-            "ok": layer_count == 1 and actual == expected,
-            "status": "matched" if layer_count == 1 and actual == expected else "mismatch",
-            "expected_layer_count": 1,
-            "actual_layer_count": layer_count,
-            "expected_plot_count": expected,
-            "actual_plot_count": actual,
-        }
-        if layer_count != 1:
-            failures.append(f"adaptive EIS must reopen as one layer; found {layer_count}")
-    return {
-        "ok": not failures,
-        "product_key": product.product_key,
-        "status": "accepted" if not failures else "blocked",
-        "message": (
-            "Adaptive OTH+JSON graph curve count matches the current CSV after save/reopen."
-            if not failures
-            else "; ".join(failures)
-        ),
-        "current_csv_pair_count": expected,
-        "reopened_plot_count": actual,
-        "contract_series_count": contract_count,
-        "series_cardinality_relaxed": relaxed,
-        "all_current_plots_visible": all_current_plots_visible,
-        "all_current_plots_visible_required": requires_all_current_plots_visible,
-        "one_to_one_claim_allowed": False,
-        "saved_reopened": True,
-        "native_tif_600dpi_required": True,
-        "current_plot_values_match_csv": (
-            current_data_match if requires_current_data_match else None
-        ),
-        "current_data_validation": dict(current_data_validation or {}),
-        "xrd_adaptive_structure": xrd_structure,
-        "epr_adaptive_structure": epr_structure,
-        "eis_adaptive_structure": eis_structure,
-    }
-
-
-def _adaptive_photocurrent_validation_ranges(
-    rows: list[list[object]],
-    plot_pairs: list[tuple[int, int]],
-    *,
-    mask_negative_x: bool = False,
-    shared_x_variable_y: bool = False,
-) -> list[dict[str, object]]:
-    series = (
-        _shared_x_contiguous_y_series(rows, plot_pairs)
-        if shared_x_variable_y
-        else _photocurrent_xy_series(rows, plot_pairs)
-    )
-    if len(series) != len(plot_pairs):
-        return []
-    ranges: list[dict[str, object]] = []
-    for (x_column, y_column), (x_values, _y_values) in zip(plot_pairs, series):
-        bounds = (
-            _paired_numeric_row_bounds(rows, x_column - 1, y_column - 1)
-            if shared_x_variable_y
-            else (1, len(x_values))
-        )
-        if bounds is None:
-            return []
-        row_from, row_to = bounds
-        record: dict[str, int | list[int]] = {
-            "x_col": x_column,
-            "y_col": y_column,
-            "row_from": row_from,
-            "row_to": row_to,
-            "source_x_index": x_column - 1,
-            "source_y_index": y_column - 1,
-            "source_row_from": row_from,
-            "source_row_to": row_to,
-        }
-        if mask_negative_x:
-            record["expected_y_masked_rows"] = [
-                row_index
-                for row_index, value in enumerate(x_values, start=1)
-                if value < -1.0e-8
-            ]
-        ranges.append(record)
-    return ranges
-
-
-def _adaptive_series_count_conformance(
-    conformance: dict[str, object],
-    validation: dict[str, object],
-) -> dict[str, object]:
-    payload = dict(conformance)
-    raw_issues = conformance.get("issues")
-    issues = [dict(value) for value in raw_issues if isinstance(value, dict)] if isinstance(raw_issues, list) else []
-    cardinality_fields = {
-        "plot_count",
-        "plot_colors",
-        "plot_line_colors",
-        "plot_line_widths",
-        "plot_line_styles",
-        "plot_symbol_shapes",
-        "plot_symbol_sizes",
-        "marker_shapes",
-        "marker_sizes",
-        "plot_visibility",
-    }
-    cardinality_changed = (
-        int(validation.get("current_csv_pair_count") or 0)
-        != int(validation.get("contract_series_count") or 0)
-    )
-    all_current_plots_visible = validation.get("all_current_plots_visible") is True
-
-    def intentional_adaptive_difference(issue: dict[str, object]) -> bool:
-        field = str(issue.get("field") or "")
-        if field in cardinality_fields:
-            return True
-        if (
-            field == "layer_count"
-            and cardinality_changed
-            and str(validation.get("product_key") or "") == "Raman"
-        ):
-            # The fixed Raman OTPU uses a second overlay layer for its middle
-            # trace.  Variable-cardinality OTH+JSON instead builds one native
-            # Origin layer containing exactly the current spectra.
-            return all_current_plots_visible
-        # A fixed template may intentionally hide surplus reference plots.  In
-        # an adaptive graph every plot represents current input data, so those
-        # plots must be visible.  Treat that indexed visibility difference as
-        # part of the cardinality adaptation only after readback proves that
-        # every current plot is visible; other indexed style differences remain
-        # hard conformance issues.
-        return (
-            cardinality_changed
-            and all_current_plots_visible
-            and re.fullmatch(r"plot_visibility\[\d+\]", field) is not None
-        )
-
-    retained = [
-        issue
-        for issue in issues
-        if not intentional_adaptive_difference(issue)
-    ]
-    payload["original_status"] = conformance.get("status", "")
-    payload["original_issues"] = issues
-    payload["issues"] = retained
-    payload["status"] = (
-        "fail"
-        if any(str(item.get("severity") or "").casefold() == "fail" for item in retained)
-        else "pass"
-    )
-    payload["adaptive_series_cardinality_relaxed"] = True
-    payload["adaptive_validation"] = dict(validation)
-    return payload
-
-
-def _load_saved_style_snapshot(
-    style_package_path: Path,
-    *,
-    explicit_path: str | Path | None = None,
-) -> dict[str, object]:
-    snapshot_path = (
-        Path(explicit_path)
-        if explicit_path is not None
-        else style_package_path.parent.parent
-        / "snapshots"
-        / f"{style_package_path.stem}.json"
-    )
-    return _load_json_object(snapshot_path)
-
-
-def _load_saved_data_snapshot(
-    style_package_path: Path,
-    *,
-    explicit_path: str | Path | None = None,
-) -> dict[str, object]:
-    snapshot_path = (
-        Path(explicit_path)
-        if explicit_path is not None
-        else style_package_path.parent.parent
-        / "data_snapshots"
-        / f"{style_package_path.stem}.json"
-    )
-    return _load_json_object(snapshot_path)
-
-
-def _load_json_object(path: str | Path | None) -> dict[str, object]:
-    if path is None:
-        return {}
-    source = Path(path)
-    try:
-        loaded = read_origin_style_json(source)
-    except (OSError, json.JSONDecodeError):
-        return {}
-    return loaded if isinstance(loaded, dict) else {}
-
-
-def _refresh_graph_for_export(operations: object, graph_name: str) -> dict[str, object]:
-    graph = quote_labtalk(graph_name)
-    update = operations.run_labtalk(f'win -a "{graph}"; doc -uw;')
-    repaint = operations.run_labtalk(f'win -a "{graph}"; draw -uwi;')
-    return {
-        "applied": bool(getattr(update, "ok", False)),
-        "document_update": bool(getattr(update, "ok", False)),
-        "immediate_repaint": bool(getattr(repaint, "ok", False)),
-        "immediate_repaint_best_effort": True,
-    }
-
-
-def _to_int(value: object) -> int | None:
-    try:
-        number = int(float(str(value)))
-    except (TypeError, ValueError):
-        return None
-    return number
-
-
-def _saved_format_theme_xps_fill_intent(product: ProductContext) -> dict[str, object]:
-    required = product.product_key.startswith("XPS")
-    return {
-        "required": required,
-        "applied": required,
-        "policy": "XPS component fill/gradient formatting is applied from the project-local Origin .oth format theme to the clean target graph.",
-    }
-
-
-def _restore_adaptive_xps_native_graph_objects(
-    operations: object,
-    graph_name: str,
-    style_snapshot: dict[str, object],
-    *,
-    expected_names: list[str],
-    restore_names: set[str] | None = None,
-) -> dict[str, object]:
-    records = style_snapshot.get("adaptive_native_graph_objects")
-    if not isinstance(records, list):
-        return {"applied": False, "reason": "adaptive_native_graph_objects_missing"}
-    if [str(value.get("name") or "") for value in records if isinstance(value, dict)] != expected_names:
-        return {"applied": False, "reason": "adaptive_native_graph_objects_incomplete"}
-    if any(not isinstance(record, dict) for record in records):
-        return {"applied": False, "reason": "adaptive_native_graph_object_malformed"}
-    if restore_names is not None:
-        records = [record for record in records if record["name"] in restore_names]
-    graph = quote_labtalk(graph_name)
-    restored: list[str] = []
-    for record in records:
-        object_name = str(record["name"])
-        operations.run_labtalk(f'win -a "{graph}"; label -r {object_name};')
-        created = operations.run_labtalk(
-            f'win -a "{graph}"; label -n {object_name} "x";'
-        )
-        if not getattr(created, "ok", False):
-            return {
-                "applied": False,
-                "reason": "native_graph_object_creation_failed",
-                "object_name": object_name,
-            }
-        app = getattr(operations, "app", None)
-        try:
-            layer = app.FindGraphLayer(f"[{graph_name}]Layer1") or app.FindGraphLayer(graph_name)
-        except Exception:
-            layer = None
-        graph_object = _find_origin_graph_object(layer, object_name) if layer else None
-        if graph_object is None:
-            return {
-                "applied": False,
-                "reason": "native_graph_object_readback_failed",
-                "object_name": object_name,
-            }
-        try:
-            graph_object.Text = str(record.get("text") or "")
-        except Exception:
-            return {
-                "applied": False,
-                "reason": "native_graph_object_text_failed",
-                "object_name": object_name,
-            }
-        styled = _style_graph_object(
-            operations,
-            graph_name,
-            object_name,
-            font_name=str(record.get("font_name") or "Arial"),
-            font_size=int(record.get("font_size") or 16),
-            color=int(record.get("color") or 1),
-            left=int(record.get("left") or 0),
-            top=int(record.get("top") or 0),
-            width=int(record.get("width") or 0),
-            height=int(record.get("height") or 0),
-            bold=0,
-            background=0,
-            border=0,
-            frame=0,
-            fill=0,
-        )
-        if not styled:
-            return {
-                "applied": False,
-                "reason": "native_graph_object_style_failed",
-                "object_name": object_name,
-            }
-        restored.append(object_name)
-    return {
-        "applied": len(restored) == len(records),
-        "method": "project_local_json_to_native_origin_graph_objects",
-        "object_names": restored,
-    }
-
-
-def _apply_adaptive_xps_in_situ_text_policy(
-    operations: object,
-    graph_name: str,
-    product: ProductContext,
-    style: ResolvedPlotStyle,
-    style_snapshot: dict[str, object],
-    data_snapshot: dict[str, object],
-) -> dict[str, object]:
-    """Keep native XPS annotations for three samples; use a native legend otherwise."""
-
-    try:
-        headers, _rows = _read_processed_csv(product.processed_data)
-    except (OSError, ValueError) as exc:
-        return {"applied": False, "reason": f"processed_data_unavailable: {exc}"}
-    if len(headers) < 8 or len(headers) % 8 != 0:
-        return {"applied": False, "reason": "incomplete_xps_sample_groups"}
-    sample_count = len(headers) // 8
-    x_suffix = "_binding_energy_eV"
-    sample_labels = [
-        str(headers[sample_index * 8])[: -len(x_suffix)]
-        for sample_index in range(sample_count)
-    ]
-    graph = quote_labtalk(graph_name)
-    native_objects = _restore_adaptive_xps_native_graph_objects(
-        operations,
-        graph_name,
-        style_snapshot,
-        expected_names=["Text", *(f"Text{index}" for index in range(1, 10))],
-        restore_names=None if sample_count == 3 else {"Text"},
-    )
-    if not native_objects.get("applied"):
-        return {
-            "applied": False,
-            "reason": "adaptive_native_graph_object_restore_failed",
-            "native_graph_objects": native_objects,
-        }
-    if sample_count == 3:
-        hidden = operations.run_labtalk(f'win -a "{graph}"; label -r Legend;')
-        annotation_policy = _update_verified_xps_in_situ_annotations(
-            operations,
-            graph_name,
-            product,
-        )
-        same_data = _xps_in_situ_current_data_matches_reference(
-            product,
-            data_snapshot,
-        )
-        return {
-            "applied": bool(getattr(hidden, "ok", False))
-            and bool(annotation_policy.get("applied")),
-            "method": "native_xps_three_sample_annotations_without_legend",
-            "sample_count": sample_count,
-            "sample_labels": sample_labels,
-            "same_data_reference_match": same_data,
-            "annotation_policy": annotation_policy,
-            "native_graph_objects": native_objects,
-            "stale_reference_annotations_removed": False,
-        }
-
-    removed: list[str] = []
-    for object_name in (f"Text{index}" for index in range(1, 10)):
-        result = operations.run_labtalk(
-            f'win -a "{graph}"; label -r {object_name};'
-        )
-        if getattr(result, "ok", False):
-            removed.append(object_name)
-    measured_plot_indices = [1 + sample_index * 7 for sample_index in range(sample_count)]
-    legend_font_size = _reviewed_template_legend_font_size(style_snapshot, style)
-    native_legend = _origin_operations_mod.update_native_legend(
-        operations, graph_name, sample_labels, plot_indices=measured_plot_indices,
-    )
-    _style_graph_object(
-        operations,
-        graph_name,
-        "Legend",
-        font_name=style.font_family or "Arial",
-        font_size=legend_font_size,
-        color=1,
-    )
-    return {
-        "applied": native_legend.ok,
-        "native_legend": native_legend.payload,
-        "native_legend_message": native_legend.message,
-        "method": "native_xps_variable_sample_legend",
-        "sample_count": sample_count,
-        "sample_labels": sample_labels,
-        "measured_plot_indices": measured_plot_indices,
-        "stale_reference_annotations_removed": len(removed) == 9,
-        "removed_annotation_objects": removed,
-        "native_graph_objects": native_objects,
-        "legend_font_size": legend_font_size,
-    }
-
-
-def _apply_adaptive_xps_non_in_situ_text_policy(
-    operations: object,
-    graph_name: str,
-    product: ProductContext,
-    style: ResolvedPlotStyle,
-    style_snapshot: dict[str, object],
-    data_snapshot: dict[str, object],
-) -> dict[str, object]:
-    """Keep the reviewed two-sample native annotations; use a native legend otherwise."""
-
-    try:
-        headers, _rows = _read_processed_csv(product.processed_data)
-    except (OSError, ValueError) as exc:
-        return {"applied": False, "reason": f"processed_data_unavailable: {exc}"}
-    if len(headers) < 10 or (len(headers) - 1) % 9 != 0:
-        return {"applied": False, "reason": "incomplete_xps_non_in_situ_sample_groups"}
-    sample_count = (len(headers) - 1) // 9
-    sample_labels = [
-        str(headers[1 + sample_index * 9])[
-            : -len(VERIFIED_XPS_NON_IN_SITU_ROLE_SUFFIXES[0])
-        ]
-        for sample_index in range(sample_count)
-    ]
-    graph = quote_labtalk(graph_name)
-    object_names = ["Text", "Text1", "Text2", "Text3", "Text4", "Text5"]
-    native_objects = _restore_adaptive_xps_native_graph_objects(
-        operations,
-        graph_name,
-        style_snapshot,
-        expected_names=object_names,
-        restore_names=None if sample_count == 2 else set(),
-    )
-    if not native_objects.get("applied"):
-        return {
-            "applied": False,
-            "reason": "adaptive_native_graph_object_restore_failed",
-            "native_graph_objects": native_objects,
-        }
-    if sample_count == 2:
-        hidden = operations.run_labtalk(f'win -a "{graph}"; label -r Legend;')
-        annotation_policy = _update_verified_xps_non_in_situ_annotations(
-            operations,
-            graph_name,
-            product,
-        )
-        same_data = _uvvis_current_data_matches_reference(product, data_snapshot)
-        return {
-            "applied": bool(getattr(hidden, "ok", False))
-            and bool(annotation_policy.get("applied")),
-            "method": "native_xps_non_in_situ_two_sample_annotations_without_legend",
-            "sample_count": sample_count,
-            "sample_labels": sample_labels,
-            "same_data_reference_match": same_data,
-            "annotation_policy": annotation_policy,
-            "native_graph_objects": native_objects,
-            "stale_reference_annotations_removed": False,
-        }
-
-    removed: list[str] = []
-    for object_name in object_names:
-        result = operations.run_labtalk(
-            f'win -a "{graph}"; label -r {object_name};'
-        )
-        if getattr(result, "ok", False):
-            removed.append(object_name)
-    measured_plot_indices = [7 + sample_index * 9 for sample_index in range(sample_count)]
-    legend_font_size = _reviewed_template_legend_font_size(style_snapshot, style)
-    native_legend = _origin_operations_mod.update_native_legend(
-        operations, graph_name, sample_labels, plot_indices=measured_plot_indices,
-    )
-    _style_graph_object(
-        operations,
-        graph_name,
-        "Legend",
-        font_name=style.font_family or "Arial",
-        font_size=legend_font_size,
-        color=1,
-    )
-    return {
-        "applied": native_legend.ok,
-        "native_legend": native_legend.payload,
-        "native_legend_message": native_legend.message,
-        "method": "native_xps_non_in_situ_variable_sample_legend",
-        "sample_count": sample_count,
-        "sample_labels": sample_labels,
-        "measured_plot_indices": measured_plot_indices,
-        "stale_reference_annotations_removed": len(removed) == len(object_names),
-        "removed_annotation_objects": removed,
-        "native_graph_objects": native_objects,
-        "legend_font_size": legend_font_size,
-    }
-
-
-def _apply_reviewed_template_plot_policy(
-    operations: object,
-    graph_name: str,
-    product: ProductContext,
-    snapshot: dict[str, object],
-    style: ResolvedPlotStyle,
-    *,
-    data_snapshot: dict[str, object] | None = None,
-    restore_plot_styles: bool = True,
-) -> dict[str, object]:
-    visible_indices = REVIEWED_TEMPLATE_VISIBLE_PLOTS.get(product.product_key)
-    if visible_indices is None:
-        return {"applied": False, "reason": "not_required_for_product"}
-    plot_names = operations._plot_names(graph_name) if hasattr(operations, "_plot_names") else []
-    if len(plot_names) < max(visible_indices):
-        return {
-            "applied": False,
-            "reason": "insufficient_plot_count",
-            "plot_count": len(plot_names),
-            "required_visible_indices": list(visible_indices),
-        }
-
-    graph = quote_labtalk(graph_name)
-    plot_style_policy = (
-        _apply_reviewed_template_plot_styles(
-            operations,
-            graph_name,
-            data_snapshot or {},
-        )
-        if restore_plot_styles
-        else {
-            "applied": False,
-            "reason": "fixed_otpu_and_style_snapshot_preserve_native_plot_styles",
-        }
-    )
-    visibility_commands: list[str] = []
-    for index in range(1, len(plot_names) + 1):
-        show = 1 if index in visible_indices else 0
-        command = f'win -a "{graph}"; layer.plot{index}.show={show};'
-        operations.run_labtalk(command)
-        visibility_commands.append(command)
-
-    all_entries = list(product.legend_entries)
-    # Labels are one per current source; pick those bound to the visible
-    # reviewed slots (EIS 3-5 of 8).  Shorter lists are already visible-only.
-    entries = (
-        [all_entries[index - 1] for index in visible_indices]
-        if len(all_entries) >= max(visible_indices)
-        else all_entries[: len(visible_indices)]
-    )
-    if len(entries) != len(visible_indices):
-        return {
-            "applied": False,
-            "reason": "legend_entry_count_mismatch",
-            "visible_indices": list(visible_indices),
-            "legend_entries": entries,
-        }
-    legend_font_size = _reviewed_template_legend_font_size(snapshot, style)
-    legend_com_text_refreshed = _origin_operations_mod.update_native_legend(
-        operations, graph_name, entries, plot_indices=visible_indices,
-    ).ok
-    _style_graph_object(
-        operations,
-        graph_name,
-        "Legend",
-        font_name=style.font_family or "Arial",
-        font_size=legend_font_size,
-        color=1,
-    )
-    if snapshot:
-        _apply_exemplar_axis_title_text(operations, graph_name, snapshot)
-    mott_guide_policy = (
-        _apply_mott_schottky_candidate_guides(operations, graph_name, product, snapshot)
-        if product.product_key == "Mott-Schottky"
-        else {"applied": False, "reason": "not_required_for_product"}
-    )
-    return {
-        "applied": legend_com_text_refreshed,
-        "visible_indices": list(visible_indices),
-        "hidden_indices": [index for index in range(1, len(plot_names) + 1) if index not in visible_indices],
-        "legend_entries": entries,
-        "legend_font_size": legend_font_size,
-        "legend_line_samples_preserved": True,
-        "legend_com_text_refreshed": legend_com_text_refreshed,
-        "axis_titles_restored_from_style_snapshot": bool(snapshot),
-        "plot_style": plot_style_policy,
-        "mott_schottky_candidate_guides": mott_guide_policy,
-    }
-
-
-def _reviewed_template_legend_rich_text(label: object) -> str:
-    text = str(label or "").strip()
-    return (
-        text.replace("BiOBr0.5Cl0.5", r"BiOBr\-(0.5)Cl\-(0.5)")
-        .replace("CuWO4", r"CuWO\-(4)")
-    )
-
-
-def _ftir_native_legend_labels(entries: list[str] | tuple[str, ...]) -> list[str]:
-    """Preserve reviewed inline column-label formatting for native legends."""
-    reviewed = {
-        "BiOBr0.5Cl0.5": r"\b(\i( )\c1(BiOBr)\-(\c1(0.5))\c1(Cl)\-(\c1(0.5)))",
-        "CuWO4": r"\b(\i( )CuWO\-(4))",
-        "BiCu-10": r"\b(\i( )BiCu-10)",
-    }
-    return [reviewed.get(str(label), origin_bold_text(label)) for label in entries]
-
-
-def _refresh_reviewed_template_legend_com_text(
-    operations: object,
-    graph_name: str,
-    product: ProductContext,
-) -> bool:
-    visible_indices = REVIEWED_TEMPLATE_VISIBLE_PLOTS.get(product.product_key)
-    if visible_indices is None:
-        return False
-    entries = _plain_text_legend_entries(product)
-    if len(entries) != len(visible_indices):
-        return False
-    return _origin_operations_mod.update_native_legend(
-        operations, graph_name, entries, plot_indices=visible_indices,
-    ).ok
-
-
-def _update_eis_native_legend(
-    operations: object,
-    graph_name: str,
-    product: ProductContext,
-    snapshot: dict[str, object],
-    style: ResolvedPlotStyle,
-    *,
-    visible_plot_indices: tuple[int, ...] | None = None,
-    legend_entries: list[str] | None = None,
-    force_current_visibility: bool = False,
-) -> dict[str, object]:
-    if product.product_key != "EIS":
-        return {"applied": False, "reason": "not_required_for_product"}
-    visible_indices = (
-        tuple(visible_plot_indices)
-        if visible_plot_indices is not None
-        else REVIEWED_TEMPLATE_VISIBLE_PLOTS["EIS"]
-    )
-    entries = (
-        [str(value).strip() for value in legend_entries]
-        if legend_entries is not None
-        else _plain_text_legend_entries(product)
-    )
-    if len(entries) != len(visible_indices):
-        return {"applied": False, "reason": "legend_entry_count_mismatch"}
-    if any(not value for value in entries) or len(
-        {value.casefold() for value in entries}
-    ) != len(entries):
-        return {"applied": False, "reason": "legend_entries_must_be_nonempty_and_unique"}
-    visibility_commands: list[str] = []
-    if force_current_visibility:
-        plot_names = (
-            operations._plot_names(graph_name)
-            if hasattr(operations, "_plot_names")
-            else []
-        )
-        if len(plot_names) != len(visible_indices):
-            return {
-                "applied": False,
-                "reason": "adaptive_eis_plot_and_legend_count_mismatch",
-                "plot_count": len(plot_names),
-                "legend_entry_count": len(entries),
-            }
-        for plot_index in range(1, len(plot_names) + 1):
-            command = (
-                f'win -a "{quote_labtalk(graph_name)}"; '
-                f"layer.plot{plot_index}.show=1;"
-            )
-            shown = operations.run_labtalk(command)
-            if not getattr(shown, "ok", False):
-                return {
-                    "applied": False,
-                    "reason": "adaptive_eis_plot_visibility_restore_failed",
-                    "plot_index": plot_index,
-                }
-            visibility_commands.append(command)
-    updated = _origin_operations_mod.update_native_legend(
-        operations, graph_name, entries, plot_indices=visible_indices,
-    )
-    font_size = _reviewed_template_legend_font_size(snapshot, style)
-    if updated.ok:
-        _style_graph_object(
-            operations, graph_name, "Legend",
-            font_name=style.font_family or "Arial", font_size=font_size, color=1,
-        )
-    return {
-        "applied": updated.ok,
-        "method": "origin_legendupdate_long_name",
-        "object_name": "Legend",
-        "entries": entries,
-        "visible_plot_indices": list(visible_indices),
-        "all_current_plots_visible": bool(force_current_visibility),
-        "visibility_commands": visibility_commands,
-        "font_size": font_size,
-        "message": updated.message,
-    }
-
-
-def _validate_reopened_adaptive_eis_legend(
-    operations: object,
-    graph_name: str,
-    entries: list[str],
-) -> dict[str, object]:
-    app = getattr(operations, "app", None)
-    reasons: list[str] = []
-    actual_text = ""
-    labels: list[str] = []
-    visible = False
-    try:
-        if app is None or not entries:
-            raise ValueError("Origin app or current entries are unavailable")
-        layer = (app.FindGraphLayer(f"[{graph_name}]Layer1")
-                 or app.FindGraphLayer(f"[{graph_name}]1")
-                 or app.FindGraphLayer(graph_name))
-        legend = _find_origin_graph_object(layer, "Legend")
-        if legend is None:
-            raise ValueError("native Origin legend is missing")
-        actual_text = str(legend.Text or "")
-        visible = float(legend.Show) > 0.5
-        if _find_origin_graph_object(layer, "rdop_reviewed_legend") is not None:
-            reasons.append("obsolete separate EIS legend overlay remains")
-        symbols = [int(value) for value in re.findall(r"\\l\((\d+)\)", actual_text, flags=re.I)]
-        substitutions = [int(value) for value in re.findall(r"%\((\d+)\)", actual_text)]
-        expected_indices = list(range(1, len(entries) + 1))
-        if symbols != expected_indices or substitutions != expected_indices:
-            reasons.append("native legend curve-to-column substitutions differ")
-        for index in expected_indices:
-            read = operations.run_labtalk(
-                f'range -wy __rdop_legend_y=[{graph_name}]1!{index}; '
-                '__rdop_legend_label$=__rdop_legend_y[L]$;'
-            )
-            if not read.ok:
-                raise ValueError("mapped Y long-name readback failed")
-            labels.append(str(app.LTStr("__rdop_legend_label$") or ""))
-        if labels != [origin_bold_text(entry) for entry in entries]:
-            reasons.append("mapped Y labels differ from current sample names")
-        if not visible:
-            reasons.append("native Origin legend is hidden")
-    except Exception as exc:
-        reasons.append(str(exc))
-    return {
-        "ok": not reasons,
-        "status": "matched" if not reasons else "mismatch",
-        "message": "Native EIS legend and mapped sample labels match." if not reasons else "; ".join(reasons),
-        "entries": entries,
-        "actual_text": actual_text,
-        "mapped_y_long_names": labels,
-        "native_legend_visible": visible,
-        "reasons": reasons,
-    }
-
-
-def _reviewed_template_legend_font_size(
-    snapshot: dict[str, object],
-    style: ResolvedPlotStyle,
-) -> int:
-    layout = snapshot.get("layout_values") if isinstance(snapshot, dict) else None
-    saved_size = _snapshot_axis_value(layout, "legend.fsize")
-    if saved_size is not None and saved_size > 0:
-        return int(round(saved_size))
-    return int(style.legend_font_size or 26)
-
-
-def _finalize_reviewed_template_legend(
-    operations: object,
-    graph_name: str,
-    product: ProductContext,
-    snapshot: dict[str, object],
-    style: ResolvedPlotStyle,
-) -> dict[str, object]:
-    if product.product_key == "EIS":
-        return _update_eis_native_legend(
-            operations,
-            graph_name,
-            product,
-            snapshot,
-            style,
-        )
-    if product.product_key in REVIEWED_TEMPLATE_VISIBLE_PLOTS:
-        return {
-            "applied": _refresh_reviewed_template_legend_com_text(operations, graph_name, product),
-            "method": "origin_legendupdate_long_name",
-        }
-    return {"applied": False, "reason": "not_required_for_product"}
-
-
-def _apply_reviewed_template_plot_styles(
-    operations: object,
-    graph_name: str,
-    data_snapshot: dict[str, object],
-    *,
-    cycle_styles: bool = False,
-    preserve_custom_rgb: bool = False,
-) -> dict[str, object]:
-    plot_names = operations._plot_names(graph_name) if hasattr(operations, "_plot_names") else []
-    records = data_snapshot.get("plots") if isinstance(data_snapshot, dict) else None
-    if not plot_names:
-        return {"applied": False, "reason": "target_graph_has_no_readable_plots"}
-    if not isinstance(records, list) or not records or (
-        not cycle_styles and len(records) < len(plot_names)
-    ):
-        return {
-            "applied": False,
-            "reason": "saved_data_snapshot_plot_styles_unavailable",
-            "target_plot_count": len(plot_names),
-            "snapshot_plot_count": len(records) if isinstance(records, list) else 0,
-        }
-
-    option_fields = (
-        ("line_color", "-cl", True),
-        ("line_width_pt", "-wp", False),
-        ("line_style", "-l", True),
-        ("symbol_shape", "-k", True),
-        ("symbol_size", "-z", False),
-        ("fill_area", "-pfb", True),
-        ("fill_color", "-pfc", True),
-        ("border_color", "-pbc", True),
-        ("border_width", "-pbw", False),
-    )
-    applied: list[dict[str, object]] = []
-    graph = quote_labtalk(graph_name)
-    target_records = (
-        [records[index % len(records)] for index in range(len(plot_names))]
-        if cycle_styles
-        else records
-    )
-    for plot_name, record in zip(plot_names, target_records):
-        plot_style = record.get("style") if isinstance(record, dict) else None
-        if not isinstance(plot_style, dict):
-            return {
-                "applied": False,
-                "reason": "saved_data_snapshot_plot_style_missing",
-                "plot_name": plot_name,
-            }
-        commands: list[str] = []
-        restored: dict[str, float | int] = {}
-        for field, option, integer_value in option_fields:
-            value = _finite_float(plot_style.get(field))
-            if value is None:
-                continue
-            rendered: int | float = int(round(value)) if integer_value else value
-            rendered_value = (
-                _origin_color_value_for_labtalk(rendered)
-                if preserve_custom_rgb and field == "line_color"
-                else _origin_number(rendered)
-            )
-            commands.append(f"set {plot_name} {option} {rendered_value};")
-            restored[field] = rendered
-        color = _finite_float(plot_style.get("color"))
-        if color is not None:
-            if preserve_custom_rgb:
-                color_option, color_value = _origin_plot_color_for_labtalk(color)
-            else:
-                color_option, color_value = "-c", str(int(round(color)))
-            if color_option == "-cse":
-                # Persist the same native state used by the reviewed Origin
-                # line+symbol plots: the combined colour and symbol edge are
-                # the marker RGB, while the line colour remains independent.
-                # The reviewed project has custom colours enabled (``-cue 1``),
-                # and Origin otherwise falls back to the line colour on reopen.
-                # ``-cl`` can also relink/overwrite the symbol edge, so the edge
-                # colour must be restored after the line colour.
-                commands.append(f"set {plot_name} -cue 1;")
-                commands.append(f"set {plot_name} -c {color_value};")
-                line_color = _finite_float(plot_style.get("line_color"))
-                if line_color is not None:
-                    commands.append(
-                        f"set {plot_name} -cl "
-                        f"{_origin_color_value_for_labtalk(line_color)};"
-                    )
-                commands.append(f"set {plot_name} -cse {color_value};")
-            else:
-                commands.append(f"set {plot_name} {color_option} {color_value};")
-            restored["color"] = int(round(color))
-        if not commands:
-            return {
-                "applied": False,
-                "reason": "saved_data_snapshot_plot_style_empty",
-                "plot_name": plot_name,
-            }
-        result = operations.run_labtalk(f'win -a "{graph}"; ' + " ".join(commands))
-        if not getattr(result, "ok", False):
-            return {
-                "applied": False,
-                "reason": "origin_plot_style_restore_failed",
-                "plot_name": plot_name,
-            }
-        applied.append({"plot_name": plot_name, "style": restored})
-    return {
-        "applied": True,
-        "method": "project_local_data_snapshot_plot_style_restore",
-        "plot_count": len(applied),
-        "cycled_for_variable_series_count": cycle_styles,
-        "plots": applied,
-    }
-
-
-def _apply_adaptive_oth_json_plot_styles(
-    operations: object,
-    graph_name: str,
-    data_snapshot: dict[str, object],
-    *,
-    cycle_styles: bool,
-    preserve_custom_rgb: bool = False,
-    product_key: str = "",
-) -> dict[str, object]:
-    snapshot = data_snapshot
-    if product_key == "Raman":
-        raw_plots = data_snapshot.get("plots") if isinstance(data_snapshot, dict) else None
-        if isinstance(raw_plots, list):
-            plots = [dict(value) for value in raw_plots if isinstance(value, dict)]
-            plots.sort(
-                key=lambda value: (
-                    str(value.get("book_name") or ""),
-                    int(value.get("sheet_index") or 0),
-                    int(value.get("x_col_index") or 0),
-                )
-            )
-            snapshot = {**data_snapshot, "plots": plots}
-    if product_key in {"UV-vis DRS", "Tauc"}:
-        raw_plots = data_snapshot.get("plots") if isinstance(data_snapshot, dict) else None
-        if isinstance(raw_plots, list):
-            plots = [dict(value) for value in raw_plots if isinstance(value, dict)]
-            visible_start = 3 if product_key == "UV-vis DRS" else 1
-            visible_count = 3 if product_key == "UV-vis DRS" else 2
-            visible_plots = plots[visible_start : visible_start + visible_count]
-            if visible_plots:
-                snapshot = {
-                    **data_snapshot,
-                    "plots": visible_plots,
-                    "plot_count": len(visible_plots),
-                }
-    if product_key == "EIS":
-        snapshot = _adaptive_eis_style_cycle_snapshot(data_snapshot)
-        cycle_styles = True
-    if product_key == "XPS_non_in_situ":
-        raw_plots = data_snapshot.get("plots") if isinstance(data_snapshot, dict) else None
-        if isinstance(raw_plots, list) and len(raw_plots) >= 9:
-            snapshot = {
-                **data_snapshot,
-                "plots": [
-                    dict(value)
-                    for value in raw_plots[:9]
-                    if isinstance(value, dict)
-                ],
-                "plot_count": 9,
-            }
-            cycle_styles = True
-    restored = _apply_reviewed_template_plot_styles(
-        operations,
-        graph_name,
-        snapshot,
-        cycle_styles=cycle_styles,
-        preserve_custom_rgb=preserve_custom_rgb,
-    )
-    if product_key != "XPS_non_in_situ" or not restored.get("applied"):
-        return restored
-    plot_names = operations._plot_names(graph_name) if hasattr(operations, "_plot_names") else []
-    native_formats = operations.apply_graph_plot_format_contracts(
-        graph_name,
-        _xps_non_in_situ_adaptive_plot_format_contracts(len(plot_names)),
-    )
-    if not getattr(native_formats, "ok", False):
-        return {
-            "applied": False,
-            "reason": "xps_non_in_situ_native_fill_style_restore_failed",
-            "plot_style_restore": restored,
-            "message": getattr(native_formats, "message", "native fill restore failed"),
-        }
-    return {
-        **restored,
-        "method": "project_local_nine_role_style_cycle_with_native_origin_fill_contracts",
-        "native_plot_format_readback": dict(
-            getattr(native_formats, "payload", {}) or {}
-        ),
-    }
-
-
-def _adaptive_uvvis_conformance_reference(
-    product_key: str,
-    style_snapshot: dict[str, object],
-    data_snapshot: dict[str, object],
-    series_count: int,
-) -> dict[str, object]:
-    raw_plots = data_snapshot.get("plots") if isinstance(data_snapshot, dict) else None
-    if not isinstance(raw_plots, list) or series_count <= 0:
-        return dict(style_snapshot)
-    plots = [dict(value) for value in raw_plots if isinstance(value, dict)]
-    visible_start = 3 if product_key == "UV-vis DRS" else 1
-    visible_count = 3 if product_key == "UV-vis DRS" else 2
-    visible_plots = plots[visible_start : visible_start + visible_count]
-    if not visible_plots:
-        return dict(style_snapshot)
-    result = dict(style_snapshot)
-    data_style_fields = {
-        "plot_colors": "color",
-        "plot_line_colors": "line_color",
-        "plot_line_widths": "line_width_origin_units",
-        "marker_shapes": "symbol_shape",
-        "marker_sizes": "symbol_size",
-    }
-    for field, data_style_field in data_style_fields.items():
-        values = [
-            (plot.get("style") or {}).get(data_style_field)
-            if isinstance(plot.get("style"), dict)
-            else None
-            for plot in visible_plots
-        ]
-        if any(value is None for value in values):
-            continue
-        result[field] = [values[index % len(values)] for index in range(series_count)]
-    result["plot_visibility"] = [1.0] * series_count
-    result["plot_count"] = series_count
-    return result
-
-
-def _adaptive_epr_conformance_reference(
-    style_snapshot: dict[str, object],
-    data_snapshot: dict[str, object],
-    series_count: int,
-    product_style: dict[str, object],
-) -> dict[str, object]:
-    """Compare invariant EPR style while separately gating current data geometry."""
-
-    raw_plots = data_snapshot.get("plots") if isinstance(data_snapshot, dict) else None
-    plots = [dict(value) for value in raw_plots if isinstance(value, dict)] if isinstance(raw_plots, list) else []
-    if len(plots) != 3 or series_count <= 0:
-        return dict(style_snapshot)
-    plots.sort(
-        key=lambda value: (
-            int(value.get("layer_index") or 0),
-            int(value.get("plot_index") or 0),
-        )
-    )
-    result = dict(style_snapshot)
-    style_fields = {
-        "plot_colors": "color",
-        "plot_line_colors": "line_color",
-        "plot_line_widths": "line_width_origin_units",
-        "marker_shapes": "symbol_shape",
-        "marker_sizes": "symbol_size",
-    }
-    for field, style_field in style_fields.items():
-        values = [
-            (plot.get("style") or {}).get(style_field)
-            if isinstance(plot.get("style"), dict)
-            else None
-            for plot in plots
-        ]
-        if any(value is None for value in values):
-            continue
-        result[field] = [values[index % 3] for index in range(series_count)]
-    result["plot_count"] = series_count
-    result["layer_count"] = 1
-    result["plot_visibility"] = [1.0] * series_count
-
-    current_layout = dict(product_style.get("layout_values") or {})
-    layout = dict(result.get("layout_values") or {})
-    for field in (
-        "layer.x.from",
-        "layer.x.to",
-        "layer.y.from",
-        "layer.y.to",
-        "xb.x",
-        "xb.y",
-        "yl.x",
-        "yl.y",
-        "legend.x",
-        "legend.y",
-        "legend.fsize",
-    ):
-        if field in current_layout:
-            layout[field] = current_layout[field]
-    result["layout_values"] = layout
-    audit = dict(result.get("audit_numeric_values") or {})
-    for field in (
-        "legend.x",
-        "legend.y",
-        "legend.fsize",
-    ):
-        if field in current_layout:
-            audit[field] = current_layout[field]
-    result["audit_numeric_values"] = audit
-    return result
-
-
-def _adaptive_eis_conformance_reference(
-    style_snapshot: dict[str, object],
-    data_snapshot: dict[str, object],
-    series_count: int,
-    product_style: dict[str, object],
-) -> dict[str, object]:
-    """Keep EIS geometry invariant while cycling the reviewed visible markers."""
-    result = _verified_otpu_conformance_reference(
-        "EIS",
-        style_snapshot,
-        product_style,
-    )
-    cycle_snapshot = _adaptive_eis_style_cycle_snapshot(data_snapshot)
-    plots = [
-        dict(value)
-        for value in cycle_snapshot.get("plots", [])
-        if isinstance(value, dict)
-    ]
-    if len(plots) != len(REVIEWED_TEMPLATE_VISIBLE_PLOTS["EIS"]) or series_count <= 0:
-        return result
-    style_fields = {
-        "plot_colors": "color",
-        "plot_line_colors": "line_color",
-        "plot_line_widths": "line_width_origin_units",
-        "marker_shapes": "symbol_shape",
-        "marker_sizes": "symbol_size",
-    }
-    for field, style_field in style_fields.items():
-        values = [
-            (plot.get("style") or {}).get(style_field)
-            if isinstance(plot.get("style"), dict)
-            else None
-            for plot in plots
-        ]
-        if any(value is None for value in values):
-            continue
-        result[field] = [values[index % len(values)] for index in range(series_count)]
-    result["plot_count"] = series_count
-    result["layer_count"] = 1
-    result["plot_visibility"] = [1.0] * series_count
-    expected_strings = dict(result.get("audit_string_values") or {})
-    actual_strings = dict(product_style.get("audit_string_values") or {})
-    if "legend.text$" in actual_strings:
-        expected_strings["legend.text$"] = actual_strings["legend.text$"]
-    result["audit_string_values"] = expected_strings
-    return result
-
-
-def _adaptive_pl_conformance_reference(
-    style_snapshot: dict[str, object],
-    product_style: dict[str, object],
-) -> dict[str, object]:
-    """Keep PL formatting invariant while allowing current-data geometry/text."""
-
-    result = dict(style_snapshot)
-    data_dependent_fields = {
-        "layer.x.from",
-        "layer.x.to",
-        "layer.y.from",
-        "layer.y.to",
-        "xb.x",
-        "xb.y",
-        "yl.x",
-        "yl.y",
-        "legend.x",
-        "legend.y",
-    }
-    for section in ("layout_values", "audit_numeric_values"):
-        expected = dict(style_snapshot.get(section) or {})
-        actual = dict(product_style.get(section) or {})
-        expected.update(
-            {
-                field: actual[field]
-                for field in data_dependent_fields
-                if field in actual
-            }
-        )
-        result[section] = expected
-    expected_strings = dict(style_snapshot.get("audit_string_values") or {})
-    actual_strings = dict(product_style.get("audit_string_values") or {})
-    if "legend.text$" in actual_strings:
-        expected_strings["legend.text$"] = actual_strings["legend.text$"]
-    result["audit_string_values"] = expected_strings
-    return result
-
-
-def _adaptive_raman_conformance_reference(
-    style_snapshot: dict[str, object],
-    data_snapshot: dict[str, object],
-    series_count: int,
-) -> dict[str, object]:
-    """Build the Raman adaptive style sequence in natural source-column order."""
-
-    raw_plots = data_snapshot.get("plots") if isinstance(data_snapshot, dict) else None
-    if not isinstance(raw_plots, list) or not raw_plots or series_count <= 0:
-        return dict(style_snapshot)
-    indexed_plots = [
-        (index, value)
-        for index, value in enumerate(raw_plots)
-        if isinstance(value, dict)
-    ]
-    if len(indexed_plots) != len(raw_plots):
-        return dict(style_snapshot)
-    natural_plots = [
-        value
-        for _index, value in sorted(
-            indexed_plots,
-            key=lambda item: (
-                str(item[1].get("book_name") or ""),
-                int(item[1].get("sheet_index") or 0),
-                int(item[1].get("x_col_index") or 0),
-            ),
-        )
-    ]
-    result = dict(style_snapshot)
-    data_style_fields = {
-        "plot_colors": "color",
-        "plot_line_colors": "line_color",
-        "plot_line_widths": "line_width_origin_units",
-        "marker_shapes": "symbol_shape",
-        "marker_sizes": "symbol_size",
-    }
-    for field, data_style_field in data_style_fields.items():
-        natural_values = [
-            (plot.get("style") or {}).get(data_style_field)
-            if isinstance(plot.get("style"), dict)
-            else None
-            for plot in natural_plots
-        ]
-        if any(value is None for value in natural_values):
-            continue
-        result[field] = [
-            natural_values[index % len(natural_values)]
-            for index in range(series_count)
-        ]
-    visibility = style_snapshot.get("plot_visibility")
-    if isinstance(visibility, list) and visibility:
-        result["plot_visibility"] = [1.0] * series_count
-    result["plot_count"] = series_count
-    return result
-
-
-def _apply_adaptive_dynamic_legend_policy(
-    operations: object,
-    graph_name: str,
-    product: ProductContext,
-    style: ResolvedPlotStyle,
-    snapshot: dict[str, object],
-) -> dict[str, object]:
-    _apply_exemplar_axis_title_text(operations, graph_name, snapshot)
-    entries = _plain_text_legend_entries(product)
-    plot_names = (
-        operations._plot_names(graph_name)
-        if hasattr(operations, "_plot_names")
-        else []
-    )
-    if plot_names and len(plot_names) != len(entries):
-        return {
-            "applied": False,
-            "reason": "current_plot_and_legend_entry_count_mismatch",
-            "plot_count": len(plot_names),
-            "legend_entry_count": len(entries),
-        }
-    visibility_commands: list[str] = []
-    for index in range(1, len(plot_names) + 1):
-        command = (
-            f'win -a "{quote_labtalk(graph_name)}"; '
-            f"layer.plot{index}.show=1;"
-        )
-        result = operations.run_labtalk(command)
-        if not getattr(result, "ok", False):
-            return {
-                "applied": False,
-                "reason": "current_plot_visibility_restore_failed",
-                "plot_index": index,
-            }
-        visibility_commands.append(command)
-    native_legend = _origin_operations_mod.update_native_legend(
-        operations, graph_name, entries,
-        plot_indices=range(1, len(entries) + 1),
-    )
-    written = native_legend.ok
-    native_bold = {"applied": False, "reason": "not_required"}
-    if product.product_key in {"UV-vis DRS", "Tauc"}:
-        native_bold = _bold_native_linked_legend(operations, graph_name, native_legend)
-        written = written and bool(native_bold.get("applied"))
-    font_size = _reviewed_template_legend_font_size(snapshot, style)
-    preserved = _format_preserved_line_sample_legend(
-        operations,
-        graph_name,
-        style,
-        font_size=font_size,
-    )
-    anchor_policy = _apply_saved_template_legend_anchor(
-        operations,
-        graph_name,
-        snapshot,
-        regenerate=False,
-    )
-    return {
-        "applied": written,
-        "method": "adaptive_dynamic_rich_text_legend_all_current_plots",
-        "entries": entries,
-        "visible_plot_indices": list(range(1, len(entries) + 1)),
-        "all_current_plots_visible": len(plot_names) == len(entries),
-        "visibility_commands": visibility_commands,
-        "line_samples_preserved": True,
-        "font_size": font_size,
-        "anchor_policy": anchor_policy,
-        "preserved_line_sample_policy": preserved,
-        "native_linked_bold_policy": native_bold,
-        "axis_titles_restored_from_style_snapshot": bool(snapshot),
-    }
-
-
-def _bold_native_linked_legend(
-    operations: object,
-    graph_name: str,
-    native_legend: object,
-) -> dict[str, object]:
-    """Bold the Origin-generated link expression, preserving every native link.
-
-    Bold long names render correctly but do not set legend.bold; wrapping the
-    generated expression also makes saved/reopened typography auditable.
-    """
-    native_text = str(getattr(native_legend, "payload", {}).get("text") or "")
-    if not getattr(native_legend, "ok", False) or not native_text.strip():
-        return {"applied": False, "reason": "native_legend_expression_unavailable"}
-    app = getattr(operations, "app", None)
-    try:
-        layer = app.FindGraphLayer(f"[{graph_name}]Layer1") or app.FindGraphLayer(graph_name)
-        legend = _find_origin_graph_object(layer, "Legend") if layer else None
-        if legend is None:
-            return {"applied": False, "reason": "native_legend_object_unavailable"}
-        # Origin closes rich-text scopes at each line break. A multiline
-        # wrapper leaves a visible trailing ')' on the final legend row.
-        legend.Text = "\r\n".join(origin_bold_text(row) for row in native_text.splitlines())
-    except Exception as exc:
-        return {"applied": False, "reason": f"native_legend_bold_failed: {exc}"}
-    return {"applied": True, "method": "bold_wrapper_preserving_origin_generated_links"}
-
-
-def _apply_adaptive_bet_oth_json_text_policy(
-    operations: object,
-    graph_name: str,
-    product: ProductContext,
-    style: ResolvedPlotStyle,
-    snapshot: dict[str, object],
-    *,
-    axis_range_changed: bool = False,
-) -> dict[str, object]:
-    """Restore reviewed BET titles and current adsorption/desorption labels."""
-
-    x_text = origin_bold_text(VERIFIED_BET_X_TITLE)
-    y_text = origin_bold_text(VERIFIED_BET_Y_TITLE)
-    reset_titles = operations.run_labtalk(
-        f'win -a "{quote_labtalk(graph_name)}"; '
-        f'label -xb "{_quote_origin_rich_text(x_text)}"; '
-        f'label -yl "{_quote_origin_rich_text(y_text)}";'
-    )
-    # The standard label commands recalculate the automatic title anchors.
-    # Reassign through COM afterwards so Origin keeps rich-text escape codes
-    # as formatting rather than displaying a literal backslash sequence.
-    x_written = _set_origin_graph_object_text(
-        operations,
-        graph_name,
-        "XB",
-        x_text,
-    )
-    y_written = _set_origin_graph_object_text(
-        operations,
-        graph_name,
-        "YL",
-        y_text,
-    )
-    x_styled = _style_graph_object(
-        operations,
-        graph_name,
-        "XB",
-        font_name=style.font_family or "Arial",
-        font_size=36,
-        color=1,
-    )
-    y_styled = _style_graph_object(
-        operations,
-        graph_name,
-        "YL",
-        font_name=style.font_family or "Arial",
-        font_size=36,
-        color=1,
-    )
-    adaptive_y_title = (
-        _replace_adaptive_bet_y_axis_title(
-            operations,
-            graph_name,
-            y_text,
-        )
-        if axis_range_changed
-        else {"applied": True, "method": "reviewed_special_yl_preserved"}
-    )
-    orientation = operations.run_labtalk(
-        f'win -a "{quote_labtalk(graph_name)}"; '
-        + (
-            "xb.show=1; xb.rotate=0; yl.show=0; yl.rotate=90;"
-            if axis_range_changed
-            else "xb.show=1; xb.rotate=0; yl.show=1; yl.rotate=90;"
-        )
-    )
-    entries = [
-        _bet_template_legend_label(
-            label,
-            is_desorption="desorption" in str(label).casefold(),
-        )
-        for label in _plain_text_legend_entries(product)
-    ]
-    legend_written = _origin_operations_mod.update_native_legend(
-        operations, graph_name, entries,
-        plot_indices=range(1, len(entries) + 1),
-    ).ok
-    font_size = _reviewed_template_legend_font_size(snapshot, style)
-    preserved = _format_preserved_line_sample_legend(
-        operations,
-        graph_name,
-        style,
-        font_size=font_size,
-    )
-    applied = (
-        x_written
-        and y_written
-        and bool(getattr(reset_titles, "ok", False))
-        and x_styled
-        and y_styled
-        and bool(adaptive_y_title.get("applied"))
-        and bool(getattr(orientation, "ok", False))
-        and legend_written
-        and bool(preserved.get("applied"))
-    )
-    return {
-        "applied": applied,
-        "method": "adaptive_bet_fixed_reviewed_titles_current_pair_legend",
-        "x_title": VERIFIED_BET_X_TITLE,
-        "y_title": VERIFIED_BET_Y_TITLE,
-        "axis_titles_written": x_written and y_written,
-        "axis_titles_reset_with_origin_label_command": bool(
-            getattr(reset_titles, "ok", False)
-        ),
-        "axis_title_objects_styled": x_styled and y_styled,
-        "y_title_rotation_restored": bool(getattr(orientation, "ok", False)),
-        "adaptive_y_title": adaptive_y_title,
-        "entries": entries,
-        "native_legend": True,
-        "line_samples_preserved": True,
-        "font_size": font_size,
-        "preserved_line_sample_policy": preserved,
-    }
-
-
-def _replace_adaptive_bet_y_axis_title(
-    operations: object,
-    graph_name: str,
-    rich_text: str,
-) -> dict[str, object]:
-    """Use a stable text object when Origin's special YL moves with tick width."""
-
-    graph = quote_labtalk(graph_name)
-    operations.run_labtalk(
-        f'win -a "{graph}"; label -r {BET_ADAPTIVE_Y_TITLE_OBJECT};'
-    )
-    created = operations.run_labtalk(
-        f'win -a "{graph}"; '
-        f'label -n {BET_ADAPTIVE_Y_TITLE_OBJECT} '
-        f'"{_quote_origin_rich_text(rich_text)}";'
-    )
-    if not getattr(created, "ok", False):
-        return {"applied": False, "reason": "bet_adaptive_y_title_create_failed"}
-
-    app = getattr(operations, "app", None)
-    if app is None:
-        return {"applied": False, "reason": "origin_application_unavailable"}
-    try:
-        layer = app.FindGraphLayer(f"[{graph_name}]Layer1") or app.FindGraphLayer(
-            graph_name
-        )
-    except Exception:
-        layer = None
-    if not layer:
-        return {"applied": False, "reason": "bet_graph_layer_unavailable"}
-    special_title = _find_origin_graph_object(layer, "YL")
-    stable_title = _find_origin_graph_object(layer, BET_ADAPTIVE_Y_TITLE_OBJECT)
-    if special_title is None or stable_title is None:
-        return {"applied": False, "reason": "bet_y_title_objects_unavailable"}
-
-    try:
-        stable_title.Text = rich_text
-        # Attachment 0 is page-relative.  It prevents the title from moving
-        # when the current data require wider or decimal Y tick labels.
-        for prop, value in (
-            ("attach", 0),
-            ("rotate", 90),
-            ("fsize", 36),
-            ("color", 1),
-            ("show", 1),
-            ("background", 0),
-            ("border", 0),
-            ("frame", 0),
-            ("fill", 0),
-        ):
-            stable_title.SetNumProp(prop, value)
-        stable_title.Left = BET_ADAPTIVE_Y_TITLE_LEFT
-        stable_title.Top = BET_ADAPTIVE_Y_TITLE_TOP
-        stable_title.Show = 1
-        special_title.Show = 0
-    except Exception as exc:
-        return {
-            "applied": False,
-            "reason": f"bet_adaptive_y_title_style_failed: {exc}",
-        }
-    return {
-        "applied": True,
-        "method": "origin_standard_page_attached_text_for_adaptive_y_title",
-        "object_name": BET_ADAPTIVE_Y_TITLE_OBJECT,
-        "special_axis_title_hidden": True,
-        "left": BET_ADAPTIVE_Y_TITLE_LEFT,
-        "top": BET_ADAPTIVE_Y_TITLE_TOP,
-        "font_size": 36,
-        "rotation": 90,
-        "text": rich_text,
-    }
-
-
-def _read_adaptive_bet_y_title_overlay(
-    operations: object,
-    graph_name: str,
-) -> dict[str, object]:
-    app = getattr(operations, "app", None)
-    if app is None:
-        return {"ok": False, "message": "Origin application is unavailable."}
-    try:
-        layer = app.FindGraphLayer(f"[{graph_name}]Layer1") or app.FindGraphLayer(
-            graph_name
-        )
-    except Exception:
-        layer = None
-    if not layer:
-        return {"ok": False, "message": "BET graph layer is unavailable."}
-    stable_title = _find_origin_graph_object(layer, BET_ADAPTIVE_Y_TITLE_OBJECT)
-    special_title = _find_origin_graph_object(layer, "YL")
-    if stable_title is None:
-        return {
-            "ok": False,
-            "message": "Adaptive BET Y-axis title object is missing after reopen.",
-        }
-
-    def number(name: str) -> float | None:
-        try:
-            return float(stable_title.GetNumProp(name))
-        except Exception:
-            return None
-
-    text = str(getattr(stable_title, "Text", "") or "").strip()
-    show = number("show")
-    rotate = number("rotate")
-    font_size = number("fsize")
-    attach = number("attach")
-    special_show = None
-    if special_title is not None:
-        try:
-            special_show = float(special_title.GetNumProp("show"))
-        except Exception:
-            try:
-                special_show = float(special_title.Show)
-            except Exception:
-                special_show = None
-    reasons: list[str] = []
-    if VERIFIED_BET_Y_TITLE.casefold() not in text.casefold():
-        reasons.append("reviewed BET Y title text is missing")
-    if show is None or abs(show - 1.0) > 0.01:
-        reasons.append("adaptive BET Y title is not visible")
-    if rotate is None or abs(rotate - 90.0) > 0.01:
-        reasons.append("adaptive BET Y title is not rotated 90 degrees")
-    if font_size is None or abs(font_size - 36.0) > 0.01:
-        reasons.append("adaptive BET Y title is not 36 pt")
-    if attach is None or abs(attach) > 0.01:
-        reasons.append("adaptive BET Y title is not page-attached")
-    if special_show is None or abs(special_show) > 0.01:
-        reasons.append("Origin special YL object is not hidden")
-    return {
-        "ok": not reasons,
-        "message": (
-            "Adaptive BET Y-axis title survived save/reopen with stable page attachment."
-            if not reasons
-            else "Adaptive BET Y-axis title hard gate failed: " + "; ".join(reasons)
-        ),
-        "object_name": BET_ADAPTIVE_Y_TITLE_OBJECT,
-        "text": text,
-        "show": show,
-        "rotate": rotate,
-        "font_size": font_size,
-        "attach": attach,
-        "special_axis_title_show": special_show,
-        "left": getattr(stable_title, "Left", None),
-        "top": getattr(stable_title, "Top", None),
-        "width": getattr(stable_title, "Width", None),
-        "height": getattr(stable_title, "Height", None),
-    }
-
-
-def _effective_bet_style_with_y_title_overlay(
-    product_style: dict[str, object],
-    overlay: dict[str, object],
-) -> dict[str, object]:
-    """Expose the validated visible replacement through the standard YL audit keys."""
-
-    effective = dict(product_style)
-    for section in ("layout_values", "audit_numeric_values"):
-        values = dict(product_style.get(section) or {})
-        values["yl.show"] = overlay.get("show")
-        values["yl.fsize"] = overlay.get("font_size")
-        values["yl.bold"] = 0.0
-        effective[section] = values
-    strings = dict(product_style.get("audit_string_values") or {})
-    strings["yl.text$"] = overlay.get("text")
-    effective["audit_string_values"] = strings
-    effective["adaptive_bet_y_title_overlay"] = dict(overlay)
-    return effective
-
-
-def _apply_adaptive_ftir_oth_json_text_policy(
-    operations: object,
-    graph_name: str,
-    product: ProductContext,
-    style: ResolvedPlotStyle,
-    snapshot: dict[str, object],
-) -> dict[str, object]:
-    _apply_exemplar_axis_title_text(operations, graph_name, snapshot)
-    headers, rows = _read_processed_csv(product.processed_data)
-    pairs = _processed_csv_plot_pairs(product, headers)
-    entries = [str(value).strip() for value in product.legend_entries if str(value).strip()]
-    if len(entries) != len(pairs):
-        entries = [
-            str(headers[y_col - 1])[: -len("_transmittance")]
-            for _x_col, y_col in pairs
-        ]
-    written = _origin_operations_mod.update_native_legend(
-        operations, graph_name, _ftir_native_legend_labels(entries),
-        plot_indices=range(1, len(entries) + 1),
-    ).ok
-    legend_font_size = _reviewed_template_legend_font_size(snapshot, style)
-    preserved = _format_preserved_line_sample_legend(
-        operations,
-        graph_name,
-        style,
-        font_size=legend_font_size,
-    )
-    return {
-        "applied": written,
-        "method": "adaptive_ftir_dynamic_rich_text_legend_with_line_samples",
-        "entries": entries,
-        "native_legend": True,
-        "line_samples_preserved": True,
-        "font_size": legend_font_size,
-        "old_sample_names_removed": True,
-        "axis_titles_restored_from_style_snapshot": bool(snapshot),
-        "preserved_line_sample_policy": preserved,
-    }
-
-
-def _apply_adaptive_photocurrent_oth_json_text_policy(
-    operations: object,
-    graph_name: str,
-    product: ProductContext,
-    style: ResolvedPlotStyle,
-    snapshot: dict[str, object],
-) -> dict[str, object]:
-    """Restore the reviewed photocurrent dynamic legend without fixed plot objects."""
-    try:
-        headers, _rows = _read_processed_csv(product.processed_data)
-    except (OSError, ValueError) as exc:
-        return {
-            "applied": False,
-            "reason": f"photocurrent_processed_data_unavailable: {exc}",
-        }
-    axis_title_validation = _validate_photocurrent_axis_titles(snapshot, headers)
-    if not axis_title_validation.get("ok"):
-        return {
-            "applied": False,
-            "reason": "photocurrent_axis_title_hard_gate_failed",
-            "axis_title_validation": axis_title_validation,
-        }
-    _apply_exemplar_axis_title_text(operations, graph_name, snapshot)
-    entries = _plain_text_legend_entries(product)
-    written = _origin_operations_mod.update_native_legend(
-        operations, graph_name, entries,
-        plot_indices=range(1, len(entries) + 1),
-    ).ok
-    layout = snapshot.get("layout_values") if isinstance(snapshot, dict) else {}
-    if not isinstance(layout, dict):
-        layout = {}
-
-    def legend_value(name: str, fallback: float) -> float:
-        value = _finite_float(layout.get(f"legend.{name}"))
-        return fallback if value is None else value
-
-    font_name = style.font_family or "Arial"
-    font_size = max(1, int(round(legend_value("fsize", float(style.legend_font_size or 14)))))
-    bold = int(round(legend_value("bold", 0.0)))
-    background = int(round(legend_value("background", 1.0)))
-    border = int(round(legend_value("border", 0.0)))
-    frame = int(round(legend_value("frame", 0.0)))
-    fill = int(round(legend_value("fill", 0.0)))
-    fill_color = int(round(legend_value("fillColor", -4.0)))
-    border_color = int(round(legend_value("borderColor", 1.0)))
-    line_width = legend_value("lineWidth", 1.0)
-    legend_x = legend_value("x", 247.59324665243545)
-    legend_y = legend_value("y", 1.747362576346474e-06)
-    reference_x_from = _finite_float(layout.get("layer.x.from"))
-    reference_x_to = _finite_float(layout.get("layer.x.to"))
-    reference_y_from = _finite_float(layout.get("layer.y.from"))
-    reference_y_to = _finite_float(layout.get("layer.y.to"))
-    if (
-        reference_x_from is None
-        or reference_x_to is None
-        or reference_y_from is None
-        or reference_y_to is None
-        or abs(reference_x_to - reference_x_from) <= 1e-12
-        or abs(reference_y_to - reference_y_from) <= 1e-12
-    ):
-        return {
-            "applied": False,
-            "reason": "photocurrent_reference_legend_fraction_unavailable",
-            "axis_title_validation": axis_title_validation,
-        }
-    legend_x_fraction = min(
-        0.95,
-        max(0.05, (legend_x - reference_x_from) / (reference_x_to - reference_x_from)),
-    )
-    legend_y_fraction = min(
-        0.95,
-        max(0.05, (legend_y - reference_y_from) / (reference_y_to - reference_y_from)),
-    )
-    graph = quote_labtalk(graph_name)
-    command = (
-        f'win -a "{graph}"; legend.show=1; '
-        f'legend.font$="{quote_labtalk(font_name)}"; legend.fsize={font_size}; '
-        f"legend.bold={bold}; "
-        f"legend.x=layer.x.from+{_origin_number(legend_x_fraction)}*(layer.x.to-layer.x.from); "
-        f"legend.y=layer.y.from+{_origin_number(legend_y_fraction)}*(layer.y.to-layer.y.from); "
-        f"legend.background={background}; legend.border={border}; legend.frame={frame}; "
-        f"legend.fill={fill}; legend.fillColor={fill_color}; legend.borderColor={border_color}; "
-        f"legend.lineWidth={_origin_number(line_width)};"
-    )
-    labtalk = operations.run_labtalk(command)
-    com_style = _style_graph_object(
-        operations,
-        graph_name,
-        "Legend",
-        font_name=font_name,
-        font_size=font_size,
-        color=1,
-        bold=bold,
-        background=background,
-        border=border,
-        frame=frame,
-        fill=fill,
-        fill_color=fill_color,
-        border_color=border_color,
-        line_width=line_width,
-    )
-    return {
-        "applied": written and (bool(getattr(labtalk, "ok", False)) or com_style),
-        "method": "adaptive_photocurrent_dynamic_snapshot_legend_with_line_samples",
-        "entries": entries,
-        "native_legend": True,
-        "line_samples_preserved": True,
-        "font_name": font_name,
-        "font_size": font_size,
-        "bold": bold,
-        "background": background,
-        "border": border,
-        "frame": frame,
-        "fill": fill,
-        "fill_color": fill_color,
-        "border_color": border_color,
-        "line_width": line_width,
-        "x": legend_x,
-        "y": legend_y,
-        "x_fraction": legend_x_fraction,
-        "y_fraction": legend_y_fraction,
-        "styled_with_com": com_style,
-        "axis_titles_restored_from_style_snapshot": bool(snapshot),
-        "axis_title_validation": axis_title_validation,
-    }
-
-
-def _apply_mott_schottky_candidate_guides(
-    operations: object,
-    graph_name: str,
-    product: ProductContext,
-    snapshot: dict[str, object],
-    *,
-    series_count: int = 3,
-) -> dict[str, object]:
-    try:
-        headers, rows = _read_processed_csv(product.processed_data)
-    except (OSError, ValueError) as exc:
-        return {"applied": False, "reason": f"processed_data_unavailable: {exc}"}
-    candidate = _mott_schottky_candidate_guides(
-        headers,
-        rows,
-        series_count=series_count,
-    )
-    if not candidate:
-        return {"applied": False, "reason": "no_defensible_common_linear_window"}
-
-    graph = quote_labtalk(graph_name)
-    cleared = operations.run_labtalk(
-        f'win -a "{graph}"; '
-        "label -r Line3; label -r Line4; label -r Line5; label -r Text; "
-        "label -r rdop_mott_fit_1; label -r rdop_mott_fit_2; "
-        "label -r rdop_mott_fit_3; label -r rdop_mott_x_intercept;"
-    )
-    if not getattr(cleared, "ok", False):
-        return {
-            "applied": False,
-            "reason": "template_candidate_guide_cleanup_failed",
-            **candidate,
-        }
-    x_intercept = float(candidate["shared_x_intercept_candidate"])
-    x_end = float(candidate["guide_x_end"])
-    line_results: list[dict[str, object]] = []
-    for index, slope in enumerate(candidate["constrained_slopes"], start=1):
-        name = f"rdop_mott_fit_{index}"
-        y_end = float(slope) * (x_end - x_intercept)
-        command = (
-            f'win -a "{graph}"; label -r {name}; '
-            f"draw -n {name} -w 3 -d 1 -l "
-            f"{{{_origin_number(x_intercept)},0,{_origin_number(x_end)},{_origin_number(y_end)}}}; "
-            f"{name}.color=color(128,128,128);"
-        )
-        result = operations.run_labtalk(command)
-        if not getattr(result, "ok", False):
-            return {
-                "applied": False,
-                "reason": "origin_candidate_guide_creation_failed",
-                "failed_guide": index,
-                **candidate,
-            }
-        line_results.append({"object_name": name, "slope": slope, "x_end": x_end, "y_end": y_end})
-
-    layout = snapshot.get("layout_values") if isinstance(snapshot, dict) else None
-    x_span = _snapshot_axis_span(layout, "layer.x", fallback=float(candidate["data_x_span"]))
-    y_max = _snapshot_axis_value(layout, "layer.y.to")
-    if y_max is None or y_max <= 0:
-        y_max = float(candidate["visible_y_max"])
-    label_x = x_intercept + 0.03 * x_span
-    label_y = 0.2 * y_max
-    label_text = f"{x_intercept:.2f} V"
-    label_name = "rdop_mott_x_intercept"
-    operations.run_labtalk(f'win -a "{graph}"; label -r {label_name};')
-    label_result = operations.run_labtalk(
-        f'win -a "{graph}"; label -n {label_name} '
-        f'"{_quote_origin_rich_text(origin_bold_text(label_text))}"; '
-        f"{label_name}.attach=2; {label_name}.x={_origin_number(label_x)}; "
-        f"{label_name}.y={_origin_number(label_y)}; {label_name}.show=1;"
-    )
-    label_text_refreshed = _set_origin_graph_object_text(
-        operations,
-        graph_name,
-        label_name,
-        origin_bold_text(label_text),
-    )
-    label_styled = _style_graph_object(
-        operations,
-        graph_name,
-        label_name,
-        font_name="Arial",
-        font_size=28,
-        color=1,
-    )
-    com_required = getattr(operations, "app", None) is not None
-    if not getattr(label_result, "ok", False) or (com_required and (not label_text_refreshed or not label_styled)):
-        return {
-            "applied": False,
-            "reason": "origin_candidate_intercept_label_creation_failed",
-            "labtalk_created": bool(getattr(label_result, "ok", False)),
-            "com_text_refreshed": label_text_refreshed,
-            "com_style_applied": label_styled,
-            "guides_created": line_results,
-            **candidate,
-        }
-    return {
-        "applied": True,
-        "method": "shared_intercept_three_point_linear_window_candidate",
-        "manual_check_required": True,
-        "visible_claim": "numeric x-intercept candidate only",
-        "forbidden_automatic_claims": ["carrier type", "carrier density", "band-edge position"],
-        "annotation": label_text,
-        "annotation_object": label_name,
-        "guides": line_results,
-        **candidate,
-    }
-
-
-def _snapshot_axis_value(layout: object, key: str) -> float | None:
-    if not isinstance(layout, dict):
-        return None
-    return _finite_float(layout.get(key))
-
-
-def _snapshot_axis_span(layout: object, prefix: str, *, fallback: float) -> float:
-    start = _snapshot_axis_value(layout, f"{prefix}.from")
-    stop = _snapshot_axis_value(layout, f"{prefix}.to")
-    if start is not None and stop is not None and stop > start:
-        return stop - start
-    return max(fallback, 1.0)
-
-
-def _origin_number(value: object) -> str:
-    number = _finite_float(value)
-    if number is None:
-        raise ValueError(f"Origin numeric value must be finite: {value!r}")
-    if float(number).is_integer():
-        return str(int(number))
-    return f"{number:.15g}"
-
-
-def _apply_cached_style_rich_text_policies(
-    operations: object,
-    graph_name: str,
-    product: ProductContext,
-    style: ResolvedPlotStyle,
-    *,
-    snapshot: dict[str, object] | None = None,
-) -> dict[str, object]:
-    if product.product_key in REVIEWED_TEMPLATE_VISIBLE_PLOTS:
-        entries = _plain_text_legend_entries(product)
-        preserved_legend_policy = _format_preserved_line_sample_legend(operations, graph_name, style)
-        policy = _plain_text_legend_policy(
-            product,
-            entries=entries,
-            anchor_policy={"applied": False, "visible": True, "reason": "reviewed_template_legend_position_preserved"},
-            line_samples_removed=False,
-            preserved_line_sample_policy=preserved_legend_policy,
-        )
-        policy["legend_com_text_refreshed_after_formatting"] = _refresh_reviewed_template_legend_com_text(
-            operations,
-            graph_name,
-            product,
-        )
-        return policy
-    commands = _bold_template_axis_title_commands({"xb.text$": product.x_label, "yl.text$": product.y_label})
-    operations.run_labtalk(f'win -a "{quote_labtalk(graph_name)}";')
-    if commands:
-        operations.run_labtalk(f'win -a "{quote_labtalk(graph_name)}"; {commands}')
-    entries = _plain_text_legend_entries(product)
-    xrd_keep_line_legend = _xrd_standard_card_keeps_line_sample_legend(product)
-    if xrd_keep_line_legend:
-        preserved_legend_policy = _format_preserved_line_sample_legend(operations, graph_name, style)
-        xrd_card_label_policy = _apply_xrd_standard_card_legend_and_label(
-            operations,
-            graph_name,
-            product,
-            entries,
-            style,
-        )
-        return _plain_text_legend_policy(
-            product,
-            entries=entries,
-            anchor_policy={"applied": False, "reason": "xrd_standard_card_keeps_template_line_sample_legend"},
-            xrd_plain_label_policy={"applied": False, "reason": "xrd_standard_card_keeps_template_line_sample_legend"},
-            line_samples_removed=False,
-            preserved_line_sample_policy=preserved_legend_policy,
-            xrd_card_label_policy=xrd_card_label_policy,
-            xrd_standard_card_reference_sticks_present=True,
-        )
-    anchor_policy = _apply_saved_template_legend_anchor(
-        operations,
-        graph_name,
-        snapshot or {},
-    )
-    if not anchor_policy.get("applied"):
-        anchor_policy = {"applied": False, "reason": "native_legend_layout_deferred"}
-    if product.product_key == "XRD":
-        xrd_plain_label_policy = _apply_xrd_template_plain_legend_labels(
-            operations,
-            graph_name,
-            product,
-            entries,
-            style,
-        )
-        return _plain_text_legend_policy(
-            product,
-            entries=entries,
-            anchor_policy=anchor_policy,
-            xrd_plain_label_policy=xrd_plain_label_policy,
-            line_samples_removed=True,
-            xrd_standard_card_reference_sticks_present=False,
-        )
-    _update_template_native_legend(
-        operations,
-        graph_name,
-        entries,
-        style,
-    )
-    return _plain_text_legend_policy(product, entries=entries, anchor_policy=anchor_policy, line_samples_removed=False)
-
-
-def _apply_exemplar_axis_title_text(operations: object, graph_name: str, exemplar_snapshot: object) -> None:
-    audit_strings = getattr(exemplar_snapshot, "audit_string_values", None)
-    if not isinstance(audit_strings, dict) and isinstance(exemplar_snapshot, dict):
-        audit_strings = exemplar_snapshot.get("audit_string_values")
-    if not isinstance(audit_strings, dict):
-        return
-    commands: list[str] = []
-    x_title = _origin_rich_text_for_labtalk(audit_strings.get("xb.text$"))
-    y_title = _origin_rich_text_for_labtalk(audit_strings.get("yl.text$"))
-    if x_title:
-        commands.append(f"label -s -xb {x_title};")
-    if y_title:
-        commands.append(f"label -s -yl {y_title};")
-    if commands:
-        operations.run_labtalk(f'win -a "{quote_labtalk(graph_name)}"; ' + " ".join(commands))
-
-
-def _processed_csv_plot_pairs(product: ProductContext, headers: list[str]) -> list[tuple[int, int]]:
-    if len(headers) < 2:
-        return []
-    if product.product_key == "Raman":
-        pairs = _adjacent_independent_xy_pairs(
-            headers,
-            x_suffix="_raman_shift_cm-1",
-            y_suffix="_intensity",
-        )
-        if pairs:
-            return pairs
-        return _legacy_shared_x_pairs(
-            headers,
-            x_headers={"raman_shift_cm-1", "raman_shift"},
-        )
-    if product.product_key == "FTIR":
-        pairs = _adjacent_independent_xy_pairs(
-            headers,
-            x_suffix="_wavenumber_cm-1",
-            y_suffix="_transmittance",
-        )
-        if pairs:
-            return pairs
-        return _legacy_shared_x_pairs(headers, x_headers={"wavenumber_cm-1", "wavenumber"})
-    if product.product_key == "photocurrent":
-        pairs = _adjacent_independent_xy_pairs(
-            headers,
-            x_suffix="_time_s",
-            y_suffix="_current_a",
-        )
-        if pairs:
-            return pairs
-        return _legacy_shared_x_pairs(headers, x_headers={"time_s"})
-    if product.product_key == "UV-vis DRS":
-        return _adjacent_independent_xy_pairs(
-            headers,
-            x_suffix="_wavelength_nm",
-            y_suffix="_drs_signal",
-        )
-    if product.product_key == "Tauc":
-        return _adjacent_independent_xy_pairs(
-            headers,
-            x_suffix="_photon_energy_eV",
-            y_suffix="_tauc_y_direct_candidate",
-        )
-    if product.product_key.startswith("XPS"):
-        x_columns = {
-            str(header)[: -len("_binding_energy_eV")]: index + 1
-            for index, header in enumerate(headers)
-            if str(header).casefold().endswith("_binding_energy_ev")
-        }
-        if x_columns:
-            pairs: list[tuple[int, int]] = []
-            for index, header in enumerate(headers, start=1):
-                text = str(header)
-                if text.casefold().endswith("_binding_energy_ev"):
-                    continue
-                sample = next(
-                    (
-                        identity
-                        for identity in x_columns
-                        if text.startswith(identity + "_")
-                    ),
-                    "",
-                )
-                if sample:
-                    pairs.append((x_columns[sample], index))
-            if pairs:
-                return pairs
-        if str(headers[0]).strip().casefold() == "binding_energy_ev":
-            return [(1, column) for column in range(2, len(headers) + 1)]
-    if product.product_key == "BET":
-        paired_x_suffix = "_relative_pressure_p_p0"
-        paired_y_suffix = "_quantity_adsorbed_cm3_g_stp"
-        if len(headers) % 2 == 0 and all(
-            str(headers[index]).endswith(paired_x_suffix)
-            and str(headers[index + 1]).endswith(paired_y_suffix)
-            for index in range(0, len(headers), 2)
-        ):
-            return [
-                (column, column + 1)
-                for column in range(1, len(headers) + 1, 2)
-                if column + 1 <= len(headers)
-            ]
-    if product.product_key == "EIS" and len(headers) >= 4:
-        return [(column, column + 1) for column in range(1, len(headers), 2) if column + 1 <= len(headers)]
-    if product.product_key == "XRD":
-        return [(1, csv_index + 1) for csv_index, _header in _xrd_plotted_y_headers(product, headers)]
-    return [(1, column) for column in range(2, len(headers) + 1)]
-
-
-def _adjacent_independent_xy_pairs(
-    headers: list[str],
-    *,
-    x_suffix: str,
-    y_suffix: str,
-) -> list[tuple[int, int]]:
-    if len(headers) < 2 or len(headers) % 2 != 0:
-        return []
-    pairs: list[tuple[int, int]] = []
-    identities: list[str] = []
-    for index in range(0, len(headers), 2):
-        x_header = str(headers[index]).strip()
-        y_header = str(headers[index + 1]).strip()
-        if not x_header.endswith(x_suffix) or not y_header.endswith(y_suffix):
-            return []
-        x_identity = x_header[: -len(x_suffix)].strip()
-        y_identity = y_header[: -len(y_suffix)].strip()
-        if not x_identity or x_identity != y_identity:
-            return []
-        identities.append(x_identity.casefold())
-        pairs.append((index + 1, index + 2))
-    if len(identities) != len(set(identities)):
-        return []
-    return pairs
-
-
-def _legacy_shared_x_pairs(
-    headers: list[str],
-    *,
-    x_headers: set[str],
-) -> list[tuple[int, int]]:
-    if len(headers) < 2 or str(headers[0]).strip().casefold() not in x_headers:
-        return []
-    y_headers = [str(value).strip() for value in headers[1:]]
-    if any(not value for value in y_headers) or len(
-        {value.casefold() for value in y_headers}
-    ) != len(y_headers):
-        return []
-    return [(1, index) for index in range(2, len(headers) + 1)]
-
-
-def _xrd_plotted_y_headers(product: ProductContext, headers: list[str]) -> list[tuple[int, str]]:
-    return [
-        (index, str(header).strip())
-        for index, header in enumerate(headers[1:], start=1)
-        if str(header).strip()
-    ]
-
-
-def _apply_adaptive_epr_data_axis_range(
-    operations: object,
-    graph_name: str,
-    product: ProductContext,
-    *,
-    reference_style_snapshot: dict[str, object],
-    style: ResolvedPlotStyle,
-) -> dict[str, object]:
-    set_axis_range = getattr(operations, "set_axis_range", None)
-    if not callable(set_axis_range):
-        return {"applied": False, "reason": "set_axis_range_unavailable"}
-    try:
-        headers, rows = _read_processed_csv(product.processed_data)
-    except (OSError, ValueError) as exc:
-        return {"applied": False, "reason": f"epr_processed_data_unavailable: {exc}"}
-    pairs = _processed_csv_plot_pairs(product, headers)
-    series = _photocurrent_xy_series(rows, pairs)
-    if not pairs or len(series) != len(pairs):
-        return {"applied": False, "reason": "epr_current_xy_series_unavailable"}
-    x_values = [value for x_series, _ in series for value in x_series]
-    y_values = [value for _, y_series in series for value in y_series]
-    x_data_min, x_data_max = min(x_values), max(x_values)
-    y_data_min, y_data_max = min(y_values), max(y_values)
-    if x_data_max <= x_data_min or y_data_max <= y_data_min:
-        return {"applied": False, "reason": "epr_current_xy_bounds_invalid"}
-
-    layout = reference_style_snapshot.get("layout_values")
-    template_x_from = _snapshot_axis_value(layout, "layer.x.from")
-    template_x_to = _snapshot_axis_value(layout, "layer.x.to")
-    template_y_from = _snapshot_axis_value(layout, "layer.y.from")
-    template_y_to = _snapshot_axis_value(layout, "layer.y.to")
-    if None in {template_x_from, template_x_to, template_y_from, template_y_to}:
-        return {"applied": False, "reason": "epr_reference_axis_contract_unavailable"}
-    if template_x_to <= template_x_from or template_y_to <= template_y_from:
-        return {"applied": False, "reason": "epr_reference_axis_contract_invalid"}
-
-    x_span = x_data_max - x_data_min
-    x_padding = max(x_span * 0.02, 1e-9)
-    x_from = x_data_min - x_padding
-    x_to = x_data_max + x_padding
-    y_contract_contains_current = (
-        y_data_min >= float(template_y_from)
-        and y_data_max <= float(template_y_to)
-    )
-    if y_contract_contains_current:
-        y_from, y_to = float(template_y_from), float(template_y_to)
-        y_decision = "reviewed_range_preserved"
-    else:
-        y_span = y_data_max - y_data_min
-        y_padding = max(y_span * 0.08, 1.0)
-        y_from, y_to = y_data_min - y_padding, y_data_max + y_padding
-        y_decision = "current_data_padded"
-
-    result = set_axis_range(
-        graph_name,
-        x_min=x_from,
-        x_max=x_to,
-        y_min=y_from,
-        y_max=y_to,
-    )
-    if not getattr(result, "ok", False):
-        return {"applied": False, "reason": getattr(result, "message", "set_axis_range_failed")}
-
-    title_position = _position_adaptive_epr_axis_titles(
-        operations,
-        graph_name,
-        product.x_label,
-        product.y_label,
-        reference_style_snapshot,
-        style,
-    )
-    if not title_position.get("applied"):
-        return {
-            "applied": False,
-            "reason": "epr_axis_title_page_geometry_restore_failed",
-            "axis_title_policy": title_position,
-        }
-    return {
-        "applied": True,
-        "method": "current_epr_bounds_with_reviewed_y_range_when_nonclipping",
-        "range_changed": True,
-        "x_min": x_from,
-        "x_max": x_to,
-        "y_min": y_from,
-        "y_max": y_to,
-        "current_x_min": x_data_min,
-        "current_x_max": x_data_max,
-        "current_y_min": y_data_min,
-        "current_y_max": y_data_max,
-        "y_range_decision": y_decision,
-        "axis_title_policy": title_position,
-    }
-
-
-def _position_adaptive_epr_axis_titles(
-    operations: object,
-    graph_name: str,
-    x_label: str,
-    y_label: str,
-    style_snapshot: dict[str, object],
-    style: ResolvedPlotStyle,
-) -> dict[str, object]:
-    positioned = _position_adaptive_xrd_axis_titles(
-        operations,
-        graph_name,
-        x_label,
-        y_label,
-        style_snapshot,
-        style,
-    )
-    if not positioned.get("applied"):
-        return positioned
-    saved_positions = style_snapshot.get("graph_object_positions")
-    if not isinstance(saved_positions, dict):
-        return {"applied": False, "reason": "epr_reviewed_axis_title_geometry_missing"}
-    restored: dict[str, object] = {}
-    for object_name in ("XB", "YL"):
-        geometry = saved_positions.get(object_name)
-        if not isinstance(geometry, dict):
-            return {
-                "applied": False,
-                "reason": "epr_reviewed_axis_title_geometry_missing",
-                "object_name": object_name,
-            }
-        result = _restore_graph_object_geometry(
-            operations,
-            graph_name,
-            object_name,
-            geometry,
-        )
-        if not result.get("applied"):
-            return {
-                "applied": False,
-                "reason": "epr_reviewed_axis_title_geometry_restore_failed",
-                "object_name": object_name,
-                "geometry_restore": result,
-            }
-        restored[object_name] = result
-    refreshed = operations.run_labtalk(
-        f'win -a "{quote_labtalk(graph_name)}"; doc -uw;'
-    )
-    if not getattr(refreshed, "ok", False):
-        return {"applied": False, "reason": "epr_axis_title_geometry_refresh_failed"}
-    return {
-        **positioned,
-        "method": "origin_native_axis_titles_with_exact_reviewed_epr_page_geometry",
-        "reviewed_geometry_restored": restored,
-    }
-
-
-def _apply_adaptive_epr_direct_labels(
-    operations: object,
-    graph_name: str,
-    product: ProductContext,
-    snapshot: dict[str, object],
-    rows: list[list[object]],
-    plot_pairs: list[tuple[int, int]],
-    axis_policy: dict[str, object],
-) -> dict[str, object]:
-    entries = [str(value).strip() for value in _plain_text_legend_entries(product)]
-    if not entries or any(not value for value in entries) or len(
-        {value.casefold() for value in entries}
-    ) != len(entries):
-        return {"applied": False, "reason": "epr_current_labels_must_be_nonempty_and_unique"}
-    if len(entries) != len(plot_pairs):
-        return {
-            "applied": False,
-            "reason": "epr_current_label_plot_count_mismatch",
-            "label_count": len(entries),
-            "plot_count": len(plot_pairs),
-        }
-    series = _photocurrent_xy_series(rows, plot_pairs)
-    if len(series) != len(plot_pairs):
-        return {"applied": False, "reason": "epr_current_xy_series_unavailable"}
-    contract = snapshot.get("adaptive_direct_label_contract")
-    if not isinstance(contract, dict):
-        return {"applied": False, "reason": "epr_direct_label_contract_missing"}
-    font_name = str(contract.get("font_name") or "Arial")
-    font_size = int(_finite_float(contract.get("font_size")) or 28)
-    specs: list[dict[str, object]] = []
-    positioning = ""
-    if len(entries) == int(contract.get("fixed_reference_count") or 0):
-        fixed_positions = contract.get("fixed_page_positions")
-        if not isinstance(fixed_positions, dict):
-            return {"applied": False, "reason": "epr_fixed_direct_label_positions_missing"}
-        for index, entry in enumerate(entries, start=1):
-            name = f"DL{index}"
-            geometry = fixed_positions.get(name)
-            if not isinstance(geometry, dict):
-                return {"applied": False, "reason": f"epr_fixed_direct_label_position_missing:{name}"}
-            left = _finite_float(geometry.get("left"))
-            top = _finite_float(geometry.get("top"))
-            if left is None or top is None:
-                return {"applied": False, "reason": f"epr_fixed_direct_label_position_invalid:{name}"}
-            specs.append(
-                {
-                    "name": name,
-                    "text": origin_bold_text(entry),
-                    "left": left,
-                    "top": top,
-                    "font_name": font_name,
-                    "font_size": font_size,
-                }
-            )
-        positioning = "reviewed_page_geometry_for_three_reference_roles"
-    else:
-        x_from = _finite_float(axis_policy.get("x_min"))
-        x_to = _finite_float(axis_policy.get("x_max"))
-        y_from = _finite_float(axis_policy.get("y_min"))
-        y_to = _finite_float(axis_policy.get("y_max"))
-        if None in {x_from, x_to, y_from, y_to} or x_to <= x_from or y_to <= y_from:
-            return {"applied": False, "reason": "epr_adaptive_axis_bounds_unavailable_for_labels"}
-        x_fraction = _finite_float(contract.get("variable_x_fraction")) or 0.82
-        y_offset_fraction = _finite_float(contract.get("variable_y_offset_fraction")) or 0.025
-        x_anchor = x_from + min(0.92, max(0.60, x_fraction)) * (x_to - x_from)
-        y_span = y_to - y_from
-        for index, (entry, (x_values, y_values)) in enumerate(zip(entries, series), start=1):
-            nearest_count = max(16, min(96, len(x_values) // 20))
-            nearest_indices = heapq.nsmallest(
-                nearest_count,
-                range(len(x_values)),
-                key=lambda item: (abs(x_values[item] - x_anchor), item),
-            )
-            label_y = median(y_values[item] for item in nearest_indices) + y_offset_fraction * y_span
-            label_y = min(y_to - 0.06 * y_span, max(y_from + 0.06 * y_span, label_y))
-            specs.append(
-                {
-                    "name": f"DL{index}",
-                    "text": origin_bold_text(entry),
-                    "x": x_anchor,
-                    "y": label_y,
-                    "font_name": font_name,
-                    "font_size": font_size,
-                }
-            )
-        positioning = "current_curve_nearest_x_median_layer_scale_anchor"
-    visibility_results = []
-    for index in range(1, len(entries) + 1):
-        result = operations.run_labtalk(
-            f'win -a "{quote_labtalk(graph_name)}"; layer.plot{index}.show=1;'
-        )
-        if not getattr(result, "ok", False):
-            return {"applied": False, "reason": f"epr_current_plot_visibility_failed:{index}"}
-        visibility_results.append(index)
-    replaced = operations.replace_graph_direct_labels(
-        graph_name,
-        specs,
-        remove_names=[f"DL{index}" for index in range(1, max(32, len(entries)) + 1)],
-        hide_legend=True,
-    )
-    if not getattr(replaced, "ok", False):
-        return {
-            "applied": False,
-            "reason": getattr(replaced, "message", "epr_native_direct_label_replace_failed"),
-        }
-    removed_auto_legend = operations.run_labtalk(
-        f'win -a "{quote_labtalk(graph_name)}"; '
-        "label -r Legend;"
-    )
-    if not getattr(removed_auto_legend, "ok", False):
-        return {"applied": False, "reason": "epr_auto_legend_remove_failed"}
-    return {
-        "applied": True,
-        "method": "origin_native_current_data_direct_labels_without_legend",
-        "positioning": positioning,
-        "entries": entries,
-        "object_names": [f"DL{index}" for index in range(1, len(entries) + 1)],
-        "all_current_plots_visible": True,
-        "visible_plot_indices": visibility_results,
-        "legend_hidden": True,
-        "auto_legend_removed_to_match_reviewed_epr_graph": True,
-        "native_objects": getattr(replaced, "payload", {}).get("objects", []),
-    }
-
-
-def _apply_xps_non_in_situ_data_axis_range(
-    operations: object,
-    graph_name: str,
-    product: ProductContext,
-    *,
-    reference_style_snapshot: dict[str, object] | None,
-    reference_data_snapshot: dict[str, object] | None,
-) -> dict[str, object]:
-    set_axis_range = getattr(operations, "set_axis_range", None)
-    if not callable(set_axis_range):
-        return {"applied": False, "reason": "set_axis_range_unavailable"}
-    same_data = _uvvis_current_data_matches_reference(
-        product,
-        reference_data_snapshot,
-    )
-    layout = (
-        reference_style_snapshot.get("layout_values")
-        if isinstance(reference_style_snapshot, dict)
-        else None
-    )
-    if same_data.get("matches"):
-        required = {
-            key: _snapshot_axis_value(layout, key)
-            for key in (
-                "layer.x.from",
-                "layer.x.to",
-                "layer.y.from",
-                "layer.y.to",
-            )
-        }
-        if all(value is not None for value in required.values()):
-            return {
-                "applied": True,
-                "method": "xps_non_in_situ_reference_data_match_preserves_template_axes",
-                "decision": "template_preserved",
-                "range_changed": False,
-                "same_data_reference_match": same_data,
-                **required,
-            }
-    try:
-        headers, rows = _read_processed_csv(product.processed_data)
-    except (OSError, ValueError) as exc:
-        return {"applied": False, "reason": f"processed_data_unavailable: {exc}"}
-    pairs = _processed_csv_plot_pairs(product, headers)
-    x_values = [
-        value
-        for x_col, _y_col in pairs
-        for row in rows
-        if (value := _finite_numeric_value(row[x_col - 1])) is not None
-    ]
-    y_values = [
-        value
-        for _x_col, y_col in pairs
-        for row in rows
-        if (value := _finite_numeric_value(row[y_col - 1])) is not None
-    ]
-    if not x_values or not y_values:
-        return {"applied": False, "reason": "xps_non_in_situ_csv_bounds_unavailable"}
-    x_low, x_high = min(x_values), max(x_values)
-    y_low, y_high = min(y_values), max(y_values)
-    if x_high <= x_low or y_high <= y_low:
-        return {"applied": False, "reason": "xps_non_in_situ_csv_bounds_invalid"}
-    x_padding = (x_high - x_low) * 0.04
-    y_padding = (y_high - y_low) * 0.16
-    x_from, x_to = x_high + x_padding, x_low - x_padding
-    y_from, y_to = y_low - y_padding, y_high + y_padding
-    result = set_axis_range(
-        graph_name,
-        x_min=x_from,
-        x_max=x_to,
-        y_min=y_from,
-        y_max=y_to,
-    )
-    if not getattr(result, "ok", False):
-        return {"applied": False, "reason": getattr(result, "message", "set_axis_range_failed")}
-    return {
-        "applied": True,
-        "method": "xps_non_in_situ_changed_data_bounds_with_descending_binding_energy_axis",
-        "decision": "adaptive_xy",
-        "range_changed": True,
-        "same_data_reference_match": same_data,
-        "x_min": x_from,
-        "x_max": x_to,
-        "y_min": y_from,
-        "y_max": y_to,
-        "sample_count": (len(headers) - 1) // 9,
-    }
-
-
-def _apply_embedded_snapshot_data_axis_range(
-    operations: object,
-    graph_name: str,
-    product: ProductContext,
-    *,
-    reference_style_snapshot: dict[str, object] | None = None,
-    reference_data_snapshot: dict[str, object] | None = None,
-) -> dict[str, object]:
-    set_axis_range = getattr(operations, "set_axis_range", None)
-    if not callable(set_axis_range):
-        return {"applied": False, "reason": "set_axis_range_unavailable"}
-    if product.product_key == "XRD":
-        try:
-            headers, _rows = _read_processed_csv(product.processed_data)
-        except Exception:
-            headers = []
-        y_columns = tuple(
-            index
-            for index, header in _xrd_plotted_y_headers(product, headers)
-            if not is_template_xrd_reference_stick_header(str(header))
-        )
-        has_reference_sticks = any(
-            is_template_xrd_reference_stick_header(str(header))
-            for _index, header in _xrd_plotted_y_headers(product, headers)
-        )
-        if not y_columns:
-            return {"applied": False, "reason": "xrd_sample_columns_unavailable"}
-        y_min, y_max = _csv_bounds_for_columns(product.processed_data, y_columns)
-        if y_min is None or y_max is None:
-            return {"applied": False, "reason": "csv_bounds_unavailable"}
-        y_from, y_to = _padded_axis_bounds(y_min, y_max, zero_floor=True)
-        if has_reference_sticks:
-            span = max(y_max - y_min, 1.0)
-            y_to = max(y_to, y_max + max(2.4, span * 0.54))
-        result = set_axis_range(graph_name, y_min=y_from, y_max=y_to)
-        if not getattr(result, "ok", False):
-            return {"applied": False, "reason": getattr(result, "message", "set_axis_range_failed")}
-        return {
-            "applied": True,
-            "method": "xrd_normalized_offset_bounds_after_embedded_template_style",
-            "y_min": y_from,
-            "y_max": y_to,
-            "source_y_min": y_min,
-            "source_y_max": y_max,
-            "sample_column_count": len(y_columns),
-            "reference_sticks_present": has_reference_sticks,
-        }
-    if product.product_key == "BET":
-        return _apply_bet_data_axis_range(
-            operations,
-            graph_name,
-            product,
-            set_axis_range=set_axis_range,
-            reference_style_snapshot=reference_style_snapshot,
-            reference_data_snapshot=reference_data_snapshot,
-        )
-    if product.product_key == "photocurrent":
-        try:
-            headers, rows = _read_processed_csv(product.processed_data)
-        except (OSError, ValueError) as exc:
-            return {
-                "applied": False,
-                "reason": f"photocurrent_processed_data_unavailable: {exc}",
-            }
-        pairs = _processed_csv_plot_pairs(product, headers)
-        current_series = _photocurrent_xy_series(rows, pairs)
-        if not pairs or len(current_series) != len(pairs):
-            return {"applied": False, "reason": "photocurrent_xy_pairs_unavailable"}
-        reference_series = _photocurrent_reference_xy_series(reference_data_snapshot)
-        if not reference_series:
-            return {
-                "applied": False,
-                "reason": "photocurrent_reference_data_snapshot_unavailable",
-            }
-        layout = (
-            reference_style_snapshot.get("layout_values")
-            if isinstance(reference_style_snapshot, dict)
-            else None
-        )
-        template_x_from = _snapshot_axis_value(layout, "layer.x.from")
-        template_x_to = _snapshot_axis_value(layout, "layer.x.to")
-        template_y_from = _snapshot_axis_value(layout, "layer.y.from")
-        template_y_to = _snapshot_axis_value(layout, "layer.y.to")
-        if (
-            template_x_from is None
-            or template_x_to is None
-            or template_y_from is None
-            or template_y_to is None
-            or template_x_to <= template_x_from
-            or template_y_to <= template_y_from
-        ):
-            return {
-                "applied": False,
-                "reason": "photocurrent_reference_axis_range_unavailable",
-            }
-
-        same_x = _photocurrent_axis_series_match(current_series, reference_series, axis="x")
-        same_y = _photocurrent_axis_series_match(current_series, reference_series, axis="y")
-        current_x_values = [value for series in current_series for value in series[0]]
-        current_y_values = [value for series in current_series for value in series[1]]
-        x_min, x_max = min(current_x_values), max(current_x_values)
-        y_min, y_max = min(current_y_values), max(current_y_values)
-
-        if same_x and same_y:
-            return {
-                "applied": True,
-                "method": "photocurrent_reference_data_match_preserves_template_axes",
-                "decision": "template_preserved",
-                "range_changed": False,
-                "x_data_matches_reference": True,
-                "y_data_matches_reference": True,
-                "x_min": template_x_from,
-                "x_max": template_x_to,
-                "y_min": template_y_from,
-                "y_max": template_y_to,
-                "source_x_min": x_min,
-                "source_x_max": x_max,
-                "source_y_min": y_min,
-                "source_y_max": y_max,
-                "series_count": len(current_series),
-                "axis_titles_recentered": False,
-            }
-
-        x_from: float | None = None
-        x_to: float | None = None
-        y_from: float | None = None
-        y_to: float | None = None
-        if not same_x:
-            x_from, x_to = _padded_axis_bounds(x_min, x_max, zero_floor=x_min >= 0)
-        if not same_y:
-            y_from, y_to = _padded_axis_bounds(y_min, y_max)
-        result = set_axis_range(
-            graph_name,
-            x_min=x_from,
-            x_max=x_to,
-            y_min=y_from,
-            y_max=y_to,
-        )
-        if not getattr(result, "ok", False):
-            return {"applied": False, "reason": getattr(result, "message", "set_axis_range_failed")}
-        title_centered = False
-        if hasattr(operations, "run_labtalk"):
-            recenter_commands: list[str] = []
-            if not same_x:
-                recenter_commands.append("xb.x=(layer.x.from+layer.x.to)/2;")
-            if not same_y:
-                recenter_commands.append("yl.y=(layer.y.from+layer.y.to)/2;")
-            centered = operations.run_labtalk(
-                f'win -a "{quote_labtalk(graph_name)}"; '
-                + " ".join(recenter_commands)
-            )
-            title_centered = bool(getattr(centered, "ok", False))
-        if not title_centered:
-            return {
-                "applied": False,
-                "reason": "photocurrent_axis_title_recentering_failed",
-            }
-        return {
-            "applied": True,
-            "method": "photocurrent_changed_axes_use_current_data_bounds_after_reviewed_style",
-            "decision": (
-                "adaptive_xy"
-                if not same_x and not same_y
-                else "adaptive_x"
-                if not same_x
-                else "adaptive_y"
-            ),
-            "range_changed": True,
-            "x_data_matches_reference": same_x,
-            "y_data_matches_reference": same_y,
-            "x_min": template_x_from if same_x else x_from,
-            "x_max": template_x_to if same_x else x_to,
-            "y_min": template_y_from if same_y else y_from,
-            "y_max": template_y_to if same_y else y_to,
-            "source_x_min": x_min,
-            "source_x_max": x_max,
-            "source_y_min": y_min,
-            "source_y_max": y_max,
-            "series_count": len(current_series),
-            "axis_titles_recentered": True,
-        }
-    if product.product_key == "PL":
-        try:
-            headers, rows = _read_processed_csv(product.processed_data)
-        except (OSError, ValueError) as exc:
-            return {"applied": False, "reason": f"pl_processed_data_unavailable: {exc}"}
-        pairs = _processed_csv_plot_pairs(product, headers)
-        current_series = _shared_x_contiguous_y_series(rows, pairs)
-        if not pairs or len(current_series) != len(pairs):
-            return {"applied": False, "reason": "pl_xy_pairs_unavailable"}
-        x_values = [value for series in current_series for value in series[0]]
-        y_values = [value for series in current_series for value in series[1]]
-        x_min, x_max = min(x_values), max(x_values)
-        y_min, y_max = min(y_values), max(y_values)
-        layout = (
-            reference_style_snapshot.get("layout_values")
-            if isinstance(reference_style_snapshot, dict)
-            else None
-        )
-        template_x_from = _snapshot_axis_value(layout, "layer.x.from")
-        template_x_to = _snapshot_axis_value(layout, "layer.x.to")
-        template_y_from = _snapshot_axis_value(layout, "layer.y.from")
-        template_y_to = _snapshot_axis_value(layout, "layer.y.to")
-        template_valid = (
-            template_x_from is not None
-            and template_x_to is not None
-            and template_y_from is not None
-            and template_y_to is not None
-            and template_x_from < template_x_to
-            and template_y_from < template_y_to
-        )
-        x_inside = bool(
-            template_valid
-            and template_x_from <= x_min
-            and x_max <= template_x_to
-        )
-        y_inside = bool(
-            template_valid
-            and template_y_from <= y_min
-            and y_max <= template_y_to
-        )
-        if x_inside and y_inside:
-            return {
-                "applied": True,
-                "method": "pl_current_data_inside_reviewed_axis_bounds",
-                "decision": "template_preserved",
-                "range_changed": False,
-                "x_min": template_x_from,
-                "x_max": template_x_to,
-                "y_min": template_y_from,
-                "y_max": template_y_to,
-                "source_x_min": x_min,
-                "source_x_max": x_max,
-                "source_y_min": y_min,
-                "source_y_max": y_max,
-                "series_count": len(current_series),
-            }
-        x_from, x_to = (
-            (None, None)
-            if x_inside
-            else _padded_axis_bounds(x_min, x_max)
-        )
-        y_from, y_to = (
-            (None, None)
-            if y_inside
-            else _padded_axis_bounds(y_min, y_max, zero_floor=y_min >= 0)
-        )
-        result = set_axis_range(
-            graph_name,
-            x_min=x_from,
-            x_max=x_to,
-            y_min=y_from,
-            y_max=y_to,
-        )
-        if not getattr(result, "ok", False):
-            return {"applied": False, "reason": getattr(result, "message", "set_axis_range_failed")}
-        commands: list[str] = []
-        if not x_inside:
-            commands.append("xb.x=(layer.x.from+layer.x.to)/2;")
-        if not y_inside:
-            commands.append("yl.y=(layer.y.from+layer.y.to)/2;")
-        centered = operations.run_labtalk(
-            f'win -a "{quote_labtalk(graph_name)}"; ' + " ".join(commands)
-        )
-        if not getattr(centered, "ok", False):
-            return {"applied": False, "reason": "pl_axis_title_recentering_failed"}
-        return {
-            "applied": True,
-            "method": "pl_current_data_bounds_after_reviewed_style",
-            "decision": (
-                "adaptive_xy"
-                if not x_inside and not y_inside
-                else "adaptive_x"
-                if not x_inside
-                else "adaptive_y"
-            ),
-            "range_changed": True,
-            "x_min": template_x_from if x_inside else x_from,
-            "x_max": template_x_to if x_inside else x_to,
-            "y_min": template_y_from if y_inside else y_from,
-            "y_max": template_y_to if y_inside else y_to,
-            "source_x_min": x_min,
-            "source_x_max": x_max,
-            "source_y_min": y_min,
-            "source_y_max": y_max,
-            "series_count": len(current_series),
-        }
-    if product.product_key in {"UV-vis DRS", "Tauc", "EPR"}:
-        try:
-            headers, rows = _read_processed_csv(product.processed_data)
-        except (OSError, ValueError) as exc:
-            return {"applied": False, "reason": f"processed_data_unavailable: {exc}"}
-        pairs = _processed_csv_plot_pairs(product, headers)
-        x_values = [
-            value
-            for x_col, _y_col in pairs
-            for row in rows
-            if (value := _finite_numeric_value(row[x_col - 1] if x_col - 1 < len(row) else None)) is not None
-        ]
-        y_values = [
-            value
-            for _x_col, y_col in pairs
-            for row in rows
-            if (value := _finite_numeric_value(row[y_col - 1] if y_col - 1 < len(row) else None)) is not None
-        ]
-        if not x_values or not y_values:
-            return {"applied": False, "reason": "csv_xy_bounds_unavailable"}
-        x_min, x_max = min(x_values), max(x_values)
-        if x_max <= x_min:
-            return {"applied": False, "reason": "csv_x_bounds_invalid"}
-        if product.product_key == "EPR":
-            y_from = y_to = None
-            result = set_axis_range(graph_name, x_min=x_min, x_max=x_max)
-        else:
-            y_from, y_to = _padded_axis_bounds(min(y_values), max(y_values), zero_floor=True)
-            result = set_axis_range(
-                graph_name,
-                x_min=x_min,
-                x_max=x_max,
-                y_min=y_from,
-                y_max=y_to,
-            )
-        if not getattr(result, "ok", False):
-            return {"applied": False, "reason": getattr(result, "message", "set_axis_range_failed")}
-        return {
-            "applied": True,
-            "method": (
-                "uvvis_current_xy_bounds_after_reviewed_style"
-                if product.product_key in {"UV-vis DRS", "Tauc"}
-                else "epr_verified_field_bounds_after_legacy_style_geometry"
-            ),
-            "x_min": x_min,
-            "x_max": x_max,
-            "y_min": y_from,
-            "y_max": y_to,
-        }
-    if product.product_key != "EIS":
-        return {"applied": False, "reason": "not_required_for_product"}
-    try:
-        headers, _rows = _read_processed_csv(product.processed_data)
-    except Exception:
-        headers = []
-    x_columns = tuple(range(0, len(headers), 2))
-    y_columns = tuple(range(1, len(headers), 2))
-    x_min, x_max = _csv_bounds_for_columns(product.processed_data, x_columns)
-    y_min, y_max = _csv_bounds_for_columns(product.processed_data, y_columns)
-    if x_min is None or x_max is None or y_min is None or y_max is None:
-        return {"applied": False, "reason": "csv_bounds_unavailable"}
-    x_from, x_to = _padded_axis_bounds(x_min, x_max, zero_floor=True)
-    y_from, y_to = _padded_axis_bounds(y_min, y_max, zero_floor=True)
-    if y_max > 0:
-        x_to = max(x_to, y_max * 1.75)
-    # Keep the reviewed template's Nyquist frame proportions (reference
-    # 0-35 x 0-22 kOhm) so the semicircles leave the template's legend corner
-    # free; the range is only ever widened to the template ratio.
-    reference_layout = (
-        dict(reference_style_snapshot.get("layout_values") or {})
-        if isinstance(reference_style_snapshot, dict)
-        else {}
-    )
-    ref_x_span = ref_y_span = None
-    ref_bounds = [
-        _snapshot_axis_value(reference_layout, f"layer.{axis}.{end}")
-        for axis in ("x", "y")
-        for end in ("from", "to")
-    ]
-    if None not in ref_bounds and ref_bounds[1] > ref_bounds[0] and ref_bounds[3] > ref_bounds[2]:
-        ref_x_span = ref_bounds[1] - ref_bounds[0]
-        ref_y_span = ref_bounds[3] - ref_bounds[2]
-    if ref_x_span and ref_y_span:
-        y_to = max(y_to, y_from + (x_to - x_from) * ref_y_span / ref_x_span)
-    result = set_axis_range(graph_name, x_min=x_from, x_max=x_to, y_min=y_from, y_max=y_to)
-    if not getattr(result, "ok", False):
-        return {"applied": False, "reason": getattr(result, "message", "set_axis_range_failed")}
-    # The reviewed template stores ohms and divides tick labels by 1000 to
-    # show kOhm; products write kOhm columns, so the ticks must not divide again.
-    divisor = operations.run_labtalk(
-        f'win -a "{quote_labtalk(graph_name)}"; layer.x.label.divideBy=1; layer.y.label.divideBy=1;'
-    )
-    if not getattr(divisor, "ok", False):
-        return {"applied": False, "reason": "eis_kohm_tick_divisor_reset_failed"}
-    return {
-        "applied": True,
-        "method": "eis_all_measured_overlay_bounds_after_embedded_template_style",
-        "x_min": x_from,
-        "x_max": x_to,
-        "y_min": y_from,
-        "y_max": y_to,
-        "tick_label_divide_by": 1,
-        "template_aspect_ratio_applied": bool(ref_x_span and ref_y_span),
-    }
-
-
-def _apply_bet_data_axis_range(
-    operations: object,
-    graph_name: str,
-    product: ProductContext,
-    *,
-    set_axis_range: object,
-    reference_style_snapshot: dict[str, object] | None,
-    reference_data_snapshot: dict[str, object] | None,
-) -> dict[str, object]:
-    try:
-        headers, rows = _read_processed_csv(product.processed_data)
-    except (OSError, ValueError) as exc:
-        return {
-            "applied": False,
-            "reason": f"bet_processed_data_unavailable: {exc}",
-        }
-    pairs = _processed_csv_plot_pairs(product, headers)
-    current_series = _photocurrent_xy_series(rows, pairs)
-    if not pairs or len(current_series) != len(pairs):
-        return {"applied": False, "reason": "bet_xy_pairs_unavailable"}
-    reference_series = _photocurrent_reference_xy_series(reference_data_snapshot)
-    layout = (
-        reference_style_snapshot.get("layout_values")
-        if isinstance(reference_style_snapshot, dict)
-        else None
-    )
-    template_x_from = _snapshot_axis_value(layout, "layer.x.from")
-    template_x_to = _snapshot_axis_value(layout, "layer.x.to")
-    template_y_from = _snapshot_axis_value(layout, "layer.y.from")
-    template_y_to = _snapshot_axis_value(layout, "layer.y.to")
-    if (
-        template_x_from is None
-        or template_x_to is None
-        or template_y_from is None
-        or template_y_to is None
-        or template_x_to <= template_x_from
-        or template_y_to <= template_y_from
-    ):
-        return {"applied": False, "reason": "bet_reference_axis_range_unavailable"}
-
-    same_x = bool(reference_series) and _photocurrent_axis_series_match(
-        current_series,
-        reference_series,
-        axis="x",
-    )
-    same_y = bool(reference_series) and _photocurrent_axis_series_match(
-        current_series,
-        reference_series,
-        axis="y",
-    )
-    current_x_values = [value for series in current_series for value in series[0]]
-    current_y_values = [value for series in current_series for value in series[1]]
-    x_min, x_max = min(current_x_values), max(current_x_values)
-    y_min, y_max = min(current_y_values), max(current_y_values)
-    reference_x_contains_current = (
-        x_min >= template_x_from - 1e-12
-        and x_max <= template_x_to + 1e-12
-    )
-    change_x = not (same_x or reference_x_contains_current)
-    change_y = not same_y
-    if not change_x and not change_y:
-        return {
-            "applied": True,
-            "method": "bet_reference_data_match_preserves_template_axes",
-            "decision": "template_preserved",
-            "range_changed": False,
-            "x_data_matches_reference": same_x,
-            "y_data_matches_reference": same_y,
-            "x_min": template_x_from,
-            "x_max": template_x_to,
-            "y_min": template_y_from,
-            "y_max": template_y_to,
-            "source_x_min": x_min,
-            "source_x_max": x_max,
-            "source_y_min": y_min,
-            "source_y_max": y_max,
-            "series_count": len(current_series),
-            "axis_titles_recentered": False,
-        }
-
-    x_from: float | None = None
-    x_to: float | None = None
-    y_from: float | None = None
-    y_to: float | None = None
-    if change_x:
-        x_from, x_to = _padded_axis_bounds(
-            x_min,
-            x_max,
-            zero_floor=x_min >= 0,
-        )
-    if change_y:
-        y_from, y_to = _padded_axis_bounds(y_min, y_max)
-    result = set_axis_range(
-        graph_name,
-        x_min=x_from,
-        x_max=x_to,
-        y_min=y_from,
-        y_max=y_to,
-    )
-    if not getattr(result, "ok", False):
-        return {
-            "applied": False,
-            "reason": getattr(result, "message", "set_axis_range_failed"),
-        }
-    recenter_commands: list[str] = []
-    if change_x:
-        recenter_commands.append("xb.x=(layer.x.from+layer.x.to)/2;")
-    if change_y:
-        recenter_commands.append("yl.y=(layer.y.from+layer.y.to)/2;")
-    centered = operations.run_labtalk(
-        f'win -a "{quote_labtalk(graph_name)}"; '
-        + " ".join(recenter_commands)
-    )
-    if not getattr(centered, "ok", False):
-        return {
-            "applied": False,
-            "reason": "bet_axis_title_recentering_failed",
-        }
-    return {
-        "applied": True,
-        "method": "bet_current_data_bounds_after_reviewed_style",
-        "decision": (
-            "adaptive_xy"
-            if change_x and change_y
-            else "adaptive_x"
-            if change_x
-            else "adaptive_y"
-        ),
-        "range_changed": True,
-        "x_data_matches_reference": same_x,
-        "y_data_matches_reference": same_y,
-        "reference_x_range_contains_current": reference_x_contains_current,
-        "x_min": x_from if change_x else template_x_from,
-        "x_max": x_to if change_x else template_x_to,
-        "y_min": y_from if change_y else template_y_from,
-        "y_max": y_to if change_y else template_y_to,
-        "source_x_min": x_min,
-        "source_x_max": x_max,
-        "source_y_min": y_min,
-        "source_y_max": y_max,
-        "series_count": len(current_series),
-        "axis_titles_recentered": True,
-    }
-
-
-def _apply_saved_template_legend_anchor(
-    operations: object,
-    graph_name: str,
-    snapshot: dict[str, object],
-    *,
-    regenerate: bool = True,
-) -> dict[str, object]:
-    if not hasattr(operations, "run_labtalk"):
-        return {"applied": False, "reason": "run_labtalk_unavailable"}
-    layout = snapshot.get("layout_values") if isinstance(snapshot, dict) else None
-    audit = snapshot.get("audit_numeric_values") if isinstance(snapshot, dict) else None
-    legend_show = _snapshot_axis_value(audit, "legend.show")
-    if legend_show is None or abs(legend_show - 1.0) > 1e-9:
-        return {"applied": False, "reason": "saved_template_legend_not_visible"}
-    object_positions = (
-        snapshot.get("graph_object_positions")
-        if isinstance(snapshot, dict)
-        else None
-    )
-    legend_geometry: dict[str, object] | None = None
-    if isinstance(object_positions, dict):
-        for object_name, raw_geometry in object_positions.items():
-            if (
-                str(object_name).casefold() == "legend"
-                and isinstance(raw_geometry, dict)
-            ):
-                legend_geometry = raw_geometry
-                break
-    if legend_geometry is not None:
-        restored = _restore_graph_object_geometry(
-            operations,
-            graph_name,
-            "Legend",
-            legend_geometry,
-        )
-        if restored.get("applied"):
-            operations.run_labtalk(
-                f'win -a "{quote_labtalk(graph_name)}"; legend.show=1;'
-            )
-            return {
-                "applied": True,
-                "visible": True,
-                "method": "saved_template_native_object_geometry",
-                "geometry": restored.get("geometry"),
-                "saved_geometry": restored.get("saved_geometry"),
-                "position_restored": restored.get("position_restored"),
-                "size_restored": restored.get("size_restored"),
-            }
-    x_from = _snapshot_axis_value(layout, "layer.x.from")
-    x_to = _snapshot_axis_value(layout, "layer.x.to")
-    y_from = _snapshot_axis_value(layout, "layer.y.from")
-    y_to = _snapshot_axis_value(layout, "layer.y.to")
-    legend_x = _snapshot_axis_value(layout, "legend.x")
-    legend_y = _snapshot_axis_value(layout, "legend.y")
-    if None in {x_from, x_to, y_from, y_to, legend_x, legend_y}:
-        return {"applied": False, "reason": "saved_template_legend_coordinates_unavailable"}
-    x_span = float(x_to) - float(x_from)
-    y_span = float(y_to) - float(y_from)
-    if abs(x_span) <= 1e-12 or abs(y_span) <= 1e-12:
-        return {"applied": False, "reason": "saved_template_axis_span_invalid"}
-    x_fraction = (float(legend_x) - float(x_from)) / x_span
-    y_fraction = (float(legend_y) - float(y_from)) / y_span
-    if not (math.isfinite(x_fraction) and math.isfinite(y_fraction)):
-        return {"applied": False, "reason": "saved_template_legend_fraction_invalid"}
-    x_fraction = min(0.95, max(0.05, x_fraction))
-    y_fraction = min(0.95, max(0.05, y_fraction))
-    regenerate_command = "legend -r; " if regenerate else ""
-    operations.run_labtalk(
-        f'win -a "{quote_labtalk(graph_name)}"; '
-        f"{regenerate_command}legend.show=1; "
-        f"legend.x = layer.x.from + {x_fraction:.8g} * (layer.x.to - layer.x.from); "
-        f"legend.y = layer.y.from + {y_fraction:.8g} * (layer.y.to - layer.y.from);"
-    )
-    return {
-        "applied": True,
-        "visible": True,
-        "method": (
-            "saved_template_fractional_anchor_before_plain_text_replacement"
-            if regenerate
-            else "saved_template_fractional_anchor_without_legend_regeneration"
-        ),
-        "x_fraction": x_fraction,
-        "y_fraction": y_fraction,
-        "saved_x": legend_x,
-        "saved_y": legend_y,
-    }
-
-
-def _restore_graph_object_geometry(
-    operations: object,
-    graph_name: str,
-    object_name: str,
-    geometry: dict[str, object],
-) -> dict[str, object]:
-    app = getattr(operations, "app", None)
-    if app is None:
-        return {"applied": False, "reason": "origin_app_unavailable"}
-    values: dict[str, int] = {}
-    for key in ("left", "top", "width", "height"):
-        value = _finite_float(geometry.get(key))
-        if value is None:
-            return {
-                "applied": False,
-                "reason": "saved_template_object_geometry_incomplete",
-                "missing": key,
-            }
-        values[key] = int(round(value))
-    try:
-        layer = (
-            app.FindGraphLayer(f"[{graph_name}]Layer1")
-            or app.FindGraphLayer(f"[{graph_name}]1")
-            or app.FindGraphLayer(graph_name)
-        )
-    except Exception:
-        return {"applied": False, "reason": "graph_layer_unavailable"}
-    if not layer:
-        return {"applied": False, "reason": "graph_layer_unavailable"}
-    graph_object = _find_origin_graph_object(layer, object_name)
-    if graph_object is None:
-        return {"applied": False, "reason": "graph_object_unavailable"}
-    try:
-        graph_object.Left = values["left"]
-        graph_object.Top = values["top"]
-        graph_object.Width = values["width"]
-        graph_object.Height = values["height"]
-        actual = {
-            "left": int(round(float(graph_object.Left))),
-            "top": int(round(float(graph_object.Top))),
-            "width": int(round(float(graph_object.Width))),
-            "height": int(round(float(graph_object.Height))),
-        }
-    except Exception as exc:
-        return {
-            "applied": False,
-            "reason": "graph_object_geometry_restore_failed",
-            "message": str(exc),
-        }
-    position_keys = ("left", "top")
-    position_matches = all(actual[key] == values[key] for key in position_keys)
-    if not position_matches:
-        return {
-            "applied": False,
-            "reason": "graph_object_position_readback_mismatch",
-            "expected": values,
-            "actual": actual,
-        }
-    size_matches = all(actual[key] == values[key] for key in ("width", "height"))
-    return {
-        "applied": True,
-        "method": "origin_native_graph_object_geometry",
-        "geometry": actual,
-        "saved_geometry": values,
-        "position_restored": True,
-        # Origin auto-sizes native text objects from their current text.  A
-        # shortened dynamic legend therefore legitimately rejects the saved
-        # width/height while still preserving the reviewed Left/Top anchor.
-        "size_restored": size_matches,
-    }
-
-
-def _update_template_native_legend(
-    operations: object,
-    graph_name: str,
-    entries: list[str],
-    style: ResolvedPlotStyle,
-) -> None:
-    result = _origin_operations_mod.update_native_legend(operations, graph_name, entries)
-    if not getattr(result, "ok", False):
-        raise RuntimeError(getattr(result, "message", "native legend update failed"))
-    _style_graph_object(
-        operations, graph_name, "Legend", font_name=style.font_family,
-        font_size=int(style.legend_font_size), color=1,
-    )
-
-
-def _apply_xrd_template_plain_legend_labels(
-    operations: object,
-    graph_name: str,
-    product: ProductContext,
-    entries: list[str],
-    style: ResolvedPlotStyle,
-) -> dict[str, object]:
-    if product.product_key != "XRD" or not entries or not hasattr(operations, "run_labtalk"):
-        return {"applied": False, "reason": "not_xrd_or_no_entries"}
-    labels: list[str] = []
-    seen: set[str] = set()
-    for entry in entries:
-        label = _xrd_plain_label_text(entry)
-        key = re.sub(r"\\[A-Za-z]+\(|\)|\s+", "", label).casefold()
-        if not label or key in seen:
-            continue
-        seen.add(key)
-        labels.append(label)
-    if not labels:
-        return {"applied": False, "reason": "no_clean_labels"}
-    font_name = style.font_family or "Arial"
-    font_size = int(style.legend_font_size or 26)
-    graph = quote_labtalk(graph_name)
-    label_names: list[str] = []
-    label_positions = _xrd_direct_label_positions(product, labels)
-    operations.run_labtalk(f'win -a "{graph}"; legend.show=0;')
-    for index, (label, x_value, y_value) in enumerate(label_positions, start=1):
-        name = f"rdop_xrd_plain_legend_{index}"
-        label_names.append(name)
-        operations.run_labtalk(f'win -a "{graph}"; label -r {name}; label -n {name} "x";')
-        operations.run_labtalk(
-            f'win -a "{graph}"; '
-            f"{name}.x={x_value:g}; {name}.y={y_value:g}; "
-            f'{name}.font$="{quote_labtalk(font_name)}"; {name}.font=font({quote_labtalk(font_name)}); '
-            f"{name}.fsize={font_size}; {name}.bold=1; {name}.color=color(black); "
-            f"{name}.background=0; {name}.border=0; {name}.frame=0; {name}.fill=0; {name}.show=1;"
-        )
-    positioned = _position_xrd_plain_legend_objects(
-        operations,
-        graph_name,
-        label_names,
-        labels[:6],
-        font_name=font_name,
-        font_size=font_size,
-    )
-    return {
-        "applied": True,
-        "method": "xrd_no_card_curve_direct_labels",
-        "label_count": len(label_positions),
-        "labels": [label for label, _x_value, _y_value in label_positions],
-        "label_positions": [
-            {"label": label, "x": x_value, "y": y_value}
-            for label, x_value, y_value in label_positions
-        ],
-        "positioned_with_com": positioned,
-        "font_name": font_name,
-        "font_size": font_size,
-    }
-
-
-def _xrd_direct_label_positions(product: ProductContext, labels: list[str]) -> list[tuple[str, float, float]]:
-    max_label_len = max((len(_plain_label_for_length(label)) for label in labels), default=0)
-    label_x = max(52.0, 65.6 - max(0, max_label_len - 6) * 1.8)
-    try:
-        headers, rows = _read_processed_csv(product.processed_data)
-    except Exception:
-        headers, rows = [], []
-    sample_columns = [
-        index
-        for index, header in enumerate(headers[1:], start=1)
-        if not is_template_xrd_reference_stick_header(str(header))
-    ]
-    y_values: list[float] = []
-    for column_index in sample_columns[: len(labels)]:
-        values: list[float] = []
-        for row in rows:
-            if column_index >= len(row):
-                continue
-            try:
-                value = float(row[column_index])
-            except (TypeError, ValueError):
-                continue
-            if math.isfinite(value):
-                values.append(value)
-        if values:
-            y_low, y_high = min(values), max(values)
-            y_values.append(y_low + (y_high - y_low) * 0.45)
-    if len(y_values) < len(labels):
-        y_values.extend(max(0.38, 0.80 - index * 0.085) for index in range(len(y_values), len(labels)))
-    return [(label, label_x, y_values[index]) for index, label in enumerate(labels[:6])]
-
-
-def _plain_label_for_length(label: object) -> str:
-    text = str(label or "")
-    text = re.sub(r"(?:\\|/)b\((.*?)\)", r"\1", text)
-    text = re.sub(r"(?:\\|/)-\((.*?)\)", r"\1", text)
-    return re.sub(r"\\[A-Za-z]+\(|\)|/|\\", "", text)
-
-
-def _format_preserved_line_sample_legend(
-    operations: object,
-    graph_name: str,
-    style: ResolvedPlotStyle,
-    *,
-    font_size: int | None = None,
-) -> dict[str, object]:
-    font_name = style.font_family or "Arial"
-    resolved_font_size = int(font_size or style.legend_font_size or 26)
-    commands = [
-        f'win -a "{quote_labtalk(graph_name)}"; legend.show=1;',
-        f'win -a "{quote_labtalk(graph_name)}"; legend.font$="{quote_labtalk(font_name)}";',
-        f'win -a "{quote_labtalk(graph_name)}"; legend.fsize={resolved_font_size};',
-        f'win -a "{quote_labtalk(graph_name)}"; legend.bold=1;',
-        f'win -a "{quote_labtalk(graph_name)}"; legend.background=0;',
-        f'win -a "{quote_labtalk(graph_name)}"; legend.border=0;',
-        f'win -a "{quote_labtalk(graph_name)}"; legend.fill=0;',
-    ]
-    results = [operations.run_labtalk(command) for command in commands]
-    com_style = _style_graph_object(
-        operations,
-        graph_name,
-        "Legend",
-        font_name=font_name,
-        font_size=resolved_font_size,
-        color=1,
-    )
-    applied = com_style or all(bool(getattr(result, "ok", False)) for result in results[:4])
-    return {
-        "applied": applied,
-        "method": "preserve_line_samples_format_legend_text",
-        "line_samples_preserved": True,
-        "font_name": font_name,
-        "font_size": resolved_font_size,
-        "bold": True,
-        "no_frame": True,
-        "styled_with_com": com_style,
-        "messages": [str(getattr(result, "message", "")) for result in results if not getattr(result, "ok", False)],
-    }
-
-
-def _apply_xrd_standard_card_legend_and_label(
-    operations: object,
-    graph_name: str,
-    product: ProductContext,
-    entries: list[str],
-    style: ResolvedPlotStyle,
-    *,
-    apply_reference_plot_style: bool = True,
-) -> dict[str, object]:
-    try:
-        headers, _rows = _read_processed_csv(product.processed_data)
-    except Exception:
-        headers = []
-    plotted_headers = _xrd_plotted_y_headers(product, headers)
-    sample_headers = [
-        header
-        for _csv_index, header in plotted_headers
-        if not is_template_xrd_reference_stick_header(header)
-    ]
-    card_headers = [
-        header
-        for _csv_index, header in plotted_headers
-        if is_template_xrd_reference_stick_header(header)
-    ]
-    labels = entries[: len(sample_headers)] if entries else [header.replace("_", " ") for header in sample_headers]
-    labels = [_xrd_plain_label_text(label) for label in labels]
-    graph = quote_labtalk(graph_name)
-    max_label_len = max((_plain_label_for_length(label) for label in labels), key=len, default="")
-    legend_x = max(58.0, 66.0 - max(0, len(max_label_len) - 8) * 1.2)
-    legend_y = _xrd_standard_card_legend_y(product)
-    sample_plot_indices = [
-        index for index, (_csv_index, header) in enumerate(plotted_headers, start=1)
-        if not is_template_xrd_reference_stick_header(header)
-    ]
-    native_legend = _origin_operations_mod.update_native_legend(
-        operations, graph_name, labels, plot_indices=sample_plot_indices,
-    )
-    linked_text = str(getattr(native_legend, "payload", {}).get("text") or "")
-    commands = [
-        f'win -a "{graph}"; legend.show=1;',
-        *([f'legend.text$="{_quote_origin_rich_text(origin_bold_text(linked_text))}";'] if linked_text else []),
-        f"legend.x={legend_x:g}; legend.y={legend_y:g};",
-        f'legend.font$="{quote_labtalk(style.font_family or "Arial")}"; legend.fsize={int(style.legend_font_size or 26)}; legend.bold=1;',
-        "legend.background=0; legend.border=0; legend.frame=0; legend.fill=0; legend.fillColor=-4; legend.borderColor=1; legend.lineWidth=0;",
-    ]
-    results = [operations.run_labtalk(f'win -a "{graph}"; {command}' if not command.startswith("win -a") else command) for command in commands]
-    legend_com_applied = _style_graph_object(
-        operations,
-        graph_name,
-        "Legend",
-        font_name=style.font_family or "Arial",
-        font_size=int(style.legend_font_size or 26),
-        color=1,
-    )
-    operations.run_labtalk(f'win -a "{graph}"; legend.x={legend_x:g}; legend.y={legend_y:g};')
-    plot_names = operations._plot_names(graph_name) if hasattr(operations, "_plot_names") else []
-    reference_plot_indices = [
-        index
-        for index, (_csv_index, header) in enumerate(plotted_headers, start=1)
-        if is_template_xrd_reference_stick_header(header)
-    ]
-    reference_plot_style_results: list[dict[str, object]] = []
-    for plot_index in reference_plot_indices if apply_reference_plot_style else []:
-        if 1 <= plot_index <= len(plot_names):
-            plot_name = plot_names[plot_index - 1]
-            commands = [
-                f"layer.plot{plot_index}.color={XRD_STANDARD_CARD_STICK_COLOR_EXPR};",
-                f"set {plot_name} -c {XRD_STANDARD_CARD_STICK_COLOR_EXPR};",
-                f"set {plot_name} -cl {XRD_STANDARD_CARD_STICK_COLOR_EXPR};",
-                "set {plot_name} -pfb 1;".format(plot_name=plot_name),
-                f"set {plot_name} -pfc {XRD_STANDARD_CARD_STICK_COLOR_EXPR};",
-                f"set {plot_name} -pbc {XRD_STANDARD_CARD_STICK_COLOR_EXPR};",
-                "set {plot_name} -pbw 0.5;".format(plot_name=plot_name),
-                f"set {plot_name} -w {XRD_STANDARD_CARD_STICK_WIDTH};",
-                f"set {plot_name} -wp {XRD_STANDARD_CARD_STICK_WIDTH_PT};",
-                f"set {plot_name} -l 1;",
-            ]
-            command_results: list[dict[str, object]] = []
-            for command in commands:
-                result = operations.run_labtalk(f'win -a "{graph}"; {command}')
-                command_results.append({"command": command, "ok": bool(getattr(result, "ok", False))})
-            readback = _read_plot_style_options(
-                operations,
-                plot_name,
-                ("-c", "-cl", "-pfb", "-pfc", "-pbc", "-pbw", "-w", "-wp", "-l"),
-            )
-            reference_plot_style_results.append(
-                {
-                    "plot_index": plot_index,
-                    "plot_name": plot_name,
-                    "commands": command_results,
-                    "readback": readback,
-                }
-            )
-    card_label = _xrd_card_label_from_header(card_headers[0]) if card_headers else ""
-    card_label_applied = False
-    card_label_source = ""
-    existing_card_label_policy: dict[str, object] = {"applied": False}
-    if card_label:
-        existing_card_label_policy = _update_existing_xrd_card_label_object(
-            operations,
-            graph_name,
-            card_label,
-            style,
-        )
-        if existing_card_label_policy.get("applied"):
-            card_label_applied = True
-            card_label_source = "template_graph_object"
-        else:
-            card_y = _xrd_standard_card_label_y(product)
-            operations.run_labtalk(
-                f'win -a "{graph}"; '
-                f'label -r rdop_xrd_card_label; label -n rdop_xrd_card_label "{_quote_origin_rich_text(card_label)}";'
-            )
-            label_result = operations.run_labtalk(
-                f'win -a "{graph}"; '
-                f"rdop_xrd_card_label.x=32; rdop_xrd_card_label.y={card_y:g}; "
-                f'rdop_xrd_card_label.font$="{quote_labtalk(style.font_family or "Arial")}"; '
-                f"rdop_xrd_card_label.font=font({quote_labtalk(style.font_family or 'Arial')}); "
-                f"rdop_xrd_card_label.fsize={int(style.legend_font_size or 26)}; "
-                "rdop_xrd_card_label.bold=1; rdop_xrd_card_label.color=color(181,91,0); "
-                "rdop_xrd_card_label.background=0; rdop_xrd_card_label.border=0; "
-                "rdop_xrd_card_label.frame=0; rdop_xrd_card_label.fill=0; rdop_xrd_card_label.show=1;"
-            )
-            card_label_com_applied = _style_graph_object(
-                operations,
-                graph_name,
-                "rdop_xrd_card_label",
-                font_name=style.font_family or "Arial",
-                font_size=int(style.legend_font_size or 26),
-                color=18128807,
-                width=2700,
-                height=260,
-            )
-            card_label_applied = bool(getattr(label_result, "ok", False)) or card_label_com_applied
-            card_label_source = "created_graph_object"
-            operations.run_labtalk(f'win -a "{graph}"; rdop_xrd_card_label.color=color(181,91,0);')
-    return {
-        "applied": bool(native_legend.ok and legend_com_applied and (not card_label or card_label_applied)),
-        "native_legend": native_legend.payload,
-        "native_legend_message": native_legend.message,
-        "method": "xrd_standard_card_sample_legend_plus_card_label",
-        "sample_legend_entries": labels,
-        "reference_card_headers": card_headers,
-        "legend_x": legend_x,
-        "legend_y": legend_y,
-        "card_label": card_label,
-        "card_label_applied": card_label_applied,
-        "card_label_source": card_label_source,
-        "existing_card_label_object": existing_card_label_policy,
-        "legend_com_applied": legend_com_applied,
-        "reference_plot_style_applied": apply_reference_plot_style,
-        "reference_plot_style": reference_plot_style_results,
-    }
-
-
-def _update_existing_xrd_card_label_object(
-    operations: object,
-    graph_name: str,
-    card_label: str,
-    style: ResolvedPlotStyle,
-) -> dict[str, object]:
-    app = getattr(operations, "app", None)
-    if app is None:
-        return {"applied": False, "reason": "no_origin_app"}
-    updated: list[dict[str, object]] = []
-    font_code = _origin_font_code(app, style.font_family or "Arial")
-    for layer_index in range(1, 25):
-        try:
-            layer = app.FindGraphLayer(f"[{graph_name}]{layer_index}")
-        except Exception:
-            layer = None
-        if not layer:
-            if updated:
-                break
-            continue
-        collection = getattr(layer, "GraphObjects", None)
-        if collection is None:
-            continue
-        try:
-            count = int(getattr(collection, "Count", 0))
-        except Exception:
-            continue
-        for base in (0, 1):
-            layer_updated = False
-            for index in range(count):
-                try:
-                    graph_object = collection.Item(index + base)
-                except Exception:
-                    continue
-                original_text = str(getattr(graph_object, "Text", "") or "")
-                if "JCPDS" not in original_text:
-                    continue
-                try:
-                    graph_object.Text = card_label
-                except Exception:
-                    continue
-                for prop, value in (
-                    ("font", font_code),
-                    ("fsize", int(style.legend_font_size or 26)),
-                    ("bold", 1),
-                    ("color", 18128807),
-                    ("background", 0),
-                    ("border", 0),
-                    ("frame", 0),
-                    ("fill", 0),
-                ):
-                    try:
-                        graph_object.SetNumProp(prop, value)
-                    except Exception:
-                        pass
-                updated.append(
-                    {
-                        "layer_index": layer_index,
-                        "object_name": str(getattr(graph_object, "Name", "") or ""),
-                        "previous_text": original_text,
-                    }
-                )
-                layer_updated = True
-            if layer_updated:
-                break
-    return {
-        "applied": bool(updated),
-        "updated_count": len(updated),
-        "updated_objects": updated,
-    }
-
-
-def _read_plot_style_options(
-    operations: object,
-    plot_name: str,
-    options: tuple[str, ...],
-) -> dict[str, object]:
-    if not hasattr(operations, "get_labtalk_variable"):
-        return {}
-    values: dict[str, object] = {}
-    for option in options:
-        key = option.lstrip("-")
-        variable = f"__rdop_plot_style_{re.sub(r'[^A-Za-z0-9_]+', '_', key)}"
-        try:
-            operations.run_labtalk(f"get {plot_name} {option} {variable};")
-            result = operations.get_labtalk_variable(variable)
-            values[key] = getattr(result, "payload", {}).get("value")
-        except Exception as exc:
-            values[key] = f"read_failed: {exc}"
-    return values
-
-
-def _quote_origin_rich_text(text: object) -> str:
-    return str(text or "").replace('"', '\\"').replace("\r", " ").replace("\n", " ")
-
-
-def _style_graph_object(
-    operations: object,
-    graph_name: str,
-    object_name: str,
-    *,
-    font_name: str,
-    font_size: int,
-    color: int,
-    left: int | None = None,
-    top: int | None = None,
-    width: int | None = None,
-    height: int | None = None,
-    bold: int = 1,
-    background: int = 0,
-    border: int = 0,
-    frame: int = 0,
-    fill: int = 0,
-    fill_color: int | None = None,
-    border_color: int | None = None,
-    line_width: float | None = None,
-) -> bool:
-    app = getattr(operations, "app", None)
-    if app is None:
-        return False
-    try:
-        layer = app.FindGraphLayer(f"[{graph_name}]Layer1") or app.FindGraphLayer(graph_name)
-    except Exception:
-        return False
-    if not layer:
-        return False
-    graph_object = _find_origin_graph_object(layer, object_name)
-    if graph_object is None:
-        return False
-    font_code = _origin_font_code(app, font_name)
-    try:
-        if left is not None:
-            graph_object.Left = left
-        if top is not None:
-            graph_object.Top = top
-        if width is not None:
-            graph_object.Width = width
-        if height is not None:
-            graph_object.Height = height
-    except Exception:
-        return False
-    for prop, value in (
-        ("font", font_code),
-        ("fsize", int(font_size)),
-        ("bold", int(bold)),
-        ("color", int(color)),
-        ("background", int(background)),
-        ("border", int(border)),
-        ("frame", int(frame)),
-        ("fill", int(fill)),
-        ("fillColor", fill_color),
-        ("borderColor", border_color),
-        ("lineWidth", line_width),
-    ):
-        if value is None:
-            continue
-        try:
-            graph_object.SetNumProp(prop, value)
-        except Exception:
-            pass
-    return True
-
-
-def _xrd_standard_card_legend_y(product: ProductContext) -> float:
-    try:
-        headers, _rows = _read_processed_csv(product.processed_data)
-    except Exception:
-        headers = []
-    sample_columns = tuple(
-        index
-        for index, header in _xrd_plotted_y_headers(product, headers)
-        if not is_template_xrd_reference_stick_header(header)
-    )
-    y_min, y_max = _csv_bounds_for_columns(product.processed_data, sample_columns or tuple(range(1, 16)))
-    if y_min is None or y_max is None:
-        return 6.6
-    span = max(y_max - y_min, 1.0)
-    return y_max + max(0.95, span * 0.21)
-
-
-def _xrd_standard_card_label_y(product: ProductContext) -> float:
-    try:
-        headers, _rows = _read_processed_csv(product.processed_data)
-    except Exception:
-        headers = []
-    card_columns = tuple(
-        index
-        for index, header in _xrd_plotted_y_headers(product, headers)
-        if is_template_xrd_reference_stick_header(str(header))
-    )
-    if not card_columns:
-        return 0.95
-    y_min, y_max = _csv_bounds_for_columns(product.processed_data, card_columns)
-    if y_min is None or y_max is None:
-        return 0.95
-    return y_max + max(0.18, (y_max - y_min) * 0.18)
-
-
-def _xrd_card_label_from_header(header: str) -> str:
-    text = str(header or "")
-    material = text.split("_PDF", 1)[0].replace("_", " ").strip() or "Reference"
-    if material.casefold() == "cwo":
-        material = r"CuWO\-(4)"
-    match = re.search(r"(\d{2}-\d{3}-\d{4})", text)
-    if match:
-        if "candidate" in text.casefold():
-            return rf"\b({material} reference {match.group(1)} (candidate))"
-        return rf"\b({material} JCPDS card No.{match.group(1)})"
-    return rf"\b({material} JCPDS card)"
-
-
-def _xrd_standard_card_keeps_line_sample_legend(product: ProductContext) -> bool:
-    if product.product_key != "XRD":
-        return False
-    try:
-        headers, _rows = _read_processed_csv(product.processed_data)
-    except Exception:
-        headers = []
-    return any(is_template_xrd_reference_stick_header(str(header)) for header in headers)
-
-
-def _position_xrd_plain_legend_objects(
-    operations: object,
-    graph_name: str,
-    names: list[str],
-    labels: list[str],
-    *,
-    font_name: str,
-    font_size: int,
-) -> bool:
-    app = getattr(operations, "app", None)
-    if app is None:
-        return False
-    try:
-        layer = app.FindGraphLayer(f"[{graph_name}]Layer1") or app.FindGraphLayer(graph_name)
-    except Exception:
-        return False
-    if not layer:
-        return False
-    font_code = _origin_font_code(app, font_name)
-    width = 1900
-    height = 236
-    positioned = False
-    for index, (name, label) in enumerate(zip(names, labels), start=1):
-        graph_object = _find_origin_graph_object(layer, name)
-        if graph_object is None:
-            continue
-        try:
-            graph_object.Text = label
-            graph_object.Width = width
-            graph_object.Height = height
-        except Exception:
-            continue
-        for prop, value in (
-            ("font", font_code),
-            ("fsize", int(font_size)),
-            ("bold", 1),
-            ("color", 1),
-            ("background", 0),
-            ("border", 0),
-            ("frame", 0),
-            ("fill", 0),
-        ):
-            try:
-                graph_object.SetNumProp(prop, value)
-            except Exception:
-                pass
-        positioned = True
-    return positioned
-
-
-def _find_origin_graph_object(layer: object, name: str) -> object | None:
-    collection = getattr(layer, "GraphObjects", None)
-    if collection is None:
-        return None
-    try:
-        return collection[name]
-    except Exception:
-        pass
-    try:
-        count = int(getattr(collection, "Count", 0))
-    except Exception:
-        return None
-    for base in (0, 1):
-        for index in range(count):
-            try:
-                obj = collection.Item(index + base)
-            except Exception:
-                continue
-            if str(getattr(obj, "Name", "") or "").casefold() == name.casefold():
-                return obj
-    return None
-
-
-def _find_unique_origin_graph_object(layer: object, name: str) -> object | None:
-    """Return a named object only when the template contains it exactly once."""
-    candidate = _find_origin_graph_object(layer, name)
-    collection = getattr(layer, "GraphObjects", None)
-    if candidate is None or collection is None:
-        return None
-    try:
-        count = int(getattr(collection, "Count"))
-    except (TypeError, ValueError, AttributeError):
-        return None
-    if count < 1:
-        return None
-    # Origin collections can be zero- or one-based depending on the COM
-    # wrapper.  Use the first base that enumerates the full collection, then
-    # reject duplicate case-insensitive object names rather than guessing.
-    objects: list[object] = []
-    for base in (0, 1):
-        attempt: list[object] = []
-        for index in range(count):
-            try:
-                attempt.append(collection.Item(index + base))
-            except Exception:
-                break
-        if len(attempt) == count:
-            objects = attempt
-            break
-    if not objects:
-        return None
-    matches = [
-        graph_object
-        for graph_object in objects
-        if str(getattr(graph_object, "Name", "") or "").casefold() == name.casefold()
-    ]
-    return matches[0] if len(matches) == 1 else None
-
-
-def _update_verified_epr_label_objects(
-    operations: object,
-    graph_name: str,
-    entries: list[str],
-) -> dict[str, object]:
-    labels = [str(value).strip() for value in entries]
-    if (
-        len(labels) != 3
-        or any(not label for label in labels)
-        or len({label.casefold() for label in labels}) != 3
-    ):
-        return {"applied": False, "reason": "epr_labels_must_be_three_nonempty_unique_values"}
-    app = getattr(operations, "app", None)
-    if app is None:
-        return {"applied": False, "reason": "no_origin_app"}
-    try:
-        layer = (
-            app.FindGraphLayer(f"[{graph_name}]Layer1")
-            or app.FindGraphLayer(f"[{graph_name}]1")
-            or app.FindGraphLayer(graph_name)
-        )
-    except Exception:
-        return {"applied": False, "reason": "graph_layer_unavailable"}
-    if not layer:
-        return {"applied": False, "reason": "graph_layer_unavailable"}
-    readback: dict[str, str] = {}
-    for object_name, label in zip(("DL1", "DL2", "DL3"), labels):
-        graph_object = _find_unique_origin_graph_object(layer, object_name)
-        if graph_object is None:
-            return {
-                "applied": False,
-                "reason": "required_epr_label_missing_or_not_unique",
-                "object_name": object_name,
-            }
-        rich_text = origin_bold_text(label)
-        try:
-            graph_object.Text = rich_text
-            actual = str(getattr(graph_object, "Text", "") or "")
-        except Exception:
-            return {
-                "applied": False,
-                "reason": "epr_label_write_or_readback_failed",
-                "object_name": object_name,
-            }
-        if actual != rich_text:
-            return {
-                "applied": False,
-                "reason": "epr_label_readback_mismatch",
-                "object_name": object_name,
-                "expected": rich_text,
-                "actual": actual,
-            }
-        readback[object_name] = actual
-    return {
-        "applied": True,
-        "method": "template_dl_objects_current_bold_rich_text",
-        "objects": readback,
-        "entries": labels,
-    }
-
-
-def _update_verified_pl_legend(
-    operations: object,
-    graph_name: str,
-    entries: list[str],
-) -> dict[str, object]:
-    labels = [str(value).strip() for value in entries]
-    if (
-        not labels
-        or any(not label for label in labels)
-        or len({label.casefold() for label in labels}) != len(labels)
-    ):
-        return {"applied": False, "reason": "pl_legend_requires_nonempty_unique_current_values"}
-    if not _origin_operations_mod.update_native_legend(
-        operations, graph_name, labels,
-        plot_indices=range(1, len(labels) + 1),
-    ).ok:
-        return {"applied": False, "reason": "pl_legend_com_text_write_failed"}
-    return {
-        "applied": True,
-        "method": "template_legend_current_bold_rich_text",
-        "entries": labels,
-        "entry_count": len(labels),
-        "line_samples_preserved": True,
-    }
-
-
-def _update_verified_raman_label_objects(
-    operations: object,
-    graph_name: str,
-    entries: list[str],
-) -> dict[str, object]:
-    """Rebuild Raman's distributed labels as native, linked Origin legends."""
-
-    labels = [str(value).strip() for value in entries]
-    if (
-        len(labels) != 3
-        or any(not label for label in labels)
-        or len({label.casefold() for label in labels}) != 3
-    ):
-        return {
-            "applied": False,
-            "reason": "raman_labels_require_three_nonempty_unique_values",
-        }
-    app = getattr(operations, "app", None)
-    if app is None or not hasattr(operations, "run_labtalk"):
-        return {"applied": False, "reason": "no_origin_app"}
-
-    def _layer(layer_index: int) -> object | None:
-        references = [f"[{graph_name}]Layer{layer_index}", f"[{graph_name}]{layer_index}"]
-        if layer_index == 1:
-            references.append(graph_name)
-        for reference in references:
-            try:
-                candidate = app.FindGraphLayer(reference)
-            except Exception:
-                continue
-            if candidate is not None:
-                return candidate
-        return None
-
-    layer1 = _layer(1)
-    layer2 = _layer(2)
-    if layer1 is None or layer2 is None:
-        return {"applied": False, "reason": "graph_layer_unavailable"}
-
-    def _snapshot(object_name: str, *, with_style: bool = True) -> dict[str, object] | None:
-        graph_object = _find_unique_origin_graph_object(layer1, object_name)
-        if graph_object is None:
-            return None
-        try:
-            geometry = {
-                key: getattr(graph_object, attribute)
-                for key, attribute in (
-                    ("left", "Left"), ("top", "Top"),
-                    ("width", "Width"), ("height", "Height"),
-                )
-            }
-            properties = {
-                property_name: graph_object.GetNumProp(property_name)
-                for property_name in (
-                    "font", "fsize", "color", "bold", "background", "border", "frame",
-                    "fill", "fillColor", "borderColor", "lineWidth",
-                )
-            } if with_style else {}
-        except Exception:
-            return None
-        return {"geometry": geometry, "properties": properties}
-
-    snapshots = {
-        "Legend": _snapshot("Legend"),
-        "Text1": _snapshot("Text1"),
-        "Text": _snapshot("Text"),
-        "Line1": _snapshot("Line1", with_style=False),
-    }
-    if any(snapshot is None for snapshot in snapshots.values()):
-        return {"applied": False, "reason": "required_raman_label_missing_or_unreadable"}
-
-    def _restore(
-        layer: object,
-        object_name: str,
-        snapshot: dict[str, object],
-        *,
-        left: object | None = None,
-        centered_top: object | None = None,
-    ) -> bool:
-        graph_object = _find_unique_origin_graph_object(layer, object_name)
-        if graph_object is None:
-            return False
-        geometry = snapshot["geometry"]
-        try:
-            graph_object.Left = geometry["left"] if left is None else left
-            graph_object.Top = geometry["top"] if centered_top is None else centered_top
-            if left is None:
-                graph_object.Width = geometry["width"]
-                graph_object.Height = geometry["height"]
-            for property_name, value in snapshot["properties"].items():
-                graph_object.SetNumProp(property_name, value)
-        except Exception:
-            return False
-        return True
-
-    def _remove(layer_index: int, object_name: str) -> bool:
-        return bool(getattr(operations.run_labtalk(
-            f'win -a "{quote_labtalk(graph_name)}"; layer -s {layer_index}; '
-            f'label -r {quote_labtalk(object_name)};'
-        ), "ok", False))
-
-    def _native(layer_index: int, plot_index: int, label: str, target_name: str) -> bool:
-        generated = _origin_operations_mod.update_native_legend(
-            operations, graph_name, [label], plot_indices=[plot_index], layer_index=layer_index,
-        )
-        if not getattr(generated, "ok", False):
-            return False
-        renamed = operations.run_labtalk(
-            f'win -a "{quote_labtalk(graph_name)}"; layer -s {layer_index}; '
-            f'legend.name$="{quote_labtalk(target_name)}";'
-        )
-        return bool(getattr(renamed, "ok", False))
-
-    legend_snapshot = snapshots["Legend"]
-    text1_snapshot = snapshots["Text1"]
-    text_snapshot = snapshots["Text"]
-    line_snapshot = snapshots["Line1"]
-    assert all(value is not None for value in (legend_snapshot, text1_snapshot, text_snapshot, line_snapshot))
-
-    if not _remove(1, "Text") or not _native(1, 2, labels[2], "Text"):
-        return {"applied": False, "reason": "raman_native_legend_generation_failed"}
-    if not _restore(layer1, "Text", text_snapshot):
-        return {"applied": False, "reason": "raman_native_legend_layout_restore_failed"}
-
-    if not _remove(1, "Text1") or not _remove(1, "Line1") or not _native(2, 1, labels[1], "Text1"):
-        return {"applied": False, "reason": "raman_native_legend_generation_failed"}
-    row_geometry = text1_snapshot["geometry"]
-    sample_geometry = line_snapshot["geometry"]
-    layer2_legend = _find_unique_origin_graph_object(layer2, "Text1")
-    if layer2_legend is None:
-        return {"applied": False, "reason": "raman_native_legend_layout_restore_failed"}
-    centered_top = row_geometry["top"] + (row_geometry["height"] - layer2_legend.Height) / 2
-    if not _restore(layer2, "Text1", text1_snapshot, left=sample_geometry["left"], centered_top=centered_top):
-        return {"applied": False, "reason": "raman_native_legend_layout_restore_failed"}
-
-    if not _origin_operations_mod.update_native_legend(
-        operations, graph_name, [labels[0]], plot_indices=[1], layer_index=1,
-    ).ok or not _restore(layer1, "Legend", legend_snapshot):
-        return {"applied": False, "reason": "raman_native_legend_generation_failed"}
-    return {
-        "applied": True,
-        "method": "origin_native_distributed_raman_legends",
-        "entries": labels,
-        "source_order_to_template_objects": {
-            "1": "Legend/layer1_plot1",
-            "2": "Text1/Line1(layer1)->layer2_plot1",
-            "3": "Text/layer1_plot2",
-        },
-        "native_legends": True,
-        "manual_line_removed": True,
-    }
-
-
-def _update_verified_photocurrent_legend(
-    operations: object,
-    graph_name: str,
-    entries: list[str],
-) -> dict[str, object]:
-    labels = [str(value).strip() for value in entries]
-    if (
-        len(labels) != 3
-        or any(not label for label in labels)
-        or len({label.casefold() for label in labels}) != 3
-    ):
-        return {
-            "applied": False,
-            "reason": "photocurrent_legend_requires_three_nonempty_unique_current_labels",
-        }
-    if not _origin_operations_mod.update_native_legend(
-        operations, graph_name, labels,
-        plot_indices=range(1, len(labels) + 1),
-    ).ok:
-        return {
-            "applied": False,
-            "reason": "photocurrent_legend_com_text_write_failed",
-        }
-    return {
-        "applied": True,
-        "method": "template_legend_current_bold_rich_text",
-        "entries": labels,
-        "native_legend": True,
-        "line_samples_preserved": True,
-        "old_sample_names_removed": True,
-    }
-
-
-def _update_verified_ftir_legend(
-    operations: object,
-    graph_name: str,
-    entries: list[str],
-) -> dict[str, object]:
-    labels = tuple(str(value).strip() for value in entries)
-    if labels != VERIFIED_FTIR_SERIES_LABELS:
-        return {
-            "applied": False,
-            "reason": "ftir_legend_requires_exact_reviewed_series_labels",
-        }
-    if not _origin_operations_mod.update_native_legend(
-        operations, graph_name, _ftir_native_legend_labels(labels),
-        plot_indices=range(1, len(labels) + 1),
-    ).ok:
-        return {"applied": False, "reason": "ftir_legend_com_text_write_failed"}
-    return {
-        "applied": True,
-        "method": "template_legend_exact_reference_rich_text",
-        "entries": list(labels),
-        "native_legend": True,
-        "line_samples_preserved": True,
-    }
-
-
-def _set_origin_graph_object_text(
-    operations: object,
-    graph_name: str,
-    object_name: str,
-    text: str,
-) -> bool:
-    app = getattr(operations, "app", None)
-    if app is None:
-        return False
-    try:
-        layer = app.FindGraphLayer(f"[{graph_name}]Layer1") or app.FindGraphLayer(f"[{graph_name}]1") or app.FindGraphLayer(graph_name)
-    except Exception:
-        return False
-    if not layer:
-        return False
-    graph_object = _find_origin_graph_object(layer, object_name)
-    if graph_object is None:
-        return False
-    try:
-        # Refresh native annotation rendering after a LabTalk text change.
-        graph_object.Text = text
-    except Exception:
-        return False
-    return str(getattr(graph_object, "Text", "") or "") == text
-
-
-def _origin_font_code(app: object, font_name: str) -> int:
-    try:
-        code = int(float(app.Evaluate(f"font({font_name})")))
-        return code or 67
-    except Exception:
-        return 67
-
-
-def _xrd_plain_label_text(entry: object) -> str:
-    text = _origin_rich_text_for_labtalk(entry)
-    text = re.sub(r"^\\l\(\d+\)\s*", "", text).strip()
-    if not text:
-        return ""
-    if "\\b(" not in text:
-        text = origin_bold_text(text)
-    return text.replace(";", ",")
-
-
-def _plain_text_legend_policy(
-    product: ProductContext,
-    *,
-    entries: list[str] | None = None,
-    anchor_policy: dict[str, object] | None = None,
-    xrd_plain_label_policy: dict[str, object] | None = None,
-    line_samples_removed: bool = True,
-    preserved_line_sample_policy: dict[str, object] | None = None,
-    xrd_card_label_policy: dict[str, object] | None = None,
-    xrd_standard_card_reference_sticks_present: bool | None = None,
-) -> dict[str, object]:
-    resolved_entries = _plain_text_legend_entries(product) if entries is None else list(entries)
-    policy = {
-        "line_samples_removed": bool(line_samples_removed),
-        "method": "plain_text_labels" if line_samples_removed else "template_line_sample_legend_preserved",
-        "entry_count": len(resolved_entries),
-        "entries": resolved_entries,
-        "visible": bool(resolved_entries),
-        "anchor_policy": anchor_policy or {},
-        "reason": (
-            "User requested legend text without the colored sample line."
-            if line_samples_removed
-            else (
-                f"{product.product_key} preserves the reviewed template's colored line-sample legend."
-                if product.product_key in REVIEWED_TEMPLATE_VISIBLE_PLOTS
-                else "XRD standard-card figures keep the template legend colored line samples; no-card XRD removes them."
-            )
-        ),
-    }
-    if xrd_plain_label_policy:
-        policy["xrd_plain_text_labels"] = xrd_plain_label_policy
-    if preserved_line_sample_policy:
-        policy["preserved_line_sample_legend"] = preserved_line_sample_policy
-    if xrd_card_label_policy:
-        policy["xrd_standard_card_labels"] = xrd_card_label_policy
-    if product.product_key == "XRD":
-        policy["xrd_standard_card_reference_sticks_present"] = (
-            bool(not line_samples_removed)
-            if xrd_standard_card_reference_sticks_present is None
-            else bool(xrd_standard_card_reference_sticks_present)
-        )
-    return policy
-
-
-def _plain_text_legend_entries(product: ProductContext, exemplar_snapshot: object | None = None) -> list[str]:
-    if product.product_key == "EIS":
-        entries = list(product.legend_entries)
-        return entries[2:5] if len(entries) >= 5 else entries
-    if product.product_key == "XRD":
-        try:
-            headers, _rows = _read_processed_csv(product.processed_data)
-        except Exception:
-            headers = []
-        sample_headers = [
-            header
-            for _csv_index, header in _xrd_plotted_y_headers(product, headers)
-            if not is_template_xrd_reference_stick_header(header)
-        ]
-        entries = list(product.legend_entries)
-        if entries and sample_headers:
-            return entries[: len(sample_headers)]
-        if entries:
-            return entries
-        return [header.replace("_", " ").strip() for header in sample_headers]
-    if product.product_key.startswith("XPS"):
-        entries = _xps_measured_legend_entries(product.processed_data)
-        if entries:
-            return entries
-    entries = _legend_entries_for_product(product, exemplar_snapshot)
-    return _strip_redundant_measurement_suffixes(product.product_key, entries)
-
-
-def _strip_redundant_measurement_suffixes(product_key: str, entries: list[str]) -> list[str]:
-    suffixes = {
-        "FTIR": ("transmittance",),
-        "PL": ("counts",),
-        "Raman": ("intensity",),
-        "UV-vis DRS": ("drs signal",),
-        "Tauc": ("tauc y direct candidate",),
-        "photocurrent": ("current a",),
-    }.get(product_key, ())
-    if not suffixes:
-        return entries
-    cleaned: list[str] = []
-    for entry in entries:
-        text = str(entry).strip()
-        for suffix in suffixes:
-            text = re.sub(rf"\s+{re.escape(suffix)}\s*$", "", text, flags=re.IGNORECASE)
-        cleaned.append(text)
-    return cleaned
-
-
-def _xps_measured_legend_entries(processed_csv: Path) -> list[str]:
-    try:
-        headers, _rows = _read_processed_csv(processed_csv)
-    except Exception:
-        return []
-    entries: list[str] = []
-    seen: set[str] = set()
-    for header in headers:
-        text = str(header).strip()
-        if not text.casefold().endswith("_measured"):
-            continue
-        label = text[: -len("_measured")].replace("_", " ").strip()
-        if not label or label.casefold() in seen:
-            continue
-        seen.add(label.casefold())
-        entries.append(label)
-    return entries[:6]
-
-
-def _legend_entries_for_product(product: ProductContext, exemplar_snapshot: object | None = None) -> list[str]:
-    entries = _legend_entries_from_exemplar_snapshot(exemplar_snapshot)
-    return entries or list(product.legend_entries)
-
-
-def _legend_entries_from_exemplar_snapshot(exemplar_snapshot: object | None) -> list[str]:
-    if exemplar_snapshot is None:
-        return []
-    audit_strings = getattr(exemplar_snapshot, "audit_string_values", None)
-    if not isinstance(audit_strings, dict) and isinstance(exemplar_snapshot, dict):
-        audit_strings = exemplar_snapshot.get("audit_string_values")
-    if not isinstance(audit_strings, dict):
-        return []
-    text = str(audit_strings.get("legend.text$") or "").strip()
-    if not text:
-        return []
-    entries: list[str] = []
-    normalized = text.replace("\r\n", "\n").replace("\r", "\n")
-    pattern = re.compile(r"(?:\\|/)l\(\d+\)\s*(.*?)(?=(?:\\|/)l\(\d+\)|$)", re.DOTALL)
-    matches = list(pattern.finditer(normalized))
-    parts = [match.group(1) for match in matches] if matches else normalized.split("\n")
-    for part in parts:
-        entry = _clean_exemplar_legend_entry(part)
-        if entry and "%(" not in entry:
-            entries.append(entry)
-    return entries
-
-
-def _clean_exemplar_legend_entry(value: object) -> str:
-    text = str(value or "").replace("/", "\\").replace("\r", " ").replace("\n", " ").strip()
-    text = re.sub(r"^\\l\(\d+\)\s*", "", text).strip()
-    text = re.sub(r"\\+$", "", text).strip()
-    text = text.strip(" /\t")
-    return text
-
-
-def _origin_rich_text_for_labtalk(value: object) -> str:
-    text = str(value or "").replace("\r", " ").replace("\n", " ").strip()
-    text = re.sub(
-        r"/(?=(?:[bil]\(|[cf](?::|\d)|[+\-]\(|\(\d+\)))",
-        r"\\",
-        text,
-    )
-    return re.sub(r"[/\\]+$", "", text).strip()
-
-
-def _strip_raster_metadata(path: Path, *, dpi: int) -> str:
-    if path.suffix.casefold() in {".tif", ".tiff"}:
-        return (
-            f"TIFF metadata stripping is disabled for {path.name}; "
-            "production TIFFs must remain the native Origin export and pass physical-resolution validation."
-        )
-    try:
-        from PIL import Image
-
-        with Image.open(path) as image:
-            fmt = image.format or path.suffix.lstrip(".").upper()
-            image.load()
-            clean = Image.new(image.mode, image.size)
-            # Copy the native pixel buffer without millions of Python pixel tuples.
-            clean.paste(image)
-            clean.info.clear()
-            tmp = path.with_name(f"{path.stem}.stripped{path.suffix}")
-            save_kwargs: dict[str, object] = {"dpi": (dpi, dpi)}
-            if fmt.upper() in {"TIF", "TIFF"}:
-                save_kwargs["compression"] = "tiff_lzw"
-            clean.save(tmp, format=fmt, **save_kwargs)
-        tmp.replace(path)
-        return ""
-    except Exception as exc:
-        return f"raster metadata strip skipped for {path.name}: {exc}"
-
-
-def _apply_template_base_global_policies(
-    operations: object,
-    graph_name: str,
-    product: ProductContext,
-    style: ResolvedPlotStyle,
-    template_axis_titles: dict[str, object] | None = None,
-) -> None:
-    operations.run_labtalk(f'win -a "{quote_labtalk(graph_name)}";')
-    axis_commands = _bold_template_axis_title_commands(template_axis_titles or {})
-    if axis_commands:
-        operations.run_labtalk(f'win -a "{quote_labtalk(graph_name)}"; {axis_commands}')
-    operations.run_labtalk(f'win -a "{quote_labtalk(graph_name)}"; xb.bold=1; yl.bold=1; xb.show=1; yl.show=1;')
-    operations.run_labtalk(
-        f'win -a "{quote_labtalk(graph_name)}"; '
-        f"doc -e DY {{set %C -wp {float(style.line_width_pt):g}; set %C -lw {float(style.line_width_pt):g};}} "
-        "xb.bold=1; yl.bold=1; xb.show=1; yl.show=1;"
-    )
-
-def _bold_template_axis_title_commands(axis_titles: dict[str, object]) -> str:
-    x_title = _bold_axis_title_message(axis_titles.get("xb.text$"))
-    y_title = _bold_axis_title_message(axis_titles.get("yl.text$"))
-    commands: list[str] = []
-    if x_title:
-        commands.append(f"label -s -xb {x_title};")
-    if y_title:
-        commands.append(f"label -s -yl {y_title};")
-    return " ".join(commands)
-
-
-def _bold_axis_title_message(value: object) -> str:
-    text = str(value or "").replace(";", ",").replace("\r", " ").replace("\n", " ").strip()
-    if not text:
-        return ""
-    return origin_bold_text(text)
-
-
-def _template_base_xps_fill_intent(product: ProductContext, replacement: dict[str, object]) -> dict[str, object]:
-    required = product.product_key.startswith("XPS")
-    updates = replacement.get("template_dataset_updates") if isinstance(replacement.get("template_dataset_updates"), dict) else {}
-    return {
-        "required": required,
-        "applied": required,
-        "policy": "XPS component fill/gradient objects are preserved from the OPJU template base; only referenced workbook data are replaced.",
-        "component_plot_count": updates.get("visual_plot_count", 0) if required else 0,
-        "unique_dataset_count": (
-            updates.get("unique_plot_pair_count", updates.get("unique_dataset_count", 0))
-            if required
-            else 0
-        ),
-    }
-
-
-def _read_processed_csv(path: Path) -> tuple[list[str], list[list[object]]]:
-    cache = current_template_inputs()
-    if cache is not None and path in cache.tables:
-        return cache.tables[path]
-    with path.open(newline="", encoding="utf-8-sig") as handle:
-        reader = csv.reader(handle)
-        rows = [row for row in reader if any(str(cell).strip() for cell in row)]
-    if len(rows) < 2:
-        raise ValueError(f"processed CSV has no numeric rows: {path.name}")
-    headers = [str(cell).strip() for cell in rows[0]]
-    data_rows: list[list[object]] = []
-    for row in rows[1:]:
-        data_rows.append([_coerce_csv_cell(cell) for cell in row])
-    result = headers, data_rows
-    if cache is not None:
-        cache.tables[path] = result
-    return result
-
-
-def _write_processed_csv(
-    path: Path,
-    headers: list[str],
-    rows: list[list[object]],
-) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", newline="", encoding="utf-8") as handle:
-        writer = csv.writer(handle)
-        writer.writerow(headers)
-        for row in rows:
-            writer.writerow(
-                [
-                    ""
-                    if value is None
-                    or (isinstance(value, float) and not math.isfinite(value))
-                    else value
-                    for value in row
-                ]
-            )
-    invalidate_processed_table(path)
-
-
-def _coerce_csv_cell(value: object) -> object:
-    text = str(value).strip()
-    if text == "":
-        return float("nan")
-    try:
-        return float(text)
-    except ValueError:
-        return text
 
 
 def _write_template_format_docs(project_root: Path, run_root: Path, result: dict[str, object]) -> None:

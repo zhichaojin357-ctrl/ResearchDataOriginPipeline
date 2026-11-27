@@ -813,9 +813,9 @@ def test_verified_eis_post_plot_order_preserves_snapshot_style_then_fits_current
         return {"applied": True, "visible_plot_indices": [3, 4, 5]}
 
     monkeypatch.setattr("src.origin.style_mimic.apply_style_snapshot", snapshot_apply)
-    monkeypatch.setattr("src.core.template_format_executor._apply_embedded_snapshot_data_axis_range", axis_apply)
-    monkeypatch.setattr("src.core.template_format_executor._refresh_graph_for_export", refresh)
-    monkeypatch.setattr("src.core.template_format_executor._finalize_reviewed_template_legend", legend)
+    monkeypatch.setattr("src.core.template_format.axis_ranges._apply_embedded_snapshot_data_axis_range", axis_apply)
+    monkeypatch.setattr("src.core.template_format.objects_io._refresh_graph_for_export", refresh)
+    monkeypatch.setattr("src.core.template_format.legends_styles._finalize_reviewed_template_legend", legend)
     monkeypatch.setattr(
         "src.origin.user_style.apply_resolved_style_overrides",
         lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError("3 pt override must not run")),
@@ -1107,13 +1107,13 @@ def test_verified_epr_export_validates_the_csv_reread_after_origin_transform(
 
     monkeypatch.setattr("src.core.template_format_executor._populate_verified_otpu_workbook", populate)
     monkeypatch.setattr("src.core.template_format_executor._apply_verified_otpu_post_plot_style", lambda *_args, **_kwargs: {"ok": True})
-    monkeypatch.setattr("src.core.template_format_executor._refresh_graph_for_export", lambda *_args, **_kwargs: {"applied": True})
+    monkeypatch.setattr("src.core.template_format.objects_io._refresh_graph_for_export", lambda *_args, **_kwargs: {"applied": True})
     monkeypatch.setattr("src.origin.style_mimic.read_graph_style_snapshot", lambda *_args, **_kwargs: OpjuStyleSnapshot("product", "extracted", graph_page="EPR0601FULL"))
     monkeypatch.setattr("src.origin.conformance.compare_style_snapshots", lambda *_args, **_kwargs: SimpleNamespace(to_dict=lambda: {"status": "pass"}))
     monkeypatch.setattr("src.core.origin_style_assets.read_graph_data_snapshot", lambda *_args, **_kwargs: {"status": "ready", "plots": []})
     monkeypatch.setattr("src.core.template_numeric._validate_verified_current_data", validate)
     monkeypatch.setattr("src.core.template_product_builder._export_native_tif_with_physical_validation", native_tif)
-    monkeypatch.setattr("src.core.template_format_executor._strip_raster_metadata", lambda *_args, **_kwargs: "")
+    monkeypatch.setattr("src.core.template_format.objects_io._strip_raster_metadata", lambda *_args, **_kwargs: "")
     layout_calls: list[str] = []
 
     def layout(_operations: object, graph_name: str) -> OperationResult:
@@ -1227,8 +1227,8 @@ def test_verified_epr_post_plot_order_is_otpu_then_oth_snapshot_axis_and_dl_labe
         return {"applied": True}
 
     monkeypatch.setattr("src.origin.style_mimic.apply_style_snapshot", snapshot_apply)
-    monkeypatch.setattr("src.core.template_format_executor._apply_embedded_snapshot_data_axis_range", axis_apply)
-    monkeypatch.setattr("src.core.template_format_executor._update_verified_epr_label_objects", labels)
+    monkeypatch.setattr("src.core.template_format.axis_ranges._apply_embedded_snapshot_data_axis_range", axis_apply)
+    monkeypatch.setattr("src.core.template_format.spectroscopy_policies._update_verified_epr_label_objects", labels)
 
     result = _apply_verified_otpu_post_plot_style(
         StyleOps(),
@@ -1508,7 +1508,7 @@ def test_verified_pl_post_plot_order_and_legend_helper_fail_closed(
         return {"applied": True, "entries": entries}
 
     monkeypatch.setattr("src.origin.style_mimic.apply_style_snapshot", snapshot_apply)
-    monkeypatch.setattr("src.core.template_format_executor._update_verified_pl_legend", legend)
+    monkeypatch.setattr("src.core.template_format.spectroscopy_policies._update_verified_pl_legend", legend)
 
     result = _apply_verified_otpu_post_plot_style(
         StyleOps(),
@@ -1553,7 +1553,7 @@ def test_verified_pl_legend_preserves_template_line_sample_spacing(monkeypatch) 
         return True
 
     monkeypatch.setattr(
-        "src.core.template_format_executor._set_origin_graph_object_text",
+        "src.core.template_format.objects_io._set_origin_graph_object_text",
         write_text,
     )
     operations = object()
@@ -2065,18 +2065,18 @@ def test_adaptive_bet_text_policy_restores_reviewed_titles_legend_size_and_curre
         return True
 
     monkeypatch.setattr(
-        "src.core.template_format_executor._set_origin_graph_object_text",
+        "src.core.template_format.objects_io._set_origin_graph_object_text",
         write_text,
     )
     monkeypatch.setattr(
-        "src.core.template_format_executor._format_preserved_line_sample_legend",
+        "src.core.template_format.objects_io._format_preserved_line_sample_legend",
         lambda *_args, **kwargs: {
             "applied": True,
             "font_size": kwargs["font_size"],
         },
     )
     monkeypatch.setattr(
-        "src.core.template_format_executor._style_graph_object",
+        "src.core.template_format.objects_io._style_graph_object",
         lambda *_args, **_kwargs: True,
     )
 
@@ -2256,7 +2256,7 @@ def test_verified_photocurrent_legend_uses_only_current_sample_labels(
         return True
 
     monkeypatch.setattr(
-        "src.core.template_format_executor._set_origin_graph_object_text",
+        "src.core.template_format.objects_io._set_origin_graph_object_text",
         set_text,
     )
     labels = ["New Sample 1", "Control-X", "Catalyst/Z"]
@@ -2432,7 +2432,7 @@ def test_verified_photocurrent_style_uses_reviewed_oth_and_snapshot_and_preserve
         snapshot_apply,
     )
     monkeypatch.setattr(
-        "src.core.template_format_executor._update_verified_photocurrent_legend",
+        "src.core.template_format.spectroscopy_policies._update_verified_photocurrent_legend",
         lambda *_args, **_kwargs: {
             "applied": True,
             "entries": list(product.legend_entries),
@@ -2697,7 +2697,7 @@ def test_verified_photocurrent_export_reports_reference_line_and_bold_policies(
 
     monkeypatch.setattr("src.origin.style_mimic.apply_style_snapshot", lambda *_args, **_kwargs: True)
     monkeypatch.setattr(
-        "src.core.template_format_executor._apply_embedded_snapshot_data_axis_range",
+        "src.core.template_format.axis_ranges._apply_embedded_snapshot_data_axis_range",
         lambda *_args, **_kwargs: {
             "applied": True,
             "decision": "template_preserved",
@@ -2705,14 +2705,14 @@ def test_verified_photocurrent_export_reports_reference_line_and_bold_policies(
         },
     )
     monkeypatch.setattr(
-        "src.core.template_format_executor._apply_saved_template_legend_anchor",
+        "src.core.template_format.objects_io._apply_saved_template_legend_anchor",
         lambda *_args, **_kwargs: {"applied": True},
     )
     monkeypatch.setattr(
-        "src.core.template_format_executor._update_verified_photocurrent_legend",
+        "src.core.template_format.spectroscopy_policies._update_verified_photocurrent_legend",
         lambda *_args, **_kwargs: {"applied": True},
     )
-    monkeypatch.setattr("src.core.template_format_executor._refresh_graph_for_export", lambda *_args, **_kwargs: {"applied": True})
+    monkeypatch.setattr("src.core.template_format.objects_io._refresh_graph_for_export", lambda *_args, **_kwargs: {"applied": True})
     monkeypatch.setattr(
         "src.origin.style_mimic.read_graph_style_snapshot",
         lambda *_args, **_kwargs: OpjuStyleSnapshot(
@@ -2741,7 +2741,7 @@ def test_verified_photocurrent_export_reports_reference_line_and_bold_policies(
         "src.core.template_product_builder._export_native_tif_with_physical_validation",
         native_tif,
     )
-    monkeypatch.setattr("src.core.template_format_executor._strip_raster_metadata", lambda *_args, **_kwargs: "")
+    monkeypatch.setattr("src.core.template_format.objects_io._strip_raster_metadata", lambda *_args, **_kwargs: "")
     monkeypatch.setattr(
         "src.origin.operations.avoid_native_legend_overlap",
         lambda *_args, **_kwargs: OperationResult(True, "layout verified"),
@@ -3218,7 +3218,7 @@ def test_verified_ftir_style_uses_otpu_only_and_exact_reference_legend(
         return True
 
     monkeypatch.setattr(
-        "src.core.template_format_executor._set_origin_graph_object_text",
+        "src.core.template_format.objects_io._set_origin_graph_object_text",
         set_text,
     )
     monkeypatch.setattr(
@@ -3551,7 +3551,7 @@ def test_saved_format_theme_exports_only_after_save_reload_and_readback(tmp_path
 
     monkeypatch.setattr("src.origin.operations.connect_origin", lambda **_kwargs: fake)
     monkeypatch.setattr("src.origin.style_mimic.read_graph_style_snapshot", readback)
-    monkeypatch.setattr("src.core.template_format_executor._strip_raster_metadata", lambda *_args, **_kwargs: "")
+    monkeypatch.setattr("src.core.template_format.objects_io._strip_raster_metadata", lambda *_args, **_kwargs: "")
 
     result = export_template_base_product_with_origin(product, ResolvedPlotStyle(), project_root=project_root)
 
@@ -3617,7 +3617,7 @@ def test_saved_format_theme_conformance_uses_real_snapshot_comparison(tmp_path: 
         "src.origin.style_mimic.read_graph_style_snapshot",
         lambda *_args, **_kwargs: product_snapshot,
     )
-    monkeypatch.setattr("src.core.template_format_executor._strip_raster_metadata", lambda *_args, **_kwargs: "")
+    monkeypatch.setattr("src.core.template_format.objects_io._strip_raster_metadata", lambda *_args, **_kwargs: "")
     monkeypatch.setattr(
         "src.origin.conformance.compare_style_snapshots",
         compare_with_capture,
@@ -3674,7 +3674,7 @@ def test_saved_format_theme_blocks_merely_tagged_nonphysical_tiff(tmp_path: Path
     )
     monkeypatch.setattr("src.origin.operations.connect_origin", lambda **_kwargs: fake)
     monkeypatch.setattr("src.origin.style_mimic.read_graph_style_snapshot", lambda *_args, **_kwargs: snapshot)
-    monkeypatch.setattr("src.core.template_format_executor._strip_raster_metadata", lambda *_args, **_kwargs: "")
+    monkeypatch.setattr("src.core.template_format.objects_io._strip_raster_metadata", lambda *_args, **_kwargs: "")
 
     result = export_template_base_product_with_origin(
         product,
@@ -3864,7 +3864,7 @@ def test_export_template_base_uses_project_format_theme_for_exemplar_driven(tmp_
             graph_pages=[graph_name],
         ),
     )
-    monkeypatch.setattr("src.core.template_format_executor._strip_raster_metadata", lambda *_args, **_kwargs: "")
+    monkeypatch.setattr("src.core.template_format.objects_io._strip_raster_metadata", lambda *_args, **_kwargs: "")
 
     result = export_template_base_product_with_origin(product, ResolvedPlotStyle(), project_root=project_root)
 
@@ -3909,7 +3909,7 @@ def test_export_template_base_photocurrent_falls_back_when_template_workbook_is_
     monkeypatch.setattr("src.origin.operations.connect_origin", lambda **_kwargs: fake)
     monkeypatch.setattr("src.origin.style_mimic.extract_style_snapshot", lambda *_args, **_kwargs: snapshot)
     monkeypatch.setattr("src.origin.style_mimic.read_graph_style_snapshot", lambda *_args, **_kwargs: snapshot)
-    monkeypatch.setattr("src.core.template_format_executor._strip_raster_metadata", lambda *_args, **_kwargs: "")
+    monkeypatch.setattr("src.core.template_format.objects_io._strip_raster_metadata", lambda *_args, **_kwargs: "")
 
     result = export_template_base_product_with_origin(
         product,
@@ -3959,7 +3959,7 @@ def test_export_template_base_blocks_embedded_snapshot_without_independent_refer
     )
     monkeypatch.setattr("src.origin.operations.connect_origin", lambda **_kwargs: fake)
     monkeypatch.setattr("src.origin.style_mimic.read_graph_style_snapshot", lambda *_args, **_kwargs: snapshot)
-    monkeypatch.setattr("src.core.template_format_executor._strip_raster_metadata", lambda *_args, **_kwargs: "")
+    monkeypatch.setattr("src.core.template_format.objects_io._strip_raster_metadata", lambda *_args, **_kwargs: "")
 
     result = export_template_base_product_with_origin(
         product,
@@ -4198,7 +4198,7 @@ def test_asset_only_uses_project_reference_opju_only_as_independent_evidence(
             graph_pages=[graph_name],
         ),
     )
-    monkeypatch.setattr("src.core.template_format_executor._strip_raster_metadata", lambda *_args, **_kwargs: "")
+    monkeypatch.setattr("src.core.template_format.objects_io._strip_raster_metadata", lambda *_args, **_kwargs: "")
 
     result = export_template_base_product_with_origin(
         product,
@@ -4398,7 +4398,7 @@ def test_adaptive_epr_axis_contains_current_data_and_preserves_reviewed_y_range(
     product = replace(_product(tmp_path, processed), product_key="EPR")
     ops = _FakeAxisOps()
     monkeypatch.setattr(
-        "src.core.template_format_executor._position_adaptive_epr_axis_titles",
+        "src.core.template_format.axis_ranges._position_adaptive_epr_axis_titles",
         lambda *_args, **_kwargs: {"applied": True, "positions": {"XB": {}, "YL": {}}},
     )
     snapshot = {
@@ -5904,10 +5904,12 @@ def test_variable_xps_native_legend_selects_only_measured_plot_mappings(tmp_path
     processed = tmp_path / "xps.csv"
     processed.write_text(",".join(headers) + "\n" + ",".join("1" for _ in headers) + "\n", encoding="utf-8")
     product = _product(tmp_path, processed)
+    from src.core.template_format import objects_io, xps_policies
+
     native = {}
     _mock_native_legend(monkeypatch, native)
-    monkeypatch.setattr(executor, "_restore_adaptive_xps_native_graph_objects", lambda *_a, **_k: {"applied": True})
-    monkeypatch.setattr(executor, "_style_graph_object", lambda *_a, **_k: True)
+    monkeypatch.setattr(xps_policies, "_restore_adaptive_xps_native_graph_objects", lambda *_a, **_k: {"applied": True})
+    monkeypatch.setattr(objects_io, "_style_graph_object", lambda *_a, **_k: True)
     operations = _FakeAxisOps()
     result = apply_policy(operations, "Graph1", product, ResolvedPlotStyle(), {}, {})
     assert result["applied"] is True
@@ -7431,9 +7433,9 @@ def test_adaptive_eis_legend_uses_all_current_series_not_fixed_visible_slots(tmp
         captured["text"] = text
         return True
 
-    monkeypatch.setattr("src.core.template_format_executor._set_origin_graph_object_text", set_text)
+    monkeypatch.setattr("src.core.template_format.objects_io._set_origin_graph_object_text", set_text)
     monkeypatch.setattr(
-        "src.core.template_format_executor._format_preserved_line_sample_legend",
+        "src.core.template_format.objects_io._format_preserved_line_sample_legend",
         lambda *_a, **_k: {"applied": True},
     )
 
@@ -7484,11 +7486,11 @@ def test_adaptive_photocurrent_legend_restores_snapshot_format_and_current_entri
         return True
 
     monkeypatch.setattr(
-        "src.core.template_format_executor._set_origin_graph_object_text",
+        "src.core.template_format.objects_io._set_origin_graph_object_text",
         set_text,
     )
     monkeypatch.setattr(
-        "src.core.template_format_executor._style_graph_object",
+        "src.core.template_format.objects_io._style_graph_object",
         style_object,
     )
     snapshot = {
@@ -7567,11 +7569,11 @@ def test_adaptive_photocurrent_supports_arbitrary_current_series_count_and_label
 
     captured: dict[str, str] = {}
     monkeypatch.setattr(
-        "src.core.template_format_executor._set_origin_graph_object_text",
+        "src.core.template_format.objects_io._set_origin_graph_object_text",
         lambda _ops, _graph, _name, value: captured.setdefault("text", value) == value,
     )
     monkeypatch.setattr(
-        "src.core.template_format_executor._style_graph_object",
+        "src.core.template_format.objects_io._style_graph_object",
         lambda *_args, **_kwargs: True,
     )
     result = _apply_adaptive_photocurrent_oth_json_text_policy(
@@ -7604,11 +7606,12 @@ def test_adaptive_photocurrent_supports_arbitrary_current_series_count_and_label
 
 def test_uvvis_bolds_generated_native_legend_without_replacing_links(monkeypatch) -> None:
     from src.core import template_format_executor as executor
+    from src.core.template_format import objects_io
 
     legend = SimpleNamespace(Text="")
     layer = object()
     operations = SimpleNamespace(app=SimpleNamespace(FindGraphLayer=lambda name: layer))
-    monkeypatch.setattr(executor, "_find_origin_graph_object", lambda current, name: legend)
+    monkeypatch.setattr(objects_io, "_find_origin_graph_object", lambda current, name: legend)
     generated = SimpleNamespace(ok=True, payload={"text": "\\l(1) %(1)\r\n\\l(2) %(2)"})
     result = executor._bold_native_linked_legend(operations, "DRS", generated)
     assert result["applied"] is True
