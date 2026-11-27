@@ -19,8 +19,11 @@ from src.core.image_artifacts import (
 )
 from src.core.output_sanitizer import render_output_path, scrub_output_text
 from src.origin.conformance import compare_style_snapshots
+from src.origin import operations as _origin_operations_mod
 from src.origin.operations import connect_origin, quote_labtalk, safe_origin_name
+from src.origin import style_mimic as _style_mimic_mod
 from src.origin.style_mimic import apply_style_snapshot, read_graph_style_snapshot
+from src.origin import style_registry as _style_registry_mod
 from src.origin.style_registry import load_origin_style_manifest, resolve_origin_style_asset
 from src.origin.template_binding import resolve_template_binding_contract
 from src.origin.template_format import parse_origin_dataset_reference
@@ -316,7 +319,7 @@ def export_origin_style_assets(
     exported_items: list[OriginStyleAssetExportItem] = []
     failures: list[dict[str, object]] = []
     if with_origin:
-        operations = connect_origin(entrypoint="Origin.Application", isolated=True, visible=False)
+        operations = _origin_operations_mod.connect_origin(entrypoint="Origin.Application", isolated=True, visible=False)
         runtime_dirs_to_cleanup: list[Path] = []
         try:
             for item in plan.items:
@@ -373,7 +376,7 @@ def export_origin_style_assets(
                     item.style_snapshot_path.parent.mkdir(parents=True, exist_ok=True)
                     item.style_snapshot_path.write_text(
                         json.dumps(
-                            read_graph_style_snapshot(
+                            _style_mimic_mod.read_graph_style_snapshot(
                                 operations,
                                 item.graph_page,
                                 source_label=item.origin_file.name,
@@ -577,7 +580,7 @@ def _style_source_theme_from_plan(
         return style_theme
     if not style_source_product_key:
         return None
-    asset = resolve_origin_style_asset(project_root, style_source_product_key)
+    asset = _style_registry_mod.resolve_origin_style_asset(project_root, style_source_product_key)
     if asset is None or asset.format_theme_path is None or not asset.format_theme_path.is_file():
         raise ValueError(f"style_source_product_key has no project-local format theme: {style_source_product_key}")
     return asset.format_theme_path
@@ -616,7 +619,7 @@ def run_origin_style_asset_replay(
             **summary,
         }
 
-    operations = connect_origin(entrypoint="Origin.Application", isolated=True, visible=False)
+    operations = _origin_operations_mod.connect_origin(entrypoint="Origin.Application", isolated=True, visible=False)
     results: list[dict[str, object]] = []
     close_failure = ""
     try:
@@ -762,7 +765,7 @@ def _replay_compare_one_item(
             product_dir,
             item,
         )
-    asset = resolve_origin_style_asset(project_root, item.product_key)
+    asset = _style_registry_mod.resolve_origin_style_asset(project_root, item.product_key)
     if asset is None or asset.template_opju_path is None or not asset.template_opju_path.is_file():
         result = {
             "product_key": item.product_key,
@@ -1177,7 +1180,7 @@ def _replay_fresh_graph_template_same_data(
                     "Could not activate reference graph layer 1 for style readback.",
                 )
             )
-        reference_style = read_graph_style_snapshot(
+        reference_style = _style_mimic_mod.read_graph_style_snapshot(
             operations,
             item.graph_page,
             source_label="isolated_reference_copy.opju",
@@ -1436,7 +1439,7 @@ def _replay_fresh_graph_template_same_data(
                     "Could not reactivate candidate graph layer 1 for final readback.",
                 )
             )
-        candidate_style = read_graph_style_snapshot(
+        candidate_style = _style_mimic_mod.read_graph_style_snapshot(
             operations,
             item.graph_page,
             source_label="fresh_graph_template_candidate.opju",

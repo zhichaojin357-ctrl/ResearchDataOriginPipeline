@@ -1292,9 +1292,9 @@ def test_successful_style_asset_export_writes_valid_v2_manifest_and_preserves_me
         def close(self):
             return SimpleNamespace(ok=True)
 
-    monkeypatch.setattr("src.core.origin_style_assets.connect_origin", lambda **_kwargs: FakeOriginOperations())
+    monkeypatch.setattr("src.origin.operations.connect_origin", lambda **_kwargs: FakeOriginOperations())
     monkeypatch.setattr(
-        "src.core.origin_style_assets.read_graph_style_snapshot",
+        "src.origin.style_mimic.read_graph_style_snapshot",
         lambda *_args, **_kwargs: SimpleNamespace(to_dict=lambda: {"layer_count": 1, "plot_count": 2}),
     )
     monkeypatch.setattr(
@@ -1328,7 +1328,7 @@ def test_successful_style_asset_export_writes_valid_v2_manifest_and_preserves_me
             return SimpleNamespace(ok=False, message="Origin still running")
 
     monkeypatch.setattr(
-        "src.core.origin_style_assets.connect_origin",
+        "src.origin.operations.connect_origin",
         lambda **_kwargs: CloseFailureOriginOperations(),
     )
     close_failure = export_origin_style_assets(
@@ -1984,8 +1984,8 @@ def test_style_asset_export_loads_working_copy_not_source_opju(tmp_path: Path, m
         def close(self) -> OperationResult:
             return OperationResult(True, "closed")
 
-    monkeypatch.setattr(origin_style_assets, "connect_origin", lambda **_kwargs: FakeOriginOps())
-    monkeypatch.setattr(origin_style_assets, "read_graph_style_snapshot", lambda *_args, **_kwargs: Snapshot())
+    monkeypatch.setattr("src.origin.operations.connect_origin", lambda **_kwargs: FakeOriginOps())
+    monkeypatch.setattr("src.origin.style_mimic.read_graph_style_snapshot", lambda *_args, **_kwargs: Snapshot())
 
     result = origin_style_assets.export_origin_style_assets(
         project,
@@ -2212,7 +2212,7 @@ def test_replay_same_opju_content_is_determinism_evidence_not_style_validation(
     output = tmp_path / "out"
 
     monkeypatch.setattr(
-        "src.core.origin_style_assets.resolve_origin_style_asset",
+        "src.origin.style_registry.resolve_origin_style_asset",
         lambda *_args, **_kwargs: SimpleNamespace(
             template_opju_path=asset,
             graph_page="Graph1",
@@ -2275,7 +2275,7 @@ def test_replay_dispatches_fresh_graph_template_mode_without_resolving_legacy_as
         fake_fresh,
     )
     monkeypatch.setattr(
-        "src.core.origin_style_assets.resolve_origin_style_asset",
+        "src.origin.style_registry.resolve_origin_style_asset",
         lambda *_args, **_kwargs: (_ for _ in ()).throw(
             AssertionError("legacy asset resolver must not run")
         ),
@@ -2436,7 +2436,7 @@ def test_replay_summary_excludes_self_replay_from_compared_count(
         lambda *_args, **_kwargs: {"status": "reference_opju_self_replay"},
     )
     monkeypatch.setattr(
-        "src.core.origin_style_assets.connect_origin",
+        "src.origin.operations.connect_origin",
         lambda **_kwargs: SimpleNamespace(close=lambda: SimpleNamespace(ok=True)),
     )
 
@@ -2487,7 +2487,7 @@ def test_replay_summary_counts_fresh_same_data_match(
         lambda *_args, **_kwargs: {"status": "fresh_project_same_data_match"},
     )
     monkeypatch.setattr(
-        "src.core.origin_style_assets.connect_origin",
+        "src.origin.operations.connect_origin",
         lambda **_kwargs: SimpleNamespace(close=lambda: SimpleNamespace(ok=True)),
     )
 
@@ -2532,7 +2532,7 @@ def test_replay_summary_fails_when_origin_close_is_not_confirmed(
         lambda *_args, **_kwargs: {"status": "matched"},
     )
     monkeypatch.setattr(
-        "src.core.origin_style_assets.connect_origin",
+        "src.origin.operations.connect_origin",
         lambda **_kwargs: SimpleNamespace(
             close=lambda: SimpleNamespace(ok=False, message="Origin still running")
         ),
