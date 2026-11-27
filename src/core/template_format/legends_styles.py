@@ -796,6 +796,7 @@ def _apply_cached_style_rich_text_policies(
             product,
             entries,
             style,
+            snapshot=snapshot,
         )
         return _plain_text_legend_policy(
             product,

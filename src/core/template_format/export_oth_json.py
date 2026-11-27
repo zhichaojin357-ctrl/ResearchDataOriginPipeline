@@ -622,6 +622,7 @@ def _apply_saved_theme_policies_and_legend(
             legends_styles._plain_text_legend_entries(product),
             style,
             apply_reference_plot_style=False,
+            snapshot=saved_style_snapshot,
         )
         if not legend_policy.get("applied"):
             return {}, _plan_failure(
