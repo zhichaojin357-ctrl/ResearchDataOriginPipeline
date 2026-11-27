@@ -1359,7 +1359,7 @@ class OriginOperationsSmokeTest(unittest.TestCase):
         ops = OriginOperations(app)
         with tempfile.TemporaryDirectory() as tmpdir:
             theme_path = Path(tmpdir) / "GraphStyle.oth"
-            with mock.patch("src.origin.operations._read_origin_xml_style_clipboard", return_value=b"fake graph theme"):
+            with mock.patch("src.origin.ops_mixins.common._read_origin_xml_style_clipboard", return_value=b"fake graph theme"):
                 result = ops.save_graph_theme("Graph1", theme_path)
             saved_bytes = theme_path.read_bytes()
 
