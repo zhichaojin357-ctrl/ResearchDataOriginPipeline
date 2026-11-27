@@ -1911,3 +1911,74 @@ def test_native_tif_export_rejects_unverified_identity_without_leaking_prior_pat
     assert "identity verification failed" in result["message"]
     assert "private" not in result["message"]
     assert not target.exists()
+
+
+def test_asset_only_integrity_ignores_types_absent_from_the_pairing_plan(
+    tmp_path: Path,
+) -> None:
+    project = tmp_path / "project"
+    pairing = tmp_path / "pairing.json"
+    pairing.write_text("[]", encoding="utf-8")
+    style_root = project / "templates" / "origin_styles"
+    style_root.mkdir(parents=True)
+    (style_root / "manifest.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 2,
+                "assets": [
+                    {
+                        "product_key": "BET",
+                        "asset_kind": "otpu",
+                        "status": "quarantined_unvalidated",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    result = run_template_product_builder_all_types(
+        project,
+        TemplateProductBuilderOptions(
+            pairing_path=pairing,
+            asset_only=True,
+            output_root=tmp_path / "output",
+        ),
+    )
+
+    assert result["summary"]["accepted_count"] == 0
+
+
+def test_explicit_adaptive_route_does_not_require_fixed_otpu_replay_evidence(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    from src.core import template_product_builder as builder
+
+    monkeypatch.setattr(
+        builder,
+        "_load_manifest_bound_otpu_replay_evidence",
+        lambda _root, types: {key.casefold(): {"ok": False, "reason": "stale binding"} for key in types},
+    )
+    monkeypatch.setattr(
+        builder,
+        "load_origin_style_manifest",
+        lambda _root: {"schema_version": 2, "assets": [{"product_key": "PL", "asset_kind": "oth"}]},
+    )
+
+    class Asset:
+        runtime_asset_path = tmp_path / "PL.oth"
+        runtime_asset_sha256 = ""
+
+    Asset.runtime_asset_path.write_bytes(b"theme")
+    Asset.runtime_asset_sha256 = builder.file_sha256(Asset.runtime_asset_path)
+    monkeypatch.setattr(builder, "resolve_origin_runtime_style_asset", lambda _root, _key: Asset())
+
+    with pytest.raises(ValueError, match="stale binding"):
+        builder._require_asset_only_style_integrity(tmp_path, ("PL",))
+    evidence = builder._require_asset_only_style_integrity(
+        tmp_path,
+        ("PL",),
+        require_otpu_replay_evidence=False,
+    )
+    assert evidence["pl"]["ok"] is False

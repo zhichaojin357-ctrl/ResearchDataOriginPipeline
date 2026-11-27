@@ -793,16 +793,6 @@ def run_template_product_builder_all_types(
         project_root,
         options.style_replay_report,
     )
-    if options.asset_only:
-        # A promoted OTPU is self-describing: the manifest binds the runtime
-        # asset to its exact same-data replay evidence.  Do not make normal
-        # asset-only product generation depend on a separately supplied
-        # diagnostics report, which could be stale or point at another asset.
-        # Explicit reports remain supported as additional diagnostics, but the
-        # manifest-bound record is authoritative for an active OTPU.
-        style_replay_evidence.update(
-            _require_asset_only_style_integrity(project_root, target_types)
-        )
     pairing_items = _load_pairing_items(options.pairing_path)
     first_pairings = {item.product_key: item for item in load_target_pairings(options.pairing_path, roots, items=pairing_items)}
     remaining_pairings = {item.product_key: item for item in load_remaining_pairings(options.pairing_path, roots, items=pairing_items)}
@@ -810,6 +800,26 @@ def run_template_product_builder_all_types(
     if options.exemplar_driven:
         first_pairings, remaining_pairings = _repair_exemplar_driven_pairings(first_pairings, remaining_pairings, roots)
     pairings_by_key = {**remaining_pairings, **first_pairings}
+    if options.asset_only:
+        # A promoted OTPU is self-describing: the manifest binds the runtime
+        # asset to its exact same-data replay evidence.  Only explicitly
+        # selected types, or otherwise the products this pairing plan actually
+        # generates, are checked; an unrelated asset's evidence cannot block
+        # another data type.  An explicit adaptive OTH+JSON request never
+        # executes the fixed OTPU, so its OTPU replay evidence is not a
+        # precondition for that route.
+        checked_types = (
+            target_types
+            if options.only_type
+            else tuple(product_key for product_key in target_types if product_key in pairings_by_key)
+        )
+        style_replay_evidence.update(
+            _require_asset_only_style_integrity(
+                project_root,
+                checked_types,
+                require_otpu_replay_evidence=origin_style_mode != "oth-json",
+            )
+        )
     explicit_jade_database_dirs = _template_xrd_explicit_jade_database_dirs(pairings_by_key.values())
     # A local Jade card database is an explicit read-only input.  Keep a
     # configured output root from being selected inside (or around) it before
@@ -1111,6 +1121,8 @@ def _merge_global_style_override(user_config: dict[str, object], override: dict[
 def _require_asset_only_style_integrity(
     project_root: Path,
     target_types: tuple[str, ...],
+    *,
+    require_otpu_replay_evidence: bool = True,
 ) -> dict[str, dict[str, object]]:
     manifest = load_origin_style_manifest(project_root)
     failures: list[str] = []
@@ -1150,7 +1162,7 @@ def _require_asset_only_style_integrity(
         target_types,
     )
     for product_key, validation in manifest_evidence.items():
-        if not bool(validation.get("ok")):
+        if require_otpu_replay_evidence and not bool(validation.get("ok")):
             failures.append(
                 f"{product_key}: manifest-bound fresh-project replay evidence is invalid: "
                 f"{validation.get('reason', 'unknown reason')}"

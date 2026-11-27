@@ -77,7 +77,13 @@ from src.core.template_product_builder import (
 )
 from src.origin.conformance import compare_style_snapshots
 from src.origin.embedded_template_snapshots import embedded_template_snapshot
-from src.origin.operations import avoid_native_legend_overlap, connect_origin, quote_labtalk, update_native_legend
+from src.origin.operations import (
+    avoid_native_legend_overlap,
+    connect_origin,
+    quote_labtalk,
+    shared_origin_session,
+    update_native_legend,
+)
 from src.origin.style_registry import (
     origin_style_asset_read_scope,
     origin_style_file_sha256,
@@ -258,28 +264,32 @@ def run_template_format_executor(project_root: Path, options: TemplateFormatExec
         raise ValueError("--asset-only and --exemplar-driven are mutually exclusive")
     _normalize_origin_style_mode(options.origin_style_mode)
     options = _with_default_xps_non_in_situ_template_root(project_root, options)
-    with origin_style_asset_read_scope():
-        result = run_template_product_builder_all_types(
-            project_root,
-            build_template_product_builder_options(options),
-            origin_exporter=lambda product, style: export_template_base_product_with_origin(
-                product,
-                style,
-                project_root=project_root,
-                prefer_project_style_asset=not options.exemplar_driven,
-                preserve_exemplar_style=options.exemplar_driven,
-                asset_only=options.asset_only,
-                origin_style_mode=options.origin_style_mode,
-            ),
-        )
-    _write_template_format_docs(project_root, Path(str(result["run_root"])), result)
-    summary = dict(result.get("summary", {}))
-    summary["success_count"] = int(summary.get("accepted_count", 0))
-    result["summary"] = summary
-    if options.uvvis_bundle:
-        from src.core.uvvis_bundle import export_uvvis_bundle
+    # All products of one command share a single task-owned Origin process;
+    # every product still starts from, and returns to, a fresh project.
+    with shared_origin_session() as origin_session:
+        with origin_style_asset_read_scope():
+            result = run_template_product_builder_all_types(
+                project_root,
+                build_template_product_builder_options(options),
+                origin_exporter=lambda product, style: export_template_base_product_with_origin(
+                    product,
+                    style,
+                    project_root=project_root,
+                    prefer_project_style_asset=not options.exemplar_driven,
+                    preserve_exemplar_style=options.exemplar_driven,
+                    asset_only=options.asset_only,
+                    origin_style_mode=options.origin_style_mode,
+                ),
+            )
+        _write_template_format_docs(project_root, Path(str(result["run_root"])), result)
+        summary = dict(result.get("summary", {}))
+        summary["success_count"] = int(summary.get("accepted_count", 0))
+        result["summary"] = summary
+        if options.uvvis_bundle:
+            from src.core.uvvis_bundle import export_uvvis_bundle
 
-        result["uvvis_bundle"] = export_uvvis_bundle(project_root, result, options.pairing_path)
+            result["uvvis_bundle"] = export_uvvis_bundle(project_root, result, options.pairing_path)
+    result["origin_session"] = origin_session.summary()
     return result
 
 

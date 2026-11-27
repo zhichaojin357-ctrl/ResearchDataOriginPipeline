@@ -5,10 +5,12 @@ import gc
 import math
 import re
 import time
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from numbers import Integral
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, Iterable, Iterator
 
 from src.origin.process_snapshot import windows_process_snapshot
 from src.origin.plot_policy import GRAPH4_FIXED_STYLE, Graph4FixedStyle
@@ -132,7 +134,119 @@ def connect_origin(entrypoint: str = "Origin.Application", *, visible: bool = Fa
     The pipeline must never attach to an Origin instance that may belong to the
     user.  ``DispatchEx`` is still used for isolation, but the process preflight
     is the fail-closed ownership boundary for every caller of this shared helper.
+
+    Inside :func:`shared_origin_session` consecutive callers lease the same
+    task-owned process instead of paying Origin start-up, first-project
+    warm-up and shutdown for every product.  Each lease starts from a fresh
+    ``NewProject`` and returns to one when closed, so no workbook or graph is
+    carried from one product to the next.
     """
+    session = _SHARED_ORIGIN_SESSION.get()
+    if session is not None and isolated and not visible:
+        return session.lease(entrypoint)
+    return _launch_origin(entrypoint, visible=visible, isolated=isolated)
+
+
+_SHARED_ORIGIN_SESSION: ContextVar["_SharedOriginSession | None"] = ContextVar(
+    "rdop_shared_origin_session",
+    default=None,
+)
+
+
+class _SharedOriginSession:
+    """One task-owned Origin process reused by sequential, non-nested leases."""
+
+    def __init__(self) -> None:
+        self.operations: OriginOperations | None = None
+        self.entrypoint = ""
+        self.leased = False
+        self.launch_count = 0
+        self.lease_count = 0
+        self.close_result: OperationResult | None = None
+
+    def summary(self) -> dict[str, object]:
+        close = self.close_result
+        return {
+            "origin_launch_count": self.launch_count,
+            "origin_lease_count": self.lease_count,
+            "final_close_ok": None if close is None else close.ok,
+            "final_close_message": "" if close is None else close.message,
+        }
+
+    def lease(self, entrypoint: str) -> "OriginOperations":
+        if self.leased:
+            raise RuntimeError(
+                "Origin is already running for this task; nested Origin sessions are not supported."
+            )
+        if self.operations is not None and self.entrypoint == entrypoint:
+            try:
+                self.operations.app.NewProject()
+            except Exception:
+                self.shutdown()
+        elif self.operations is not None:
+            self.shutdown()
+        if self.operations is None:
+            self.operations = _launch_origin(entrypoint, visible=False, isolated=True)
+            self.entrypoint = entrypoint
+            self.launch_count += 1
+        self.leased = True
+        self.lease_count += 1
+        return _LeasedOriginOperations(self.operations.app, session=self)
+
+    def release(self) -> OperationResult:
+        self.leased = False
+        operations = self.operations
+        if operations is None:
+            return OperationResult(True, "Origin already closed")
+        try:
+            # Releases the saved/loaded project files exactly as Exit did, so
+            # the caller can remove its runtime directory immediately.
+            operations.app.NewProject()
+        except Exception as exc:
+            closed = self.shutdown()
+            return OperationResult(
+                closed.ok,
+                f"Shared Origin reset failed ({type(exc).__name__}: {exc}); {closed.message}",
+                dict(closed.payload),
+            )
+        return OperationResult(
+            True,
+            "Origin project reset; task-owned process kept for the next product",
+            {"owned_process_ids": sorted(operations._owned_process_ids), "shared_session": True},
+        )
+
+    def shutdown(self) -> OperationResult:
+        operations = self.operations
+        self.operations = None
+        self.entrypoint = ""
+        if operations is None:
+            return OperationResult(True, "Origin already closed")
+        self.close_result = operations.close()
+        return self.close_result
+
+
+@contextmanager
+def shared_origin_session() -> Iterator[_SharedOriginSession]:
+    """Reuse one task-owned Origin process for the products of one command.
+
+    Origin is still launched lazily by the first ``connect_origin`` call and
+    the same pre-existing-process refusal applies.  Nested scopes join the
+    outer one.  The process is closed and verified when the scope exits.
+    """
+    active = _SHARED_ORIGIN_SESSION.get()
+    if active is not None:
+        yield active
+        return
+    session = _SharedOriginSession()
+    token = _SHARED_ORIGIN_SESSION.set(session)
+    try:
+        yield session
+    finally:
+        _SHARED_ORIGIN_SESSION.reset(token)
+        session.shutdown()
+
+
+def _launch_origin(entrypoint: str, *, visible: bool, isolated: bool) -> "OriginOperations":
     pre_existing_pids = origin_process_ids()
     if pre_existing_pids:
         rendered = ", ".join(str(pid) for pid in sorted(pre_existing_pids))
@@ -2911,3 +3025,17 @@ def _origin_numeric_or_missing(value: object) -> float:
     if value is None or (isinstance(value, str) and not value.strip()):
         return math.nan
     return float(value)
+
+
+class _LeasedOriginOperations(OriginOperations):
+    """Operations bound to a shared session; ``close`` resets instead of exiting."""
+
+    def __init__(self, app: Any, *, session: _SharedOriginSession):
+        super().__init__(app)
+        self._session = session
+
+    def close(self) -> OperationResult:
+        if self.app is None:
+            return OperationResult(True, "Origin already closed")
+        self.app = None
+        return self._session.release()
