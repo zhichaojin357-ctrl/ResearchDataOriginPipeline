@@ -136,6 +136,12 @@
 | `Mott-Schottky` 真实数据误报 `legend_frame_matches_exemplar` | 参考模板 `Mott_Schottky.opju`/`.json` 的图例为白色边框（`borderColor=18`）+ 透明填充（`fillColor=-4`，`border=0/frame=0/fill=0`），视觉上无边框，而自适应无框图例为 `background=0, borderColor=-4, lineWidth=0`，旧校验仅认 `-4` 边框为透明 | 新增 `_legend_frame_effectively_invisible`（将“白边/零可见线宽 + 透明填充 + 无开启框线”同样视作视觉无边框），并在 `_legend_frame_matches_exemplar` 按可见性等价比对，保留真实有框差异阻断；补 3 项单测并通过 7 曲线真实 Origin `accepted` 与看图验收 |
 | `photocurrent` 真实数据报 `No collision-free native legend position is available` 及变范围轴标题偏移 | 参考模板预留约 30.2% 顶部留白，而通用坐标范围裁剪仅留约 6.9%，曲线占满四角导致原生图例无法避让；重居中横/纵轴标题时未重置 `attach=1` 导致标题脱离或丢失 | 新增 `_photocurrent_y_bounds`（同数据回放分支不变，换数据时按模板顶部留白比例提供 32%–55% 上边距）；重居中轴标题时显式设置 `xb.attach=1; yl.attach=1;`；补 3 项单测并通过 3 组真实 Origin 配对 `accepted` 与看图验收 |
 | `XRD` 正式产品路线图例字号/多行异常与 `oth-json` 验收失败 | `xrd_policies` 将自适应原生图例覆盖为 22 pt 粗体（模板为 26 pt 常规）且未同步 `legend.x/y` 到 `audit_numeric_values`；`objects_io` 把多行关联图例换行压成空格；`export_base` 在离线 `oth-json` 仍强载参考 OPJU；`tables_xrd` 未读配对 `legend_entries` 且无卡片时崩溃 | 保留原生关联图例规范，恢复 26 pt 常规字号与 `\r\n` 多行换行，同步 `audit_numeric_values` 图例坐标；支持配对 `legend_entries` 与无标准卡片回退；解除离线 `oth-json` 对参考 OPJU 的强制依赖（保留结构/样式/标准卡片读回门禁）；补 4 项单测并通过 3/4 样品真实 Origin `accepted` 与看图验收 |
+| 上一轮 8 张真实数据图判 accepted，看图却有 3 张不合格 | 验收只核对样式和数据是否写进了 Origin，从不检查数据有没有画在框外 | 新增硬检查：读回重开后图上实际绘制的数据，横轴窗口内的点若被纵轴截掉即判 blocked，并写明被截曲线和点数。被屏蔽的点、隐藏的曲线槽位、第 2 图层不判。模板有意截取的横轴窗口（FTIR 400–1000 cm⁻¹、PL、XRD、EPR）只计数、不拦截 |
+| Mott-Schottky 新数据的曲线出框，曲线颜色重复 | 换数据后仍沿用模板固定坐标范围；超过 5 条曲线时循环使用参考的 5 种颜色 | 固定 OTPU 和自适应两条路线：可见（未屏蔽）数据都落在模板范围内时保持模板；否则只放宽被超出的那根轴，刻度改为 1/2/5 步长，轴标题重新居中，然后再画辅助线、放图例。第 6 条起的曲线使用不重复的颜色。7 个频率真实出图：纵轴 0–500（×10⁸），1000 Hz 完整显示，颜色无重复 |
+| 用户配对的 5 个 Mott 文件被静默换成另一文件夹里的 7 个 | `_mott_pairing_needs_repair` 只要参考 OPJU 路径里没有"莫特肖特基"就判定配对需要修复，项目内已审核的参考也被误判 | 项目已审核的参考不再"修复"；任何修复都保留用户明确指定且存在的数据文件，只替换参考 OPJU。上一轮 Gemini 的 Mott 验收（7 曲线 accepted）用的正是被替换的数据 |
+| XPS 曲线两端分峰掉到 0；BC 的背景线画在实测数据上方 | Avantage 在拟合区间外把分峰写成 0（几乎每张表的首尾两行，BC Bi 4f 表 11 行）；BC Bi 4f 表的 `Backgnd.` 是两个分峰背景之和（2 倍，139 行） | 拟合区间外的零分峰取该行背景值（峰贡献为 0）；背景也被写成 0 的行，按 Shirley 背景在区间外保持端点值的定义，取最近的区间内背景值，保证各角色曲线行范围一致。拟合区间内背景恰为分峰的整数倍时除回，非整数倍只记人工检查。修正写入记录、人工检查清单和产品说明。核对了 30 个真实工作簿，只有这一张表的背景是成倍的 |
+| EPR 新数据的波谷被底边框截掉，上一轮却判 accepted | 固定 OTPU 路线只把横轴调到数据范围，纵轴始终沿用模板的 −500 到 1300 | 横轴设好后读回 Origin 处理后（基线、平滑、错开）实际绘制的曲线：横轴窗口内的点都在模板纵轴内就保持不变，否则放宽纵轴并重新居中纵轴标题；一致性检查在这种情况下放行纵轴范围 |
+| BET 第一个样品的图例显示仪器列名 "Quantity Adsorbed / Desorption" | 绑定代码把参考图第一种材料的列名写死成仪器列名 | 每条曲线都用样品名加"(Adsorption)/(Desorption)"。参考的纵轴标题 `(%(?Y))` 链接到第 1 列 Y 的列名，因此改为写入它在参考图中显示的文字 "Quantity Adsorbed (cm3/g STP)"，并在重开后核对 |
 
 13 类固定模板同数据回放的终验结果：全部 `fresh_project_same_data_match`。其余 11 类的生成图与旧代码逐像素一致；XPS 原位和 XRD 由不一致变为与参考逐像素一致。
 
@@ -143,10 +149,22 @@
 
 - Raman 只有恰好 3 条曲线时走固定模板路线（上述错开版式）；曲线数不是 3 时走自适应路线，该路线对 Raman 的图例映射仍会失败。
 - EIS 固定模板有 8 个曲线槽位，只有其中 3 个是可见的；配对里给 8 个文件时，只显示落在可见槽位的 3 条。
-- 经本次收尾后，BET、Mott-Schottky、XPS（非原位）、XRD（含标准卡片）、光电流以及 UV-vis DRS、FTIR、PL 均已用真实新样品数据跑通真实 Origin 产品并获 `accepted`；EPR 与 XPS（原位）尚无新增真实数据配对实测记录，仅经过单元测试与 13 类同数据回放验证。
+- 用户自己的 Mott-Schottky 配对（1500–3500 Hz，5 个文件）在修好"静默换数据"之后，固定 OTPU 和自适应两条路线都报"找不到不冲突的图例位置"而判 blocked。以前它显示 accepted，是因为用的是被替换的 7 个文件。已排除的原因：两条路线都失败，而自适应路线在曲线数等于参考时不画辅助线，所以不是辅助线。下一步需要在 Origin 里交互检查图上哪些对象挡住了图例。
+- BET、Mott-Schottky 的配对 `legend_entries`（如 BiOBr0.5Cl0.5、"1500Hz BiOBr0.5Cl0.5"）目前没有用到，图例仍取文件名里的材料或频率代号。试过改用这些名称，但名称太长，6 行或 5 行图例找不到不和数据或图框冲突的位置。规则不允许缩小字号或改画布，需要决定版式（两列图例、换行或缩写）。
+- XPS 非原位叠图：下方样品的峰位标注会压到上方样品的基线，样品名会压在自身曲线上。两条曲线之间放不下两行标注，需要调整版式。
+- EPR：错开量按各曲线峰峰值的中位数计算，幅度明显大于其他样品的曲线（如 BOBC）会伸进上方曲线。
+- 1000 Hz 的 Mott-Schottky 原始测量相位为 +51°（感性），工作簿里算出的电容为负，1/C² 比其他频率大约 20 倍。这是测量本身的问题，不是读取错误；用户自己的配对本来就没有选它。
 
 ## 7. 验证记录
 
+- 第二轮全量 `pytest`：1433 passed，3 skipped（77.7 s，静音模式）。
+- 第二轮真实 Origin（输出在 `output/claude_fix3_verify/runs`），配对用户自己的数据，共 11 个产品：
+  - 主配对（main2）：BET、XPS 原位、XPS 非原位、XRD、EIS、UV-vis DRS、PL、光电流、FTIR 判 accepted。
+  - EPR 最初被新门禁拦下，波谷确实被截；修复后（epr3）accepted，曲线全部在框内。
+  - 压力测试（stress）：Mott 7 个频率、BET 不给 `legend_entries`，均 accepted。
+  - BET 两组重跑（bet_main、bet_stress）：accepted，纵轴标题恢复为审定文字。
+  - 以上预览图均已逐张查看。
+  - 上一轮 Gemini 的验收结论有两处不成立：Mott 用的是被替换的数据，EPR 有截断。
 - 收尾阶段全量 `pytest`（分支 `gemini/finish-real-data-20261127`，提交 `81f0975`）：`1416 passed, 3 skipped`（98.75 s）；新增针对 `XPS_non_in_situ`、`Mott-Schottky`、`photocurrent`、`XRD` 正式路线的回归单测。
 - 收尾真机 Origin 复验（`template-format-products --asset-only --with-origin --origin-workers 1`）：4 项修复类（`XPS_non_in_situ`、`Mott-Schottky`、`photocurrent`、`XRD`）及 4 项已通过类型非回归抽查（`UV-vis DRS` 使用 `bob.TXT`/`bvo.TXT`/`bv7.5%.TXT`、`FTIR`、`PL`、`BET`）共 8 个产品全部 `accepted`（`accepted_count=8, blocked_count=0, failed_count=0`，`visual_acceptance=True`，`label_audit_pass=True`），并经全部 8 张预览 PNG 实图查看确认无误。
 - 早前架构拆分阶段全量 `pytest`：1391 passed，3 skipped，69 subtests passed。
