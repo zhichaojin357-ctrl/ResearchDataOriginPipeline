@@ -5386,7 +5386,7 @@ def test_verified_raman_labels_use_native_legends_and_restore_distributed_layout
     assert not any("\\l(" in command for command in commands)
 
 
-def test_verified_raman_workbook_copies_all_six_columns_without_transform(
+def test_verified_raman_workbook_shifts_only_the_top_spectrum(
     tmp_path: Path,
 ) -> None:
     product, headers, rows, contract = _verified_raman_product_and_table(tmp_path)
@@ -5426,11 +5426,16 @@ def test_verified_raman_workbook_copies_all_six_columns_without_transform(
     result = _populate_verified_otpu_workbook(ops, product, headers, rows, binding)
 
     assert result["ok"] is True
-    assert result["method"] == "raman_independent_a_b_c_d_e_f_copy_without_numeric_transform"
+    assert result["method"] == "raman_independent_xy_pairs_with_reference_band_shift"
+    layout = result["raman_band_layout"]
+    assert layout["applied"] is True
+    shift = layout["series_vertical_shift"][0]
     assert len(ops.columns) == 6
     for column_index in range(6):
         expected = [
-            float(row[column_index]) if row[column_index] is not None else math.nan
+            float(row[column_index]) + (shift if column_index == 1 else 0.0)
+            if row[column_index] is not None
+            else math.nan
             for row in rows
         ]
         assert all(

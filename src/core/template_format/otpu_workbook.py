@@ -411,7 +411,13 @@ def _populate_raman_workbook(
     )
     if failure is not None:
         return failure
-    columns = [_extract_finite_column(rows, source_index) for source_index in range(6)]
+    # Like the reviewed reference, the top spectrum is stored with its vertical
+    # display shift; the processed CSV keeps raw intensities.
+    layout = spectroscopy_policies._raman_band_layout(rows)
+    columns = [
+        _extract_finite_column(spectroscopy_policies._raman_display_rows(rows, layout), source_index)
+        for source_index in range(6)
+    ]
     written = operations.set_worksheet_data(book_name, sheet_name, columns)
     if not getattr(written, "ok", False):
         return objects_io._verified_otpu_failure(written, "Raman worksheet data write failed.")
@@ -430,7 +436,8 @@ def _populate_raman_workbook(
         return objects_io._verified_otpu_failure(metadata_write, "Raman worksheet metadata write failed.")
     return {
         "ok": True,
-        "method": "raman_independent_a_b_c_d_e_f_copy_without_numeric_transform",
+        "method": "raman_independent_xy_pairs_with_reference_band_shift",
+        "raman_band_layout": layout,
         "book_name": book_name,
         "sheet_count": 1,
         "destination_pairs": [
@@ -955,6 +962,18 @@ def _style_verified_raman_post_plot(
     )
     if not snapshot_applied:
         return {"ok": False, "message": "Verified Raman style snapshot application failed."}
+    _headers, rows = objects_io._read_processed_csv(product.processed_data)
+    band_layout = spectroscopy_policies._apply_raman_band_layout(
+        operations,
+        graph_name,
+        spectroscopy_policies._raman_band_layout(rows),
+    )
+    if not band_layout.get("applied"):
+        return {
+            "ok": False,
+            "message": "Verified Raman current-data band layout failed.",
+            "band_layout": band_layout,
+        }
     label_policy = spectroscopy_policies._update_verified_raman_label_objects(
         operations,
         graph_name,
@@ -973,6 +992,7 @@ def _style_verified_raman_post_plot(
         "style_snapshot_applied": True,
         "apply_default_font": False,
         "apply_axis_titles": True,
+        "band_layout": band_layout,
         "label_policy": label_policy,
     }
 

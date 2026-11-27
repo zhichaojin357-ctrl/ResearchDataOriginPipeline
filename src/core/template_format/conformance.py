@@ -128,6 +128,9 @@ def _verified_otpu_conformance_reference(
         return _copy_conformance_fields(
             reference_style,
             product_style,
+            # Raman's Y range is fitted to the current spectra (reference bands);
+            # the legend keeps its page position, so its axis-unit Y follows.
+            numeric_fields=("layer.y.from", "layer.y.to", "legend.y") if product_key == "Raman" else (),
             string_fields=("legend.text$",),
         )
     if product_key not in {"EIS", "EPR"}:

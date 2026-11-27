@@ -952,6 +952,110 @@ def _update_verified_pl_legend(
     }
 
 
+# Band placement of the reviewed Raman reference (Graph2), measured from its
+# plotted data: layer 1 Y = -10000..60000 holds the shifted top curve (source
+# series 1) and the raw bottom curve (series 3); layer 2 Y = 0..1600 holds the
+# middle curve (series 2) on its own axis.  Values are fractions of each
+# layer's Y span inside the reviewed 100-1400 cm^-1 window.  The reference
+# uses raw intensities: no normalization, only a vertical shift.
+RAMAN_REFERENCE_X_WINDOW = (100.0, 1400.0)
+RAMAN_BOTTOM_BAND = (0.173571, 0.420900)
+RAMAN_MIDDLE_BAND = (0.406810, 0.653060)
+RAMAN_TOP_BAND = (0.777675, 0.95)
+# Origin objects tied to the reference samples (the CuWO4 W-O band marker).
+RAMAN_REFERENCE_SAMPLE_OBJECTS = ("Line",)
+
+
+def _raman_series_extent(rows: list[list[object]], x_index: int, y_index: int) -> tuple[float, float] | None:
+    low, high = RAMAN_REFERENCE_X_WINDOW
+    values = [
+        y
+        for row in rows
+        if max(x_index, y_index) < len(row)
+        and (x := _finite_numeric_value(row[x_index])) is not None
+        and (y := _finite_numeric_value(row[y_index])) is not None
+        and low <= x <= high
+    ]
+    return (min(values), max(values)) if values else None
+
+
+def _raman_band_layout(rows: list[list[object]]) -> dict[str, object]:
+    """Place current Raman spectra in the reviewed reference's three bands.
+
+    Intensities stay raw.  Layer 1 shares one axis between the top and bottom
+    spectra, so its span fits whichever band needs more room; the top
+    spectrum is shifted so its baseline sits where the reference's did.  The
+    middle spectrum gets its own layer-2 range.  For the reference data this
+    reproduces the reviewed graph (Y -10000..60000, shift +43806).
+    """
+
+    top = _raman_series_extent(rows, 0, 1)
+    middle = _raman_series_extent(rows, 2, 3)
+    bottom = _raman_series_extent(rows, 4, 5)
+    if top is None or middle is None or bottom is None:
+        return {"applied": False, "reason": "raman_series_missing_inside_reviewed_window"}
+    tiny = 1e-9
+    span = max(
+        (bottom[1] - bottom[0]) / (RAMAN_BOTTOM_BAND[1] - RAMAN_BOTTOM_BAND[0]),
+        (top[1] - top[0]) / (RAMAN_TOP_BAND[1] - RAMAN_TOP_BAND[0]),
+        tiny,
+    )
+    layer1_from = bottom[0] - RAMAN_BOTTOM_BAND[0] * span
+    top_shift = layer1_from + RAMAN_TOP_BAND[0] * span - top[0]
+    middle_span = max((middle[1] - middle[0]) / (RAMAN_MIDDLE_BAND[1] - RAMAN_MIDDLE_BAND[0]), tiny)
+    layer2_from = middle[0] - RAMAN_MIDDLE_BAND[0] * middle_span
+    return {
+        "applied": True,
+        "rule": "reference_bands_raw_intensity_top_shift_only",
+        "x_window_cm-1": list(RAMAN_REFERENCE_X_WINDOW),
+        "layer1_y_range": [layer1_from, layer1_from + span],
+        "layer2_y_range": [layer2_from, layer2_from + middle_span],
+        "series_vertical_shift": [top_shift, 0.0, 0.0],
+    }
+
+
+def _raman_display_rows(rows: list[list[object]], layout: dict[str, object]) -> list[list[object]]:
+    """Rows as plotted: the top spectrum's intensity plus its vertical shift."""
+
+    if not layout.get("applied"):
+        return rows
+    shift = float(list(layout["series_vertical_shift"])[0])
+    shifted: list[list[object]] = []
+    for row in rows:
+        copy = list(row)
+        if len(copy) > 1 and (value := _finite_numeric_value(copy[1])) is not None:
+            copy[1] = value + shift
+        shifted.append(copy)
+    return shifted
+
+
+def _apply_raman_band_layout(
+    operations: object,
+    graph_name: str,
+    layout: dict[str, object],
+) -> dict[str, object]:
+    if not layout.get("applied"):
+        return {"applied": False, "reason": layout.get("reason") or "raman_layout_unavailable"}
+    layer1_from, layer1_to = layout["layer1_y_range"]
+    layer2_from, layer2_to = layout["layer2_y_range"]
+    graph = quote_labtalk(graph_name)
+    script = (
+        f'win -a "{graph}"; layer -s 1; layer.y.from={layer1_from:.17g}; layer.y.to={layer1_to:.17g}; '
+        f'layer -s 2; layer.y.from={layer2_from:.17g}; layer.y.to={layer2_to:.17g}; layer -s 1;'
+    )
+    for object_name in RAMAN_REFERENCE_SAMPLE_OBJECTS:
+        script += f' label -r {quote_labtalk(object_name)};'
+    result = operations.run_labtalk(script)
+    if not getattr(result, "ok", False):
+        return {"applied": False, "reason": "raman_layer_range_labtalk_failed"}
+    return {
+        "applied": True,
+        "layer1_y_range": [layer1_from, layer1_to],
+        "layer2_y_range": [layer2_from, layer2_to],
+        "removed_reference_sample_objects": list(RAMAN_REFERENCE_SAMPLE_OBJECTS),
+    }
+
+
 def _update_verified_raman_label_objects(
     operations: object,
     graph_name: str,

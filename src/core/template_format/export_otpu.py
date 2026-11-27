@@ -177,6 +177,12 @@ def _export_verified_graph_template_product_with_origin(
     if product.product_key == "EPR":
         invalidate_processed_table(product.processed_data)
     _validation_headers, validation_rows = objects_io._read_processed_csv(product.processed_data)
+    if product.product_key == "Raman":
+        # The worksheet stores the top spectrum with its recorded display shift.
+        validation_rows = spectroscopy_policies._raman_display_rows(
+            validation_rows,
+            dict(workbook.get("raman_band_layout") or {}),
+        )
     book_name = str(workbook["book_name"])
     created = operations.create_graph_from_xy_pairs_template(
         str(binding["graph_page"]),
