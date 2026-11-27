@@ -78,7 +78,7 @@ from src.origin.embedded_template_snapshots import (
     embedded_template_path,
     embedded_template_snapshot_dict,
 )
-from src.origin.operations import avoid_native_legend_overlap, connect_origin, quote_labtalk, run_origin_jobs
+from src.origin.operations import avoid_native_legend_overlap, auto_origin_workers, connect_origin, quote_labtalk, run_origin_jobs
 from src.origin.style_registry import (
     load_origin_style_manifest,
     origin_style_asset_read_scope,
@@ -242,7 +242,8 @@ class TemplateProductBuilderOptions:
     style_replay_report: Path | None = None
     origin_style_mode: str = "auto"
     # Parallel task-owned Origin processes for product export; 1 keeps the
-    # historical in-thread sequence.  The machine-wide slot limit still applies.
+    # historical in-thread sequence and 0 chooses automatically.  The
+    # machine-wide slot limit still applies.
     origin_workers: int = 1
 
 
@@ -1056,7 +1057,11 @@ def run_template_product_builder_all_types(
                 (lambda entry=entry: exporter(entry["product"], entry["style"]))
                 for entry in exportable
             ],
-            max_workers=options.origin_workers,
+            max_workers=(
+                options.origin_workers
+                if options.origin_workers > 0
+                else auto_origin_workers(len(exportable))
+            ),
         )
         for entry, outcome in zip(exportable, outcomes):
             if isinstance(outcome, Exception):

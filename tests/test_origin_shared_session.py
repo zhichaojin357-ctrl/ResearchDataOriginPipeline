@@ -125,3 +125,8 @@ def test_requested_origin_limit_is_never_raised_above_default(monkeypatch: pytes
     assert operations._max_concurrent_origin_instances() == operations.ORIGIN_MAX_CONCURRENT_INSTANCES
     monkeypatch.setenv("RESEARCH_PIPELINE_MAX_ORIGIN", "0")
     assert operations._max_concurrent_origin_instances() == 1
+
+
+def test_auto_origin_workers_follow_modelled_optimum() -> None:
+    expected = {1: 1, 2: 1, 3: 2, 4: 2, 6: 3, 10: 4, 20: 5, 100: 5}
+    assert {count: operations.auto_origin_workers(count) for count in expected} == expected

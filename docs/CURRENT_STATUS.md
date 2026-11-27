@@ -1,5 +1,8 @@
 # Current Status
 
+Latest optimization and plot-defect fixes: [OPTIMIZATION_20261127.md](OPTIMIZATION_20261127.md)
+(shared/parallel task-owned Origin sessions, scoped asset preflight, EIS/legend/replay fixes).
+
 Latest legend/export maintenance: [NATIVE_LEGEND_ACCEPTANCE.md](NATIVE_LEGEND_ACCEPTANCE.md).
 All formal product paths now use native linked legends and final placement checks.
 This intentionally changes incorrect legend content/placement, not curve or axis styling.

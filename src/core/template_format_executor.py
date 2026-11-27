@@ -224,11 +224,9 @@ class TemplateFormatExecutorOptions:
     style_replay_report: Path | None = None
     origin_style_mode: str = "auto"
     uvvis_bundle: bool = False
-    # Parallel task-owned Origin processes for product export.  One shared
-    # process is the default: launches are serialized for PID ownership, so
-    # parallel workers only pay off for large batches (measured: 6 products
-    # 33 s sequential vs 30 s with 3 workers; 2 products + bundle 26 s vs 37 s).
-    origin_workers: int = 1
+    # Parallel task-owned Origin processes for product export; 0 chooses
+    # automatically from the product count (see auto_origin_workers).
+    origin_workers: int = 0
 
 
 def build_template_product_builder_options(options: TemplateFormatExecutorOptions) -> TemplateProductBuilderOptions:
@@ -259,7 +257,7 @@ def build_template_product_builder_options(options: TemplateFormatExecutorOption
         only_type=options.only_type,
         style_replay_report=options.style_replay_report,
         origin_style_mode=options.origin_style_mode,
-        origin_workers=max(1, int(options.origin_workers or 1)),
+        origin_workers=max(0, int(options.origin_workers or 0)),
     )
 
 

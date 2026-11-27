@@ -253,6 +253,19 @@ def shared_origin_session() -> Iterator[_SharedOriginSession]:
         session.shutdown()
 
 
+def auto_origin_workers(job_count: int) -> int:
+    """Worker count that minimises modelled wall time for ``job_count`` products.
+
+    Launches are serialized (start-up L ~ 4.7 s each) while products run in
+    parallel (P ~ 7 s each after warm-up), so T(k) ~ k*L + ceil(n/k)*P has its
+    minimum near k = sqrt(n*P/L) ~ sqrt(1.5 n).  One or two products keep a
+    single shared process, which also serves any later work of the command.
+    """
+    if job_count <= 2:
+        return 1
+    return max(1, min(ORIGIN_MAX_CONCURRENT_INSTANCES, round((1.5 * job_count) ** 0.5)))
+
+
 def run_origin_jobs(jobs: list, *, max_workers: int = 1) -> list:
     """Run Origin-bound callables, optionally on parallel task-owned processes.
 
