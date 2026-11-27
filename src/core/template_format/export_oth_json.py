@@ -313,7 +313,7 @@ def _apply_saved_theme_policies_and_legend(
 ) -> tuple[dict[str, object], dict[str, object] | None]:
     data_axis_policy = (
         {"applied": False, "reason": "deferred_until_saved_snapshots_are_applied"}
-        if product.product_key in {"EIS", "EPR", "PL", "photocurrent", "UV-vis DRS", "Tauc", "XPS_non_in_situ", "XRD"}
+        if product.product_key in {"EIS", "EPR", "PL", "photocurrent", "UV-vis DRS", "Tauc", "XPS_non_in_situ", "XRD", "Mott-Schottky"}
         else axis_ranges._apply_embedded_snapshot_data_axis_range(operations, graph_name, product)
     )
     saved_style_snapshot = objects_io._load_saved_style_snapshot(theme_path, explicit_path=style_snapshot_path)
@@ -423,13 +423,33 @@ def _apply_saved_theme_policies_and_legend(
                 axis_title_policy=axis_title_result,
             )
         data_axis_policy["axis_title_policy"] = axis_title_result
+    mott_guide_snapshot = saved_style_snapshot
+    if product.product_key == "Mott-Schottky" and selected_oth_json:
+        # After the reviewed style snapshot and before guides and legend
+        # placement, which are positioned against the final axes.
+        data_axis_policy, failure = _apply_data_axis_range_with_failure(
+            operations,
+            graph_name,
+            product,
+            plan,
+            failure_message="Adaptive Mott-Schottky current-data axis range failed.",
+            reference_style_snapshot=saved_style_snapshot,
+        )
+        if failure is not None:
+            return {}, failure
+        if data_axis_policy.get("range_changed") and isinstance(saved_style_snapshot, dict):
+            layout = dict(saved_style_snapshot.get("layout_values") or {})
+            for axis in ("x", "y"):
+                layout[f"layer.{axis}.from"] = data_axis_policy[f"{axis}_min"]
+                layout[f"layer.{axis}.to"] = data_axis_policy[f"{axis}_max"]
+            mott_guide_snapshot = {**saved_style_snapshot, "layout_values": layout}
     adaptive_mott_guide_policy = {"applied": False, "reason": "not_required_for_product_or_cardinality"}
     if selected_oth_json and product.product_key == "Mott-Schottky" and adaptive_cardinality:
         adaptive_mott_guide_policy = legends_styles._apply_mott_schottky_candidate_guides(
             operations,
             graph_name,
             product,
-            saved_style_snapshot,
+            mott_guide_snapshot,
             series_count=len(plot_pairs),
         )
         if not adaptive_mott_guide_policy.get("applied"):
@@ -1042,6 +1062,12 @@ def _save_reopen_and_audit_saved_graph(
             product.product_key, reference_style_snapshot, product_style,
         )
         if product.product_key in {"BET", "photocurrent", "UV-vis DRS", "Tauc"}
+        else _conformance_mod._copy_conformance_fields(
+            reference_style_snapshot,
+            product_style,
+            numeric_fields=_conformance_mod._DATA_DEPENDENT_LAYOUT_FIELDS,
+        )
+        if product.product_key == "Mott-Schottky" and data_axis_policy.get("range_changed")
         else reference_style_snapshot
     )
     conformance = _origin_conformance_mod.compare_style_snapshots(

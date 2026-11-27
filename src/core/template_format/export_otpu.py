@@ -330,7 +330,16 @@ def _export_verified_graph_template_product_with_origin(
             }
     strict_readback = _strict_style_readback(product_style)
     conformance = _origin_conformance_mod.compare_style_snapshots(
-        _conformance_mod._verified_otpu_conformance_reference(product.product_key, reference_style, product_style),
+        _conformance_mod._verified_otpu_conformance_reference(
+            product.product_key,
+            reference_style,
+            product_style,
+            data_range_changed=bool(
+                (post_plot_style.get("axis_range_policy") or {}).get("range_changed")
+                if isinstance(post_plot_style.get("axis_range_policy"), dict)
+                else False
+            ),
+        ),
         product_snapshot,
         required_line_width_pt=_conformance_mod._verified_otpu_required_line_width_pt(
             product.product_key,

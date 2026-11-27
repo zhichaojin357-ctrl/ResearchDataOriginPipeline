@@ -468,6 +468,35 @@ def _apply_reviewed_template_plot_styles(
     }
 
 
+# Marker colours for Mott-Schottky series beyond the reviewed five, chosen to
+# stay distinct from its red, blue, green, orange and yellow markers.
+MOTT_EXTRA_SERIES_RGB = (
+    (180, 150, 230),
+    (110, 205, 195),
+    (245, 150, 205),
+    (160, 160, 170),
+    (196, 154, 108),
+    (120, 130, 220),
+)
+
+
+def _with_distinct_extra_series_colors(data_snapshot: dict[str, object], plot_count: int) -> dict[str, object]:
+    """Extend a cycled style snapshot so plots past the reference count get new colours."""
+
+    records = [dict(value) for value in data_snapshot.get("plots", []) if isinstance(value, dict)]
+    if not records or plot_count <= len(records):
+        return data_snapshot
+    extended = list(records)
+    for extra_index in range(plot_count - len(records)):
+        template = dict(records[(len(records) + extra_index) % len(records)])
+        red, green, blue = MOTT_EXTRA_SERIES_RGB[extra_index % len(MOTT_EXTRA_SERIES_RGB)]
+        style = dict(template.get("style") or {})
+        style["color"] = float(0x01000000 | (blue << 16) | (green << 8) | red)
+        template["style"] = style
+        extended.append(template)
+    return {**data_snapshot, "plots": extended, "plot_count": len(extended)}
+
+
 def _apply_adaptive_oth_json_plot_styles(
     operations: object,
     graph_name: str,
@@ -519,6 +548,9 @@ def _apply_adaptive_oth_json_plot_styles(
                 "plot_count": 9,
             }
             cycle_styles = True
+    if product_key == "Mott-Schottky" and cycle_styles and isinstance(snapshot, dict):
+        plot_names = operations._plot_names(graph_name) if hasattr(operations, "_plot_names") else []
+        snapshot = _with_distinct_extra_series_colors(snapshot, len(plot_names))
     restored = _apply_reviewed_template_plot_styles(
         operations,
         graph_name,

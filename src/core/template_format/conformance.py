@@ -109,6 +109,8 @@ def _verified_otpu_conformance_reference(
     product_key: str,
     reference_style: dict[str, object],
     product_style: dict[str, object],
+    *,
+    data_range_changed: bool = False,
 ) -> dict[str, object]:
     if product_key in {"BET", "photocurrent", "UV-vis DRS", "Tauc"}:
         # Axis titles remain fixed reviewed content.  Axis ranges/coordinates
@@ -123,6 +125,15 @@ def _verified_otpu_conformance_reference(
             product_style,
             numeric_fields=_DATA_DEPENDENT_LAYOUT_FIELDS,
             string_fields=string_fields,
+        )
+    if product_key == "Mott-Schottky" and data_range_changed:
+        # Visible current data left the reviewed axes, so the range, the
+        # recentred axis titles and the legend follow the data.
+        return _copy_conformance_fields(
+            reference_style,
+            product_style,
+            numeric_fields=_DATA_DEPENDENT_LAYOUT_FIELDS,
+            string_fields=("legend.text$",),
         )
     if product_key in {"PL", "Raman", "Mott-Schottky"}:
         return _copy_conformance_fields(

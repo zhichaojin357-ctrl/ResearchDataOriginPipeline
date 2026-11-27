@@ -1056,11 +1056,32 @@ def _style_verified_mott_post_plot(
     )
     if not snapshot_applied:
         return {"ok": False, "message": "Verified Mott-Schottky style snapshot application failed."}
+    axis_range_policy = axis_ranges._apply_embedded_snapshot_data_axis_range(
+        operations,
+        graph_name,
+        product,
+        reference_style_snapshot=reference_style,
+        reference_data_snapshot=reference_data,
+    )
+    if not axis_range_policy.get("applied"):
+        return {
+            "ok": False,
+            "message": "Verified Mott-Schottky current-data axis range failed.",
+            "axis_range_policy": axis_range_policy,
+        }
+    current_style = reference_style
+    if axis_range_policy.get("range_changed"):
+        # Guides and the legend are placed against the axes now on the graph.
+        layout = dict(reference_style.get("layout_values") or {})
+        for axis in ("x", "y"):
+            layout[f"layer.{axis}.from"] = axis_range_policy[f"{axis}_min"]
+            layout[f"layer.{axis}.to"] = axis_range_policy[f"{axis}_max"]
+        current_style = {**reference_style, "layout_values": layout}
     reviewed_policy = legends_styles._apply_reviewed_template_plot_policy(
         operations,
         graph_name,
         product,
-        reference_style,
+        current_style,
         style,
         data_snapshot=reference_data,
         restore_plot_styles=False,
@@ -1098,6 +1119,7 @@ def _style_verified_mott_post_plot(
         "style_snapshot_applied": True,
         "apply_default_font": False,
         "apply_axis_titles": True,
+        "axis_range_policy": axis_range_policy,
         "reviewed_plot_policy": reviewed_policy,
         "legend_anchor_policy": legend_anchor_policy,
     }

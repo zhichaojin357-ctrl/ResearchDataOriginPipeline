@@ -47,6 +47,127 @@ def _photocurrent_y_bounds(
     return _padded_axis_bounds(y_min, y_max)
 
 
+def _nice_axis_increment(span: float, *, target_ticks: int = 6) -> float:
+    """A 1/2/5 x 10^k major-tick step giving about ``target_ticks`` intervals."""
+    raw = abs(span) / max(target_ticks, 1)
+    if raw <= 0 or not math.isfinite(raw):
+        return 1.0
+    magnitude = 10 ** math.floor(math.log10(raw))
+    for factor in (1.0, 2.0, 5.0, 10.0):
+        if raw <= factor * magnitude:
+            return factor * magnitude
+    return 10.0 * magnitude
+
+
+def _apply_mott_schottky_data_axis_range(
+    operations: object,
+    graph_name: str,
+    product: ProductContext,
+    *,
+    set_axis_range: object,
+    reference_style_snapshot: dict[str, object] | None,
+) -> dict[str, object]:
+    """Keep the reviewed axes while every visible point fits; otherwise widen.
+
+    Rows with negative potential are masked by the reviewed display policy, so
+    only the remaining points are visible and decide the range.  An axis is
+    rescaled only when visible data leave it, with a 1/2/5 tick step so a much
+    larger range does not crowd the fixed reviewed increment.
+    """
+
+    try:
+        headers, rows = objects_io._read_processed_csv(product.processed_data)
+    except (OSError, ValueError) as exc:
+        return {"applied": False, "reason": f"mott_processed_data_unavailable: {exc}"}
+    pairs = objects_io._processed_csv_plot_pairs(product, headers)
+    x_values: list[float] = []
+    y_values: list[float] = []
+    for x_col, y_col in pairs:
+        for row in rows:
+            if x_col - 1 >= len(row) or y_col - 1 >= len(row):
+                continue
+            x_value = _finite_numeric_value(row[x_col - 1])
+            y_value = _finite_numeric_value(row[y_col - 1])
+            if x_value is None or y_value is None or x_value < -1.0e-8:
+                continue
+            x_values.append(x_value)
+            y_values.append(y_value)
+    if not pairs or not x_values:
+        return {"applied": False, "reason": "mott_visible_points_unavailable"}
+    layout = reference_style_snapshot.get("layout_values") if isinstance(reference_style_snapshot, dict) else None
+    template = {
+        axis: (
+            objects_io._snapshot_axis_value(layout, f"layer.{axis}.from"),
+            objects_io._snapshot_axis_value(layout, f"layer.{axis}.to"),
+        )
+        for axis in ("x", "y")
+    }
+    if any(low is None or high is None or high <= low for low, high in template.values()):
+        return {"applied": False, "reason": "mott_reference_axis_range_unavailable"}
+    extent = {"x": (min(x_values), max(x_values)), "y": (min(y_values), max(y_values))}
+    inside = {
+        axis: template[axis][0] <= extent[axis][0] and extent[axis][1] <= template[axis][1]
+        for axis in ("x", "y")
+    }
+    record: dict[str, object] = {
+        "applied": True,
+        "visible_point_count": len(x_values),
+        "source_x_min": extent["x"][0],
+        "source_x_max": extent["x"][1],
+        "source_y_min": extent["y"][0],
+        "source_y_max": extent["y"][1],
+    }
+    if inside["x"] and inside["y"]:
+        return {
+            **record,
+            "method": "mott_visible_data_inside_reviewed_axis_bounds",
+            "decision": "template_preserved",
+            "range_changed": False,
+        }
+    bounds = {
+        axis: (
+            (None, None)
+            if inside[axis]
+            else _padded_axis_bounds(extent[axis][0], extent[axis][1], zero_floor=extent[axis][0] >= 0)
+        )
+        for axis in ("x", "y")
+    }
+    result = set_axis_range(
+        graph_name,
+        x_min=bounds["x"][0],
+        x_max=bounds["x"][1],
+        y_min=bounds["y"][0],
+        y_max=bounds["y"][1],
+    )
+    if not getattr(result, "ok", False):
+        return {"applied": False, "reason": getattr(result, "message", "set_axis_range_failed")}
+    commands: list[str] = []
+    increments: dict[str, float] = {}
+    for axis, title in (("x", "xb"), ("y", "yl")):
+        if inside[axis]:
+            continue
+        low, high = bounds[axis]
+        increments[axis] = _nice_axis_increment(high - low)
+        commands.append(f"layer.{axis}.inc={increments[axis]:.12g};")
+        coordinate = "x" if axis == "x" else "y"
+        commands.append(f"{title}.{coordinate}=(layer.{axis}.from+layer.{axis}.to)/2; {title}.attach=1;")
+    centered = operations.run_labtalk(f'win -a "{quote_labtalk(graph_name)}"; ' + " ".join(commands))
+    if not getattr(centered, "ok", False):
+        return {"applied": False, "reason": "mott_axis_increment_or_title_recentering_failed"}
+    return {
+        **record,
+        "method": "mott_visible_data_bounds_after_reviewed_style",
+        "decision": "adaptive_xy" if not inside["x"] and not inside["y"] else ("adaptive_x" if not inside["x"] else "adaptive_y"),
+        "range_changed": True,
+        "x_min": template["x"][0] if inside["x"] else bounds["x"][0],
+        "x_max": template["x"][1] if inside["x"] else bounds["x"][1],
+        "y_min": template["y"][0] if inside["y"] else bounds["y"][0],
+        "y_max": template["y"][1] if inside["y"] else bounds["y"][1],
+        "major_increments": increments,
+        "axis_titles_recentered": True,
+    }
+
+
 def _validate_adaptive_epr_direct_labels(
     operations: object,
     graph_name: str,
@@ -621,6 +742,14 @@ def _apply_embedded_snapshot_data_axis_range(
             "sample_column_count": len(y_columns),
             "reference_sticks_present": has_reference_sticks,
         }
+    if product.product_key == "Mott-Schottky":
+        return _apply_mott_schottky_data_axis_range(
+            operations,
+            graph_name,
+            product,
+            set_axis_range=set_axis_range,
+            reference_style_snapshot=reference_style_snapshot,
+        )
     if product.product_key == "BET":
         return _apply_bet_data_axis_range(
             operations,
