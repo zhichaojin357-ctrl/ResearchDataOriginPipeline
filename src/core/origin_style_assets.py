@@ -24,7 +24,15 @@ from src.origin.style_mimic import apply_style_snapshot, read_graph_style_snapsh
 from src.origin.style_registry import load_origin_style_manifest, resolve_origin_style_asset
 from src.origin.template_binding import resolve_template_binding_contract
 from src.origin.template_format import parse_origin_dataset_reference
-from src.origin.xrd_annotations import apply_xrd_standard_card_annotations
+from src.origin.xrd_annotations import (
+    _create_reviewed_text,
+    _finite_number,
+    _graph_layer,
+    _graph_object,
+    _hide_layer_legend,
+    _positive_int,
+    _safe_object_name,
+)
 
 
 DEFAULT_STYLE_ASSET_ROOT = Path("templates") / "origin_styles"
@@ -1319,6 +1327,14 @@ def _replay_fresh_graph_template_same_data(
             style_payload = json.loads(
                 item.style_snapshot_path.read_text(encoding="utf-8")
             )
+            snapshot_target_layers = sorted(
+                {int(xy_range["layer_index"]) for xy_range in fresh_xy_ranges}
+            )
+            pre_snapshot_fill_colors = _read_fresh_template_filled_plot_colors(
+                operations,
+                item.graph_page,
+                snapshot_target_layers,
+            )
             if not isinstance(style_payload, dict) or not apply_style_snapshot(
                 operations,
                 item.graph_page,
@@ -1328,6 +1344,26 @@ def _replay_fresh_graph_template_same_data(
                 preserve_custom_rgb=item.product_key == "Mott-Schottky",
             ):
                 raise RuntimeError("Detached candidate style snapshot could not be applied.")
+            if pre_snapshot_fill_colors:
+                preserved_fill_contracts = _build_clobbered_template_fill_contracts(
+                    operations,
+                    item.graph_page,
+                    pre_snapshot_fill_colors,
+                    explicit_plot_format_contracts=plot_format_contracts,
+                )
+                if preserved_fill_contracts:
+                    restored_fills = operations.apply_graph_plot_format_contracts(
+                        item.graph_page,
+                        preserved_fill_contracts,
+                    )
+                    if not getattr(restored_fills, "ok", False):
+                        raise RuntimeError(
+                            getattr(
+                                restored_fills,
+                                "message",
+                                "Native template fill colors could not be restored after detached style application.",
+                            )
+                        )
         if plot_format_contracts:
             reapplied_formats = operations.apply_graph_plot_format_contracts(
                 item.graph_page,
@@ -1359,7 +1395,7 @@ def _replay_fresh_graph_template_same_data(
             "status": "not_required",
         }
         if annotation_contract is not None:
-            annotation_policy = apply_xrd_standard_card_annotations(
+            annotation_policy = _replay_xrd_standard_card_annotations(
                 operations,
                 item.graph_page,
                 annotation_contract,
@@ -1586,6 +1622,312 @@ def _replay_fresh_graph_template_same_data(
         encoding="utf-8",
     )
     return result
+
+
+TEMPLATE_PRESERVABLE_FILL_COLOR_OPTIONS = (
+    ("fill_above_color", "-pfb"),
+    ("fill_below_color", "-p2fb"),
+    ("fill_above_pattern_color", "-pfc"),
+    ("fill_below_pattern_color", "-p2fc"),
+)
+
+
+def _read_plot_labtalk_options(
+    operations: object,
+    plot_name: str,
+    options: tuple[tuple[str, str], ...],
+) -> dict[str, float]:
+    """Read a small set of numeric plot properties with short LabTalk names."""
+
+    variables = [f"rdopfc{index}" for index in range(len(options))]
+    script = " ".join(f"{name}=nan;" for name in variables)
+    script += " " + " ".join(
+        f"get {plot_name} {option} {name};"
+        for (_key, option), name in zip(options, variables)
+    )
+    try:
+        result = operations.run_labtalk(script)
+        batch_ok = bool(getattr(result, "ok", False))
+    except Exception:
+        batch_ok = False
+    values: dict[str, float] = {}
+    for (key, option), name in zip(options, variables):
+        try:
+            target = name
+            if not batch_ok:
+                target = "rdopfc0"
+                single = operations.run_labtalk(
+                    f"{target}=nan; get {plot_name} {option} {target};"
+                )
+                if not getattr(single, "ok", False):
+                    continue
+            read = operations.get_labtalk_variable(target)
+            safe = _json_safe_value(getattr(read, "payload", {}).get("value"))
+        except Exception:
+            continue
+        if isinstance(safe, float):
+            values[key] = safe
+    return values
+
+
+def _read_fresh_template_filled_plot_colors(
+    operations: object,
+    graph_page: str,
+    layer_indices: list[int],
+) -> dict[tuple[int, int], tuple[str, dict[str, float]]]:
+    """Capture fill colors set by a detached OTPU before style-snapshot writes.
+
+    ``apply_style_snapshot`` writes ``set <plot> -c ...`` on every plot, which
+    causes Origin to reset custom Fill Area Under Curve colors (``-pfb``) to
+    ``-1`` (Auto/Black).  Reading the fresh template graph's own fill colors
+    beforehand allows the replay to restore any fill color that the snapshot
+    write clobbers without touching the reference OPJU.
+    """
+
+    if not all(
+        callable(getattr(operations, attr, None))
+        for attr in ("get_graph_plot_dataset_names", "run_labtalk", "get_labtalk_variable")
+    ):
+        return {}
+    captured: dict[tuple[int, int], tuple[str, dict[str, float]]] = {}
+    graph = quote_labtalk(graph_page)
+    for layer_index in sorted(set(layer_indices)):
+        names_result = operations.get_graph_plot_dataset_names(
+            graph_page,
+            layer_index=layer_index,
+        )
+        if not getattr(names_result, "ok", False):
+            continue
+        plot_names = [
+            str(name)
+            for name in list(getattr(names_result, "payload", {}).get("plot_dataset_names") or [])
+            if str(name)
+        ]
+        if not plot_names:
+            continue
+        activated = operations.run_labtalk(f'win -a "{graph}"; layer -s {layer_index};')
+        if not getattr(activated, "ok", False):
+            continue
+        for plot_index, plot_name in enumerate(plot_names, start=1):
+            enabled = _read_plot_labtalk_options(
+                operations,
+                plot_name,
+                (("fill_enabled", "-pf"),),
+            ).get("fill_enabled")
+            if enabled is None or enabled <= 0.5:
+                continue
+            colors = _read_plot_labtalk_options(
+                operations,
+                plot_name,
+                TEMPLATE_PRESERVABLE_FILL_COLOR_OPTIONS,
+            )
+            if colors:
+                captured[(layer_index, plot_index)] = (plot_name, colors)
+    if layer_indices:
+        operations.run_labtalk(f'win -a "{graph}"; layer -s 1;')
+    return captured
+
+
+def _build_clobbered_template_fill_contracts(
+    operations: object,
+    graph_page: str,
+    pre_snapshot_fill_colors: dict[tuple[int, int], tuple[str, dict[str, float]]],
+    *,
+    explicit_plot_format_contracts: list[dict[str, object]],
+) -> list[dict[str, object]]:
+    """Build native plot-format contracts for OTPU fill colors reset by snapshot writes."""
+
+    explicit_keys_by_target: dict[tuple[int, int], set[str]] = {}
+    for contract in explicit_plot_format_contracts:
+        try:
+            target = (int(contract["layer_index"]), int(contract["plot_index"]))
+        except (KeyError, TypeError, ValueError):
+            continue
+        explicit_keys_by_target.setdefault(target, set()).update(
+            key for key in contract if key not in {"layer_index", "plot_index"}
+        )
+
+    restores: list[dict[str, object]] = []
+    graph = quote_labtalk(graph_page)
+    active_layer: int | None = None
+    for (layer_index, plot_index), (plot_name, before_colors) in sorted(
+        pre_snapshot_fill_colors.items()
+    ):
+        explicit_keys = explicit_keys_by_target.get((layer_index, plot_index), set())
+        candidate_options = tuple(
+            (key, option)
+            for key, option in TEMPLATE_PRESERVABLE_FILL_COLOR_OPTIONS
+            if key in before_colors and key not in explicit_keys and before_colors[key] >= 0.0
+        )
+        if not candidate_options:
+            continue
+        if active_layer != layer_index:
+            operations.run_labtalk(f'win -a "{graph}"; layer -s {layer_index};')
+            active_layer = layer_index
+        after_colors = _read_plot_labtalk_options(operations, plot_name, candidate_options)
+        clobbered: dict[str, float] = {}
+        for key, _option in candidate_options:
+            before_value = before_colors[key]
+            after_value = after_colors.get(key)
+            if after_value is None or not math.isclose(
+                after_value,
+                before_value,
+                rel_tol=1e-12,
+                abs_tol=1e-9,
+            ):
+                clobbered[key] = before_value
+        if clobbered:
+            restores.append(
+                {
+                    "layer_index": layer_index,
+                    "plot_index": plot_index,
+                    **clobbered,
+                }
+            )
+    if active_layer is not None and active_layer != 1:
+        operations.run_labtalk(f'win -a "{graph}"; layer -s 1;')
+    return restores
+
+
+def _replay_xrd_standard_card_annotations(
+    operations: object,
+    graph_name: str,
+    annotation_contract: object,
+) -> dict[str, object]:
+    """Replay reviewed XRD reference-OPJU annotation objects from the binding contract.
+
+    Formal XRD product routes use Origin's native linked legend on Layer 3 via
+    ``apply_xrd_standard_card_annotations``.  Fixed-template same-data replay
+    compares directly against the frozen ``reference_opju/XRD.opju`` whose top
+    series row is a reviewed flat-capped ``Line`` + ``Text`` pair on Layer 1
+    with Layer 2/3 legends hidden.
+    """
+
+    contract = annotation_contract if isinstance(annotation_contract, dict) else {}
+    if not contract:
+        return {"applied": False, "reason": "annotation_contract_missing"}
+    if getattr(operations, "app", None) is None:
+        return {"applied": False, "reason": "origin_app_unavailable"}
+
+    hidden_layers: list[int] = []
+    for value in list(contract.get("hide_layer_legends") or []):
+        layer_index = _positive_int(value)
+        if layer_index is None:
+            continue
+        if not _hide_layer_legend(operations, graph_name, layer_index):
+            return {
+                "applied": False,
+                "reason": "layer_legend_hide_failed",
+                "layer_index": layer_index,
+            }
+        hidden_layers.append(layer_index)
+
+    top_series = contract.get("top_series")
+    if not isinstance(top_series, dict):
+        return {"applied": False, "reason": "top_series_contract_missing"}
+    top_layer_index = _positive_int(top_series.get("layer_index"))
+    line_contract = top_series.get("line")
+    top_text_contract = top_series.get("text")
+    if (
+        top_layer_index is None
+        or not isinstance(line_contract, dict)
+        or not isinstance(top_text_contract, dict)
+    ):
+        return {"applied": False, "reason": "top_series_contract_invalid"}
+    top_line = _create_replay_reviewed_line(
+        operations,
+        graph_name,
+        top_layer_index,
+        line_contract,
+    )
+    top_text = _create_reviewed_text(
+        operations,
+        graph_name,
+        top_layer_index,
+        top_text_contract,
+    )
+
+    reference_card = contract.get("reference_card")
+    if not isinstance(reference_card, dict):
+        return {"applied": False, "reason": "reference_card_contract_missing"}
+    card_layer_index = _positive_int(reference_card.get("layer_index"))
+    card_text_contract = reference_card.get("text")
+    if card_layer_index is None or not isinstance(card_text_contract, dict):
+        return {"applied": False, "reason": "reference_card_contract_invalid"}
+    card_text = _create_reviewed_text(
+        operations,
+        graph_name,
+        card_layer_index,
+        card_text_contract,
+    )
+
+    refreshed = operations.run_labtalk(
+        f'win -a "{quote_labtalk(graph_name)}"; layer -s 1; doc -uw;'
+    )
+    operations.run_labtalk(
+        f'win -a "{quote_labtalk(graph_name)}"; draw -uwi;'
+    )
+    applied = bool(top_line and top_text and card_text and getattr(refreshed, "ok", False))
+    return {
+        "applied": applied,
+        "method": "reviewed_binding_contract_graph_objects",
+        "hidden_layer_legends": hidden_layers,
+        "top_series_line": top_line,
+        "top_series_text": top_text,
+        "reference_card_text": card_text,
+        "refresh_ok": bool(getattr(refreshed, "ok", False)),
+    }
+
+
+def _create_replay_reviewed_line(
+    operations: object,
+    graph_name: str,
+    layer_index: int,
+    contract: dict[str, object],
+) -> bool:
+    name = _safe_object_name(contract.get("name"))
+    if not name:
+        return False
+    try:
+        x1 = _finite_number(contract.get("x1"))
+        y1 = _finite_number(contract.get("y1"))
+        x2 = _finite_number(contract.get("x2"))
+        y2 = _finite_number(contract.get("y2"))
+    except (TypeError, ValueError):
+        return False
+    graph = quote_labtalk(graph_name)
+    created = operations.run_labtalk(
+        f'win -a "{graph}"; layer -s {int(layer_index)}; label -r {name}; '
+        f'draw -n {name} -l {{{x1:g},{y1:g},{x2:g},{y2:g}}};'
+    )
+    if not getattr(created, "ok", False):
+        return False
+    layer = _graph_layer(operations, graph_name, layer_index)
+    graph_object = _graph_object(layer, name)
+    if graph_object is None:
+        return False
+    for prop, value in (
+        ("color", _finite_number(contract.get("color"))),
+        ("linewidth", _finite_number(contract.get("line_width"))),
+        ("linetype", _finite_number(contract.get("line_type"))),
+        ("arrowBeginShape", 1),
+        ("arrowEndShape", 1),
+        ("show", 1),
+    ):
+        try:
+            graph_object.SetNumProp(prop, value)
+        except Exception:
+            pass
+    operations.run_labtalk(
+        f'win -a "{graph}"; layer -s {int(layer_index)}; '
+        f"{name}.attach=2; {name}.x1={x1:.15g}; {name}.y1={y1:.15g}; "
+        f"{name}.x2={x2:.15g}; {name}.y2={y2:.15g}; {name}.show=1;"
+    )
+    try:
+        graph_object.Show = 1
+    except Exception:
+        return False
+    return True
 
 
 def _merge_replay_worksheet_column_record(

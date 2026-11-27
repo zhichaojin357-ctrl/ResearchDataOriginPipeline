@@ -2960,3 +2960,210 @@ def test_graph_snapshot_mask_blocks_match_individual_reader_and_cache_only_one_s
     later = read_graph_data_snapshot(batched, "Graph1")
     assert later["plots"][0]["y_masked_rows"] == [row for row in (1, 512, 700) if row_from <= row <= row_to]
     assert batched.count_reads["Book1_A"] == 2
+
+
+@pytest.mark.parametrize("batch_supported", [True, False])
+def test_template_fill_color_preservation_restores_only_clobbered_non_contracted_fills(
+    batch_supported: bool,
+) -> None:
+    from src.core.origin_style_assets import (
+        _build_clobbered_template_fill_contracts,
+        _read_fresh_template_filled_plot_colors,
+    )
+    from src.origin.operations import OperationResult
+
+    class FillOps:
+        def __init__(self) -> None:
+            self.vars: dict[str, float] = {}
+            self.plot_props: dict[tuple[str, str], float] = {
+                ("Book2_B", "-pf"): 0.0,
+                ("Book2_B", "-pfb"): 1.0,
+                ("Book2_C", "-pf"): 1.0,
+                ("Book2_C", "-pfb"): 30586738.0,
+                ("Book2_C", "-p2fb"): 2.0,
+                ("Book2_C", "-pfc"): 30586738.0,
+                ("Book2_C", "-p2fc"): -9.0,
+                ("Book2_D", "-pf"): 1.0,
+                ("Book2_D", "-pfb"): 27692005.0,
+                ("Book2_D", "-p2fb"): 2.0,
+                ("Book2_D", "-pfc"): 27692005.0,
+                ("Book2_D", "-p2fc"): -9.0,
+                ("Book3_C", "-pf"): 1.0,
+                ("Book3_C", "-pfb"): 30586738.0,
+                ("Book3_C", "-p2fb"): 2.0,
+                ("Book3_C", "-pfc"): 30586738.0,
+                ("Book3_C", "-p2fc"): -9.0,
+            }
+
+        def get_graph_plot_dataset_names(self, _graph: str, layer_index: int = 1) -> OperationResult:
+            assert layer_index == 1
+            return OperationResult(
+                True,
+                "ok",
+                {"plot_dataset_names": ["Book2_B", "Book2_C", "Book2_D", "Book3_C"]},
+            )
+
+        def run_labtalk(self, script: str) -> OperationResult:
+            if script.startswith("win -a "):
+                return OperationResult(True, "ok")
+            if script.count("get ") > 1 and not batch_supported:
+                return OperationResult(False, "unsupported grouped query")
+            for command in script.rstrip(";").split(";"):
+                command = command.strip()
+                if not command:
+                    continue
+                if command.endswith("=nan"):
+                    self.vars[command[:-4]] = math.nan
+                    continue
+                _get, plot_name, option, variable = command.split()
+                if (plot_name, option) in self.plot_props:
+                    self.vars[variable] = self.plot_props[(plot_name, option)]
+            return OperationResult(True, "ok")
+
+        def get_labtalk_variable(self, name: str) -> OperationResult:
+            return OperationResult(True, "ok", {"value": self.vars.get(name, math.nan)})
+
+    ops = FillOps()
+    captured = _read_fresh_template_filled_plot_colors(ops, "Bi_4f", [1])
+    assert sorted(captured) == [(1, 2), (1, 3), (1, 4)]
+
+    # Simulate apply_style_snapshot's `set -c` resetting -pfb to -1.0 while
+    # leaving -pfc and -p2fb unchanged.
+    ops.plot_props[("Book2_C", "-pfb")] = -1.0
+    ops.plot_props[("Book2_D", "-pfb")] = -1.0
+    ops.plot_props[("Book3_C", "-pfb")] = -1.0
+
+    restores = _build_clobbered_template_fill_contracts(
+        ops,
+        "Bi_4f",
+        captured,
+        explicit_plot_format_contracts=[
+            {"layer_index": 1, "plot_index": 4, "fill_above_color": 30586738.0}
+        ],
+    )
+    assert restores == [
+        {"layer_index": 1, "plot_index": 2, "fill_above_color": 30586738.0},
+        {"layer_index": 1, "plot_index": 3, "fill_above_color": 27692005.0},
+    ]
+
+
+def test_replay_xrd_standard_card_annotations_restores_reviewed_line_and_text_objects() -> None:
+    from src.core.origin_style_assets import _replay_xrd_standard_card_annotations
+    from src.origin.operations import OperationResult
+
+    class FakeObj:
+        def __init__(self, name: str) -> None:
+            self.Name = name
+            self.Text = ""
+            self.Left = 0.0
+            self.Top = 0.0
+            self.Width = 0.0
+            self.Height = 0.0
+            self.Show = 1
+            self.num_props: dict[str, float] = {}
+
+        def SetNumProp(self, prop: str, value: float) -> None:
+            self.num_props[prop] = value
+
+    class FakeCollection:
+        def __init__(self) -> None:
+            self.items: dict[str, FakeObj] = {}
+
+        def __getitem__(self, name: str) -> FakeObj:
+            return self.items[name]
+
+    class FakeLayer:
+        def __init__(self) -> None:
+            self.GraphObjects = FakeCollection()
+
+    class FakeOps:
+        def __init__(self) -> None:
+            self.app = object()
+            self.layers = {1: FakeLayer(), 2: FakeLayer(), 3: FakeLayer()}
+            self.layers[2].GraphObjects.items["Legend"] = FakeObj("Legend")
+            self.layers[3].GraphObjects.items["Legend"] = FakeObj("Legend")
+            self.commands: list[str] = []
+            self.active_layer = 1
+
+        def _graph_layer(self, _graph: str, layer_index: int) -> FakeLayer:
+            return self.layers[layer_index]
+
+        def run_labtalk(self, script: str) -> OperationResult:
+            import re
+
+            self.commands.append(script)
+            layer_match = re.search(r"layer -s (\d+)", script)
+            if layer_match:
+                self.active_layer = int(layer_match.group(1))
+            for name in re.findall(r"draw -n ([A-Za-z0-9_]+)", script):
+                self.layers[self.active_layer].GraphObjects.items[name] = FakeObj(name)
+            for name in re.findall(r"label -n ([A-Za-z0-9_]+)", script):
+                self.layers[self.active_layer].GraphObjects.items[name] = FakeObj(name)
+            return OperationResult(True, "ok")
+
+        def get_labtalk_variable(self, name: str) -> OperationResult:
+            if name == "legend.show":
+                return OperationResult(True, "ok", {"value": 0.0})
+            return OperationResult(True, "ok", {"value": 0.0})
+
+    ops = FakeOps()
+    contract = {
+        "hide_layer_legends": [2, 3],
+        "top_series": {
+            "layer_index": 1,
+            "line": {
+                "name": "Line",
+                "x1": 54.64,
+                "y1": 17969.45,
+                "x2": 46.16,
+                "y2": 17969.45,
+                "color": 23709421,
+                "line_width": 3,
+                "line_type": 1,
+            },
+            "text": {
+                "name": "Text",
+                "left": 4111,
+                "top": 587,
+                "width": 823,
+                "height": 251,
+                "font": 1,
+                "font_size": 26,
+                "color": 1,
+                "rich_text": r"\b(BiCu-10)",
+            },
+        },
+        "reference_card": {
+            "layer_index": 2,
+            "text": {
+                "name": "Text",
+                "left": 2680,
+                "top": 3345,
+                "width": 2819,
+                "height": 226,
+                "font": 71,
+                "font_size": 20,
+                "color": 1,
+                "rich_text": r"\b(CuWO\-(4) JCPDS)",
+            },
+        },
+    }
+
+    result = _replay_xrd_standard_card_annotations(ops, "Graph4", contract)
+
+    assert result["applied"] is True
+    assert result["method"] == "reviewed_binding_contract_graph_objects"
+    assert result["hidden_layer_legends"] == [2, 3]
+    assert result["top_series_line"] is True
+    assert result["top_series_text"] is True
+    assert result["reference_card_text"] is True
+    assert ops.layers[2].GraphObjects.items["Legend"].Show == 0
+    assert ops.layers[3].GraphObjects.items["Legend"].Show == 0
+    line = ops.layers[1].GraphObjects.items["Line"]
+    assert line.num_props["color"] == 23709421.0
+    assert line.num_props["linewidth"] == 3.0
+    assert line.num_props["arrowBeginShape"] == 1.0
+    assert line.num_props["arrowEndShape"] == 1.0
+    assert ops.layers[1].GraphObjects.items["Text"].Text == r"\b(BiCu-10)"
+    assert ops.layers[2].GraphObjects.items["Text"].Text == r"\b(CuWO\-(4) JCPDS)"
+    assert not any("legendupdate" in cmd for cmd in ops.commands)
