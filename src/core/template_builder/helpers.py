@@ -378,6 +378,56 @@ def _visible_legend_frame_fields(
     return tuple(field for field in fields if field not in hidden)
 
 
+def _legend_frame_effectively_invisible(values: dict[str, object]) -> bool:
+    """Return True when a legend draws no visible border, frame, or fill.
+
+    Besides ``legend.background = 0``, an Origin exemplar can leave
+    ``legend.background = 1`` ("Line" box) with white border colour (index 18)
+    and transparent fill (``-4`` / ``4294967292``), which renders identically
+    to a frameless legend on white graph paper.
+    """
+
+    def is_off(name: str) -> bool:
+        value = _models_mod._to_float(values.get(name))
+        return value is None or abs(value) <= 0.01
+
+    def is_transparent(value: float | None) -> bool:
+        return value is not None and (abs(value + 4.0) <= 0.01 or abs(value - 4294967292.0) <= 0.01)
+
+    def is_white(value: float | None) -> bool:
+        return value is not None and abs(value - 18.0) <= 0.01
+
+    if is_off("legend.background") and is_off("legend.border") and is_off("legend.frame") and is_off("legend.fill") and is_off("legend.lineWidth"):
+        return True
+
+    background = _models_mod._to_float(values.get("legend.background"))
+    if background is None or abs(background - 1.0) > 0.01:
+        return False
+    if not (is_off("legend.border") and is_off("legend.frame") and is_off("legend.fill")):
+        return False
+    fill_color = _models_mod._to_float(values.get("legend.fillColor"))
+    if not is_transparent(fill_color):
+        return False
+    border_color = _models_mod._to_float(values.get("legend.borderColor"))
+    return is_white(border_color) or is_transparent(border_color) or is_off("legend.lineWidth")
+
+
+def _legend_frame_matches_exemplar(
+    exemplar: dict[str, object],
+    product: dict[str, object],
+    fields: tuple[str, ...],
+) -> bool:
+    """Compare legend frame fields, treating invisible white/transparent boxes as frameless."""
+
+    if _legend_frame_effectively_invisible(exemplar) and _legend_frame_effectively_invisible(product):
+        return True
+    return _reported_numeric_fields_match(
+        exemplar,
+        product,
+        _visible_legend_frame_fields(exemplar, product, fields),
+    )
+
+
 def _reported_numeric_fields_match(
     exemplar: dict[str, object],
     product: dict[str, object],
