@@ -257,6 +257,43 @@ def _legend_bold_readback(numeric: dict[str, object], strings: dict[str, object]
     )
 
 
+def _legend_bold_matches_exemplar(
+    exemplar_numeric: dict[str, object],
+    exemplar_strings: dict[str, object],
+    product_numeric: dict[str, object],
+    product_strings: dict[str, object],
+) -> bool:
+    """Compare legend boldness, ignoring exemplar rows the snapshot cannot resolve.
+
+    A stored exemplar row such as ``\\l(3) %(3)`` takes its markup from the
+    plot's column label, which the style snapshot did not capture; it says
+    nothing about boldness.  Only explicitly marked exemplar rows decide.
+    """
+
+    exemplar_bold = _legend_bold_readback(exemplar_numeric, exemplar_strings)
+    product_bold = _legend_bold_readback(product_numeric, product_strings)
+    hidden = _models_mod._number_matches(exemplar_numeric.get("legend.show"), 0) or _models_mod._number_matches(
+        product_numeric.get("legend.show"), 0
+    )
+    if hidden or _models_mod._number_matches(exemplar_numeric.get("legend.bold"), 1):
+        return exemplar_bold == product_bold
+    resolved = bool(str(exemplar_strings.get("legend.linked_text$") or "").strip())
+    text = str(exemplar_strings.get("legend.linked_text$") or exemplar_strings.get("legend.text$", ""))
+    decided = [
+        "\\b(" in row or "/b(" in row
+        for row in text.splitlines()
+        if row.strip()
+        and (resolved or "%(" not in row or "\\b(" in row or "/b(" in row)
+    ]
+    if not decided:
+        return True
+    if all(decided):
+        return product_bold
+    if not any(decided):
+        return not product_bold
+    return exemplar_bold == product_bold
+
+
 def _template_xps_sample_display_label(sample: str) -> str:
     text = str(sample).replace("_", " ").strip()
     replacements = {

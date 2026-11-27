@@ -638,10 +638,12 @@ def _saved_style_asset_exemplar_readback(
             _helpers_mod._visible_legend_frame_fields(exemplar_numeric, product_numeric, legend_numeric_fields),
         )
     if "legend.bold" in exemplar_numeric or str(exemplar_strings.get("legend.text$") or "").strip():
-        checks["legend_bold_matches_exemplar"] = _helpers_mod._legend_bold_readback(
+        checks["legend_bold_matches_exemplar"] = _helpers_mod._legend_bold_matches_exemplar(
             exemplar_numeric,
             exemplar_strings,
-        ) == _helpers_mod._legend_bold_readback(product_numeric, product_strings)
+            product_numeric,
+            product_strings,
+        )
     if str(exemplar_strings.get("legend.font$") or "").strip():
         checks["legend_font_matches_exemplar"] = _helpers_mod._reported_string_fields_match(
             exemplar_strings,
