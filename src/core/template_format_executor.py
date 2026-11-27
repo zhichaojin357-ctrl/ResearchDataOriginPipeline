@@ -9939,7 +9939,14 @@ def _apply_reviewed_template_plot_policy(
         operations.run_labtalk(command)
         visibility_commands.append(command)
 
-    entries = list(product.legend_entries)[: len(visible_indices)]
+    all_entries = list(product.legend_entries)
+    # Labels are one per current source; pick those bound to the visible
+    # reviewed slots (EIS 3-5 of 8).  Shorter lists are already visible-only.
+    entries = (
+        [all_entries[index - 1] for index in visible_indices]
+        if len(all_entries) >= max(visible_indices)
+        else all_entries[: len(visible_indices)]
+    )
     if len(entries) != len(visible_indices):
         return {
             "applied": False,

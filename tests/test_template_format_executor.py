@@ -5068,6 +5068,34 @@ def test_reviewed_eis_plot_policy_restores_template_visibility_legend_and_axis_t
     assert policy["plot_style"]["applied"] is True
 
 
+def test_reviewed_eis_plot_policy_maps_per_source_labels_to_visible_slots(tmp_path: Path, monkeypatch) -> None:
+    native = {}
+    _mock_native_legend(monkeypatch, native)
+
+    class PlotOps(_FakeAxisOps):
+        def _plot_names(self, _graph_name: str) -> list[str]:
+            return [f"Plot{index}" for index in range(1, 9)]
+
+    product = replace(
+        _product(tmp_path, tmp_path / "eis.csv"),
+        product_key="EIS",
+        legend_entries=[f"S{index}" for index in range(1, 9)],
+    )
+
+    policy = _apply_reviewed_template_plot_policy(
+        PlotOps(),
+        "Graph1",
+        product,
+        {},
+        ResolvedPlotStyle(font_family="Arial", legend_font_size=28),
+        restore_plot_styles=False,
+    )
+
+    assert policy["applied"] is True
+    assert native["plot_indices"] == [3, 4, 5]
+    assert native["entries"] == ["S3", "S4", "S5"]
+
+
 def test_mott_candidate_guides_recover_reviewed_common_linear_window() -> None:
     data_snapshot_path = Path(__file__).parents[1] / "templates" / "origin_styles" / "data_snapshots" / "Mott_Schottky.json"
     data_snapshot = json.loads(data_snapshot_path.read_text(encoding="utf-8"))

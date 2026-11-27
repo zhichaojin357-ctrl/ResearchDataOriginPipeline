@@ -1553,20 +1553,26 @@ def test_prepare_template_product_compact_eis_keeps_all_measured_points_without_
     assert not (product.type_root / "reports").exists()
 
 
-def test_template_eis_overlay_selects_exact_real_source_family_for_template_count(tmp_path: Path, monkeypatch) -> None:
+def test_template_eis_overlay_uses_only_explicit_files_in_order_with_pairing_legend(tmp_path: Path, monkeypatch) -> None:
     eis_root = tmp_path / "EIS"
-    source_dir = eis_root / "20260202"
-    reference_dir = eis_root / "20260203"
-    old_dir = eis_root / "20251106" / "BOBC"
-    source_dir.mkdir(parents=True)
+    selected_dir = eis_root / "20260121 CWO+BOBC"
+    family_dir = eis_root / "20260202"
+    reference_dir = tmp_path / "templates" / "origin_styles" / "reference_opju"
+    selected_dir.mkdir(parents=True)
+    family_dir.mkdir(parents=True)
     reference_dir.mkdir(parents=True)
-    old_dir.mkdir(parents=True)
-    names = ["b11-2-z", "b11-z", "b3", "b7", "b9-2z", "b9-z", "bobc-z", "cwo-z"]
-    for name in names:
-        (source_dir / f"{name}.txt").write_text("measured", encoding="utf-8")
-    old_data = old_dir / "EIS-1.txt"
-    old_data.write_text("old", encoding="utf-8")
-    reference = reference_dir / "2eis20260202.opju"
+    # Neighbouring files, a complete eight-curve family and project-template
+    # tables are all decoys: none may be scanned, parsed or substituted.
+    for name in ("B3-Z", "B9-Z", "BOBC-2-Z"):
+        (selected_dir / f"{name}.txt").write_text("neighbour", encoding="utf-8")
+    family = ["b11-2-z", "b11-z", "b3", "b7", "b9-2z", "b9-z", "bobc-z", "cwo-z"]
+    for name in family:
+        (family_dir / f"{name}.txt").write_text("family", encoding="utf-8")
+    (reference_dir.parent / "template_table.csv").write_text("decoy", encoding="utf-8")
+    selected = [selected_dir / f"{name}.txt" for name in ("BOBC-Z", "CWO-Z", "B11-Z")]
+    for path in selected:
+        path.write_text("measured", encoding="utf-8")
+    reference = reference_dir / "EIS.opju"
     reference.write_bytes(b"opju")
 
     cleaned_paths = []
@@ -1575,11 +1581,9 @@ def test_template_eis_overlay_selects_exact_real_source_family_for_template_coun
         cleaned_paths.append(path)
         base = float(sum(ord(char) for char in path.stem) % 10 + 1)
         points = [
-            EisPoint(1, 1000.0, base * 1000.0, base * 500.0),
-            EisPoint(2, 100.0, base * 2000.0, base * 700.0),
+            EisPoint(index + 1, 1000.0 / (index + 1), base * 1000.0 + index, base * 500.0 + index)
+            for index in range(10)
         ]
-        # Discovery requires at least ten raw points; retain deterministic values.
-        points = [EisPoint(index + 1, 1000.0 / (index + 1), point.z_real_ohm + index, point.minus_z_imag_ohm + index) for index in range(10) for point in points[:1]]
         return EisCleaningResult(points, points, [], {"z_real_ohm": "Zreal", "minus_z_imag_ohm": "Zimag"})
 
     monkeypatch.setattr("src.core.template_product_builder.clean_eis_file", fake_clean)
@@ -1588,10 +1592,10 @@ def test_template_eis_overlay_selects_exact_real_source_family_for_template_coun
         data_type="EIS",
         xps_subtype="",
         data_root_label="f_drive_detection",
-        data_paths=[old_data],
-        opju_root_label="f_drive_detection",
+        data_paths=selected,
+        opju_root_label="origin_manual_save",
         reference_opju=reference,
-        raw={},
+        raw={"legend_entries": ["BOBC", "CWO", "BC"]},
     )
     template = TemplateCandidate(
         product_key="EIS",
@@ -1611,16 +1615,44 @@ def test_template_eis_overlay_selects_exact_real_source_family_for_template_coun
         compact_output=True,
     )
 
-    assert len(headers) == 16
+    assert headers == [
+        "BOBC_z_real_kohm",
+        "BOBC_minus_z_imag_kohm",
+        "CWO_z_real_kohm",
+        "CWO_minus_z_imag_kohm",
+        "BC_z_real_kohm",
+        "BC_minus_z_imag_kohm",
+    ]
     assert len(rows) == 10
-    assert labels["legend_entries"] == ["b3", "b7", "b9-2z"]
-    assert [Path(path).name for path in extra["eis_overlay"]["source_files"]] == [f"{name}.txt" for name in names]
+    assert labels["legend_entries"] == ["BOBC", "CWO", "BC"]
+    assert extra["eis_overlay"]["source_files"] == [str(path) for path in selected]
+    assert extra["eis_overlay"]["series_labels"] == ["BOBC", "CWO", "BC"]
+    assert extra["eis_overlay"]["legend_label_source"] == "pairing.legend_entries"
+    assert extra["eis_overlay"]["source_selection_mode"] == "explicit_pairing_data_paths"
     assert extra["eis_cleaning"]["mode"] == "reviewed_template_multi_source_overlay"
-    assert extra["eis_cleaning"]["plotted_source_count"] == 8
-    assert extra["eis_overlay"]["visible_plot_indices"] == [3, 4, 5]
-    assert extra["eis_overlay"]["visible_series_labels"] == ["b3", "b7", "b9-2z"]
-    assert all(cleaned_paths.count(source_dir / f"{name}.txt") == 1 for name in names)
+    assert extra["eis_cleaning"]["plotted_source_count"] == 3
+    assert cleaned_paths == selected
+    # kOhm conversion of the measured ohm values is unchanged (scale 0.001).
+    bobc_base = float(sum(ord(char) for char in "BOBC-Z") % 10 + 1)
+    assert rows[0][:2] == [bobc_base * 1000.0 * 0.001, bobc_base * 500.0 * 0.001]
     assert (tmp_path / "run" / "EIS" / "debug" / "eis_cleaning_and_fit_metadata.json").is_file()
+
+
+def test_template_eis_overlay_rejects_legend_entries_that_do_not_match_sources(tmp_path: Path, monkeypatch) -> None:
+    selected = [tmp_path / "EIS" / f"{name}.txt" for name in ("a", "b")]
+    selected[0].parent.mkdir(parents=True)
+    for path in selected:
+        path.write_text("measured", encoding="utf-8")
+    points = [EisPoint(1, 1000.0, 10.0, 1.0), EisPoint(2, 100.0, 20.0, 5.0)]
+    monkeypatch.setattr(
+        "src.core.template_product_builder.clean_eis_file",
+        lambda _path: EisCleaningResult(points, points, [], {"z_real_ohm": "Zreal", "minus_z_imag_ohm": "Zimag"}),
+    )
+    template = TemplateCandidate("EIS", tmp_path / "EIS.otpu", "unit", graph_page="Graph1", plot_count=8)
+    for legend in (["only one"], ["same", "Same"], ["ok", " "]):
+        pairing = TargetPairing("EIS", "EIS", "", "root", selected, "root", tmp_path / "EIS.opju", raw={"legend_entries": legend})
+        with pytest.raises(ValueError, match="legend_entries"):
+            _build_template_eis_table(pairing, tmp_path / "run" / "EIS", template, compact_output=True)
 
 
 def test_prepare_template_product_compact_epr_uses_debug_plan_without_input_copies(tmp_path: Path, monkeypatch) -> None:

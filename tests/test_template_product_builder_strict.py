@@ -1799,10 +1799,10 @@ def test_template_eis_explicit_oth_json_uses_only_paired_curves_and_preserves_le
     assert product.pairing.data_paths == selected
     assert extra["eis_overlay"]["source_files"] == [str(path) for path in selected]
     assert extra["eis_overlay"]["plotted_source_count"] == 2
-    assert extra["eis_overlay"]["visible_plot_indices"] == [1, 2]
-    assert extra["eis_overlay"]["visible_series_labels"] == ["sample A", "sample B"]
+    assert extra["eis_overlay"]["series_labels"] == ["sample A", "sample B"]
+    assert extra["eis_overlay"]["legend_label_source"] == "source_file_stem"
     assert extra["eis_overlay"]["selection_policy"].startswith("Use exactly pairing.data_paths")
-    assert extra["eis_overlay"]["source_selection_mode"] == "explicit_pairing_adaptive_oth_json"
+    assert extra["eis_overlay"]["source_selection_mode"] == "explicit_pairing_data_paths"
     assert product.legend_entries == ["sample A", "sample B"]
     rows = product.processed_data.read_text(encoding="utf-8").splitlines()
     assert rows[0] == "sample_A_z_real_kohm,sample_A_minus_z_imag_kohm,sample_B_z_real_kohm,sample_B_minus_z_imag_kohm"
@@ -1811,7 +1811,7 @@ def test_template_eis_explicit_oth_json_uses_only_paired_curves_and_preserves_le
     assert "999" not in product.processed_data.read_text(encoding="utf-8")
 
 
-def test_template_eis_fixed_route_keeps_exactly_eight_discovered_curves(tmp_path: Path) -> None:
+def test_template_eis_eight_plot_template_never_discovers_neighbouring_curves(tmp_path: Path) -> None:
     source_dir = tmp_path / "EIS" / "reviewed_cohort"
     selected = source_dir / "trace_1.csv"
     paths = [source_dir / f"trace_{index}.csv" for index in range(1, 9)]
@@ -1825,13 +1825,37 @@ def test_template_eis_fixed_route_keeps_exactly_eight_discovered_curves(tmp_path
     pairing = TargetPairing("EIS", "EIS", "", "root", [selected], "root", reference)
     template = TemplateCandidate("EIS", reference, "unit", graph_page="Graph1", plot_count=8)
 
-    _headers, _rows, _labels, extra = _build_template_eis_table(pairing, tmp_path / "run", template)
+    _headers, _rows, labels, extra = _build_template_eis_table(pairing, tmp_path / "run", template)
 
     overlay = extra["eis_overlay"]
+    assert overlay["plotted_source_count"] == 1
+    assert overlay["source_files"] == [str(selected)]
+    assert overlay["source_selection_mode"] == "explicit_pairing_data_paths"
+    assert labels["legend_entries"] == ["trace 1"]
+
+
+def test_template_eis_explicit_eight_curves_keep_supplied_order_and_all_labels(tmp_path: Path) -> None:
+    source_dir = tmp_path / "EIS" / "reviewed_cohort"
+    paths = [source_dir / f"trace_{index}.csv" for index in (8, 1, 7, 2, 6, 3, 5, 4)]
+    for index, path in enumerate(paths, start=1):
+        _write_template_eis_csv(
+            path,
+            [(float(index + point), 0.5 / (point + 1)) for point in range(10)],
+        )
+    reference = tmp_path / "template.opju"
+    reference.write_bytes(b"placeholder")
+    names = [f"S{index}" for index in range(1, 9)]
+    pairing = TargetPairing("EIS", "EIS", "", "root", paths, "root", reference, raw={"legend_entries": names})
+    template = TemplateCandidate("EIS", reference, "unit", graph_page="Graph1", plot_count=8)
+
+    headers, _rows, labels, extra = _build_template_eis_table(pairing, tmp_path / "run", template)
+
+    overlay = extra["eis_overlay"]
+    assert overlay["source_files"] == [str(path) for path in paths]
     assert overlay["plotted_source_count"] == 8
-    assert [Path(value).name for value in overlay["source_files"]] == [path.name for path in paths]
-    assert overlay["visible_plot_indices"] == [3, 4, 5]
-    assert overlay["source_selection_mode"] == "reviewed_coherent_source_family"
+    # One label per source; the fixed OTPU route selects its visible slots.
+    assert labels["legend_entries"] == names
+    assert headers[0::2] == [f"{name}_z_real_kohm" for name in names]
 
 
 def test_template_epr_explicit_oth_json_uses_only_four_paired_traces(tmp_path: Path) -> None:

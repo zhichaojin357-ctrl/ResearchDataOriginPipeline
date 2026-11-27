@@ -94,7 +94,6 @@ from src.origin.user_style import ResolvedPlotStyle, apply_resolved_style_overri
 from src.processors.base import safe_name
 from src.processors.calculations import bet_processed_table, mott_schottky_numeric, uvvis_processed_table, uvvis_transmittance_percent_processed_table
 from src.processors.eis import (
-    EisCleaningResult,
     EisPoint,
     clean_eis_file,
 )
@@ -4471,7 +4470,15 @@ def _build_template_eis_table(
 ) -> tuple[list[str], list[list[float | None]], dict[str, str], dict[str, object]]:
     origin_style_mode = _normalized_origin_style_mode(origin_style_mode)
     expected_plot_count = int(template.plot_count or 0) if template is not None else 0
-    if origin_style_mode == "oth-json":
+    # The pairing is the complete source authority for every route: multi-curve
+    # templates, adaptive OTH+JSON and multi-file pairings all plot exactly the
+    # explicitly paired files in their supplied order.  Only a single explicit
+    # file against a one/two-plot template keeps the formal single-curve table.
+    if (
+        origin_style_mode == "oth-json"
+        or expected_plot_count > 2
+        or len(pairing.data_paths) != 1
+    ):
         return _build_template_eis_explicit_overlay_table(
             pairing,
             type_root,
@@ -4479,14 +4486,7 @@ def _build_template_eis_table(
             strict_semicircle_branch_requested=strict_semicircle_branch,
             compact_output=compact_output,
         )
-    if expected_plot_count > 2:
-        return _build_template_eis_overlay_table(
-            pairing,
-            type_root,
-            expected_plot_count=expected_plot_count,
-            strict_semicircle_branch_requested=strict_semicircle_branch,
-            compact_output=compact_output,
-        )
+    display_labels = _template_eis_display_labels(pairing, 1)
     cleaning = clean_eis_file(pairing.data_paths[0])
     measured_points = list(cleaning.raw_points)
     if len(measured_points) < 2:
@@ -4503,6 +4503,8 @@ def _build_template_eis_table(
             "Equivalent-circuit fitting, semicircle-branch selection, and automatic point exclusion are not run."
         ),
     }
+    if display_labels is not None:
+        plot_labels["legend_entries"] = display_labels
     eis_metadata = {
         "mode": "formal_measured_points_only",
         "cleaning": {
@@ -4540,27 +4542,44 @@ def _build_template_eis_table(
     )
 
 
+def _template_eis_display_labels(pairing: TargetPairing, source_count: int) -> list[str] | None:
+    """Return validated pairing ``legend_entries`` for the explicit EIS sources.
+
+    Mirrors the explicit UV-vis convention: a pairing's ``legend_entries`` are
+    the sample names, one per explicit source in the supplied order.  Without
+    them the caller falls back to source file-name labels.
+    """
+
+    raw = pairing.raw.get("legend_entries") if isinstance(pairing.raw, dict) else None
+    if raw is None:
+        return None
+    if (
+        not isinstance(raw, list)
+        or len(raw) != source_count
+        or any(not isinstance(label, str) or not label.strip() for label in raw)
+    ):
+        raise ValueError("EIS legend_entries must contain one nonempty sample name per explicit source file.")
+    labels = [label.strip() for label in raw]
+    if len({label.casefold() for label in labels}) != len(labels):
+        raise ValueError("EIS legend_entries must be unique sample names.")
+    return labels
+
+
 def _build_template_eis_overlay_table(
     pairing: TargetPairing,
     type_root: Path,
     *,
+    source_files: list[Path],
     expected_plot_count: int,
     strict_semicircle_branch_requested: bool,
     compact_output: bool,
-    source_files_override: list[Path] | None = None,
-    explicit_adaptive: bool = False,
 ) -> tuple[list[str], list[list[float | None]], dict[str, str], dict[str, object]]:
-    parsed_sources: dict[Path, EisCleaningResult] = {}
-    source_files = (
-        list(source_files_override)
-        if source_files_override is not None
-        else _discover_template_eis_overlay_sources(pairing, expected_plot_count, parsed_sources=parsed_sources)
-    )
+    source_files = list(source_files)
+    display_labels = _template_eis_display_labels(pairing, len(source_files))
     cleanings = []
     for path in source_files:
         try:
-            cleaning = parsed_sources[path] if path in parsed_sources else clean_eis_file(path)
-            cleanings.append((path, cleaning))
+            cleanings.append((path, clean_eis_file(path)))
         except Exception as exc:
             raise ValueError(f"EIS overlay contains an unreadable source file: {path}: {exc}") from exc
     if any(len(cleaning.raw_points) < 2 for _path, cleaning in cleanings):
@@ -4571,15 +4590,19 @@ def _build_template_eis_overlay_table(
     legend_entries: list[str] = []
     used_labels: set[str] = set()
     scale = 0.001
-    for path, cleaning in cleanings:
-        label = _template_series_label_from_path(path)
-        if explicit_adaptive:
-            base = label or "series"
-            label = base
-            suffix = 2
-            while label.casefold() in used_labels:
-                label = f"{base[: max(1, 42 - len(str(suffix)) - 1)]}_{suffix}"
-                suffix += 1
+    for index, (path, cleaning) in enumerate(cleanings):
+        # Header identities stay filesystem/Origin safe and unique; the legend
+        # keeps the pairing's sample names verbatim.
+        base = (
+            safe_name(display_labels[index])[:42]
+            if display_labels is not None
+            else _template_series_label_from_path(path)
+        ) or "series"
+        label = base
+        suffix = 2
+        while label.casefold() in used_labels:
+            label = f"{base[: max(1, 42 - len(str(suffix)) - 1)]}_{suffix}"
+            suffix += 1
         used_labels.add(label.casefold())
         headers.extend((f"{label}_z_real_kohm", f"{label}_minus_z_imag_kohm"))
         columns.extend(
@@ -4588,7 +4611,9 @@ def _build_template_eis_overlay_table(
                 [point.minus_z_imag_ohm * scale for point in cleaning.raw_points],
             )
         )
-        legend_entries.append(label.replace("_", " "))
+        legend_entries.append(
+            display_labels[index] if display_labels is not None else label.replace("_", " ")
+        )
     row_count = max((len(column) for column in columns), default=0)
     rows = [
         [column[row_index] if row_index < len(column) else None for column in columns]
@@ -4695,7 +4720,7 @@ def _build_template_eis_overlay_table(
         "y_label": "-Z'' (kOhm)",
         "title": "EIS measured overlay",
         "plot_type": "line+symbol",
-        "legend_entries": legend_entries if explicit_adaptive else legend_entries[2:5],
+        "legend_entries": legend_entries,
         "notes": "Measured multi-source Nyquist overlay; equivalent-circuit interpretation requires manual review.",
     }
     overlay = {
@@ -4703,17 +4728,15 @@ def _build_template_eis_overlay_table(
         "expected_plot_count": expected_plot_count,
         "plotted_source_count": len(source_files),
         "series_labels": legend_entries,
-        "visible_plot_indices": list(range(1, len(source_files) + 1)) if explicit_adaptive else [3, 4, 5],
-        "visible_series_labels": legend_entries if explicit_adaptive else legend_entries[2:5],
+        "legend_label_source": (
+            "pairing.legend_entries" if display_labels is not None else "source_file_stem"
+        ),
         "selection_policy": (
             "Use exactly pairing.data_paths in supplied order; never scan neighbouring files, "
-            "duplicate curves, or synthesize missing points."
-            if explicit_adaptive
-            else "Select one reviewed real EIS source family with exactly the template plot count; never duplicate or synthesize curves."
+            "duplicate curves, or synthesize missing points. The Origin style route decides "
+            "plot visibility (reviewed fixed-OTPU slots or every adaptive plot)."
         ),
-        "source_selection_mode": (
-            "explicit_pairing_adaptive_oth_json" if explicit_adaptive else "reviewed_coherent_source_family"
-        ),
+        "source_selection_mode": "explicit_pairing_data_paths",
     }
     return headers, rows, labels, {"eis_cleaning": eis_metadata, "eis_overlay": overlay}
 
@@ -4726,16 +4749,17 @@ def _build_template_eis_explicit_overlay_table(
     strict_semicircle_branch_requested: bool,
     compact_output: bool,
 ) -> tuple[list[str], list[list[float | None]], dict[str, str], dict[str, object]]:
-    """Build an adaptive EIS table from only the explicitly paired sources.
+    """Build the EIS overlay table from only the explicitly paired sources.
 
-    The fixed route intentionally discovers the reviewed eight-curve source family.
-    Adaptive OTH+JSON is different: the pairing is the complete authority, so no
-    neighbouring directory scan or curve fabrication is allowed.
+    The pairing is the complete authority for every Origin route (fixed OTPU
+    and adaptive OTH+JSON): no neighbouring data directory, reference-OPJU
+    folder or project template folder is scanned, and curves are never
+    substituted, duplicated or fabricated.
     """
 
     paths = list(pairing.data_paths)
     if not paths:
-        raise ValueError("EIS adaptive style mode requires at least one explicitly paired source file.")
+        raise ValueError("EIS template product requires at least one explicitly paired source file.")
     seen: set[str] = set()
     allowed_suffixes = {".txt", ".csv", ".xls", ".xlsx", ".xlsm"}
     for path in paths:
@@ -4750,83 +4774,11 @@ def _build_template_eis_explicit_overlay_table(
     return _build_template_eis_overlay_table(
         pairing,
         type_root,
+        source_files=paths,
         expected_plot_count=expected_plot_count,
         strict_semicircle_branch_requested=strict_semicircle_branch_requested,
         compact_output=compact_output,
-        source_files_override=paths,
-        explicit_adaptive=True,
     )
-
-
-def _discover_template_eis_overlay_sources(
-    pairing: TargetPairing,
-    expected_plot_count: int,
-    *,
-    parsed_sources: dict[Path, EisCleaningResult] | None = None,
-) -> list[Path]:
-    if expected_plot_count < 1:
-        raise ValueError("EIS template plot count must be positive")
-    roots = [pairing.reference_opju.parent, pairing.reference_opju.parent.parent]
-    roots.extend(path.parent for path in pairing.data_paths)
-    roots.extend(path.parent.parent for path in pairing.data_paths)
-    grouped: dict[Path, list[Path]] = {}
-    cleanings: dict[Path, EisCleaningResult] = {}
-    seen_files: set[str] = set()
-    suffixes = {".txt", ".csv", ".xls", ".xlsx", ".xlsm"}
-    for root in _template_unique_paths(roots):
-        if not root.is_dir():
-            continue
-        for path in sorted(root.rglob("*"), key=lambda item: str(item).casefold()):
-            if not path.is_file() or path.suffix.casefold() not in suffixes:
-                continue
-            name = path.name.casefold()
-            if any(token in name for token in ("readme", "report", "fit", "summary", "汇总")):
-                continue
-            key = str(path.resolve())
-            if key in seen_files:
-                continue
-            seen_files.add(key)
-            try:
-                cleaning = clean_eis_file(path)
-            except Exception:
-                continue
-            if len(cleaning.raw_points) < 10:
-                continue
-            grouped.setdefault(path.parent, []).append(path)
-            cleanings[path] = cleaning
-
-    eligible = [(parent, paths) for parent, paths in grouped.items() if len(paths) >= expected_plot_count]
-    if not eligible:
-        raise ValueError(
-            f"Could not find a real EIS source family with {expected_plot_count} curves near the reviewed pairing; curves will not be duplicated or fabricated"
-        )
-    reference_dates = [int(value) for value in re.findall(r"20\d{6}", str(pairing.reference_opju))]
-    reference_date = reference_dates[-1] if reference_dates else None
-
-    def score(item: tuple[Path, list[Path]]) -> tuple[int, int, int, int, str]:
-        parent, paths = item
-        date_tokens = [int(value) for value in re.findall(r"20\d{6}", str(parent))]
-        date_distance = abs(date_tokens[-1] - reference_date) if date_tokens and reference_date is not None else 99999999
-        text_count = sum(path.suffix.casefold() == ".txt" for path in paths)
-        return (
-            int(len(paths) == expected_plot_count),
-            -abs(len(paths) - expected_plot_count),
-            -date_distance,
-            text_count,
-            str(parent).casefold(),
-        )
-
-    selected_parent, selected_paths = max(eligible, key=score)
-    del selected_parent
-    ordered = sorted(
-        selected_paths,
-        key=lambda path: (0 if path.suffix.casefold() == ".txt" else 1, path.name.casefold()),
-    )[:expected_plot_count]
-    if len(ordered) != expected_plot_count:
-        raise ValueError(f"EIS source selection returned {len(ordered)} curves; expected {expected_plot_count}")
-    if parsed_sources is not None:
-        parsed_sources.update((path, cleanings[path]) for path in ordered)
-    return ordered
 
 
 def _build_template_epr_table(
@@ -5822,21 +5774,17 @@ def _build_template_acceptance(
     if product.product_key == "EIS":
         eis = extra.get("eis_cleaning", {}) if isinstance(extra.get("eis_cleaning"), dict) else {}
         if eis.get("mode") == "reviewed_template_multi_source_overlay":
-            expected = int(eis.get("expected_plot_count") or 0)
+            # Source cardinality versus the fixed contract is enforced by the
+            # Origin style route; here every explicitly paired curve must plot.
             plotted = int(eis.get("plotted_source_count") or 0)
             overlay = extra.get("eis_overlay") if isinstance(extra.get("eis_overlay"), dict) else {}
-            adaptive_explicit = str(overlay.get("source_selection_mode") or "") == "explicit_pairing_adaptive_oth_json"
-            if adaptive_explicit:
-                source_files = overlay.get("source_files")
-                source_count = len(source_files) if isinstance(source_files, list) else 0
-                if plotted < 1 or plotted != source_count:
-                    visual_ok = False
-                    notes.append(
-                        f"EIS adaptive measured overlay plotted {plotted} real curves but paired {source_count}"
-                    )
-            elif expected <= 0 or plotted != expected:
+            source_files = overlay.get("source_files")
+            source_count = len(source_files) if isinstance(source_files, list) else 0
+            if plotted < 1 or plotted != source_count:
                 visual_ok = False
-                notes.append(f"EIS measured overlay plotted {plotted} real curves but template requires {expected}")
+                notes.append(
+                    f"EIS measured overlay plotted {plotted} real curves but paired {source_count}"
+                )
         elif eis.get("mode") == "formal_measured_points_only":
             fit = eis.get("fit", {}) if isinstance(eis, dict) else {}
             raw_count = int(eis.get("raw_point_count") or 0)
