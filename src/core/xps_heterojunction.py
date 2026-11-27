@@ -84,7 +84,8 @@ TASK_SUBDIRS = (
 MAX_COMPONENTS_PER_SAMPLE_FOR_PLOT = 4
 MAX_CU_COMPONENTS_PER_SAMPLE_FOR_PLOT = 5
 MAX_PEAK_LABELS_PER_SAMPLE = 2
-COMPONENT_GRADIENT_LEVELS = 16
+# One type-9 fill per component, as in the reviewed XPS_non_in_situ graph.
+COMPONENT_GRADIENT_LEVELS = 1
 XPS_STACKED_PALETTE = (16777216, 28471808, 8421504, 16818150, 16777216, 24354304, 8421504, 27752908)
 COMPONENT_COLORS = ("#7CB7D8", "#D99AD8", "#F2B885", "#9DCB8E", "#B7A1DE", "#E89E9E")
 SAMPLE_DISPLAY_NAMES = {
@@ -1117,26 +1118,26 @@ try:
             fraction = max(0.14, level / payload["gradient_levels"])
             rgb = blend_to_white(base, fraction)
             color_value = ocolor(rgb)
-            plot.set_cmd("-lw 0", "-c " + color_cmd(rgb))
+            plot.set_cmd("-wp 0", "-c " + color_cmd(rgb))
             plot.set_fill_area(above=color_value, type=9, below=color_value)
         elif " fill lower " in lower:
-            plot.set_cmd("-lw 0", "-c color(255,255,255)")
+            plot.set_cmd("-wp 0", "-c color(255,255,255)")
         elif " component " in lower and " line" in lower:
             component_match = re.search(r"component (\\d+)", series_label)
             component_index = int(component_match.group(1)) if component_match else 1
             color_match = re.search(r"color (\\d+)", series_label)
             color_index = int(color_match.group(1)) if color_match else component_index
             plot.color = payload["component_colors"][(color_index - 1) % len(payload["component_colors"])]
-            plot.set_cmd("-lw 1.1")
+            plot.set_cmd("-wp 3")
         elif " measured" in lower:
             plot.color = "#B7B7B7"
-            plot.set_cmd("-lw 1.0")
+            plot.set_cmd("-wp 3")
         elif "backgnd" in lower or "background" in lower:
             plot.color = "#8E8E8E"
-            plot.set_cmd("-lw 1.1")
+            plot.set_cmd("-wp 3")
         elif "envelope" in lower:
             plot.color = "#000000"
-            plot.set_cmd("-lw 2.4")
+            plot.set_cmd("-wp 3")
 
     layer.rescale()
     for prop, value in (
@@ -1162,7 +1163,9 @@ try:
             label.text = text
             set_label_style(label, 36)
     layer.tickstyle = 1
-    op.lt_exec("layer.x.label.pt=36; layer.x.label.bold=1; layer.y.label.pt=36; layer.y.label.bold=1; YL.X+=4; layer.x.tick.label.pt=30; layer.x.tick.label.bold=1; layer.x.tickthickness=3; layer.x.thickness=3; layer.y.showLabels=0; layer.y.ticks=0; layer.y.ticklength=0; layer.y.mticklength=0; layer.y.thickness=3; layer.y2.ticks=0; layer.y2.showLabels=0; layer.y2.showAxes=0; layer.x2.showAxes=0; layer.x2.ticks=0; layer.x2.showLabels=0;")
+    # Axis values of the reviewed XPS_non_in_situ graph: 3-unit axes with
+    # major/minor ticks and no tick values; its Y title lies outside the page.
+    op.lt_exec("layer.x.thickness=3; layer.y.thickness=3; layer.x.ticks=10; layer.y.ticks=10; layer.x.showLabels=0; layer.y.showLabels=0; layer.x.label.pt=28; layer.y.label.pt=30; layer.x.label.bold=1; layer.y.label.bold=1; layer.x2.showAxes=1; layer.y2.showAxes=1; layer.x2.ticks=0; layer.y2.ticks=0; layer.x2.showLabels=0; layer.y2.showLabels=0; YL.show=0;")
 
     legend = layer.label("Legend")
     if legend is not None:
@@ -1182,7 +1185,7 @@ try:
     sample_name_map = payload.get("sample_name_map", {{}})
     for sample_index, sample in enumerate(sample_order[:2]):
         y_label = sample_index * 1.45 + 0.18
-        sample_label = layer.add_label(sample_name_map.get(sample, sample), x_max - (x_max - x_min) * 0.06, y_label)
+        sample_label = layer.add_label("\\\\b(" + sample_name_map.get(sample, sample) + ")", x_max - (x_max - x_min) * 0.06, y_label)
         if sample_label is not None:
             sample_label.set_int("attach", 0)
             sample_label.set_float("x1", x_max - (x_max - x_min) * 0.06)
@@ -1202,7 +1205,7 @@ try:
             label_x = max(x_min + label_x_span * 0.20, min(x + x_shift, x_max - label_x_span * 0.20))
             y = max(y_min + y_span * 0.12, label_y + peak_index * y_span * 0.035)
             assignment = str(peak.get("peak_assignment") or "").strip()
-            text = ((assignment + "\\n") if assignment else "") + ("%.2f eV" % x)
+            text = (("\\\\b(" + assignment + ")\\n") if assignment else "") + ("\\\\b(%.2f eV)" % x)
             label = layer.add_label(text, label_x, y)
             if label is not None:
                 label.set_int("attach", 0)

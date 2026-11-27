@@ -158,7 +158,7 @@ def test_build_comparison_plan_reports_missing_bc_instead_of_guessing(tmp_path: 
     assert any(item["reason"] == "missing_bc_counterpart" and item["element"] == "Bi" for item in plan.manual_review)
 
 
-def test_cu2p_plot_keeps_five_components_and_smooth_gradient_columns(tmp_path: Path) -> None:
+def test_cu2p_plot_keeps_five_components_with_one_reviewed_fill_each(tmp_path: Path) -> None:
     cwo = tmp_path / "CWOfit.xlsx"
     bc = tmp_path / "BCfit.xlsx"
     components = ["Cu2p", "Cu2p Scan A", "Cu2p Scan B", "Cu2p Scan C", "Cu2p Scan D", "Cu2p Scan E"]
@@ -173,7 +173,10 @@ def test_cu2p_plot_keeps_five_components_and_smooth_gradient_columns(tmp_path: P
     bc_component_lines = [header for header in headers if header.startswith("BC component") and header.endswith(" line")]
     assert len(cwo_component_lines) == 5
     assert len(bc_component_lines) == 5
-    assert any("fill upper 16" in header for header in headers)
+    # One type-9 fill (plus its white lower edge) per component, as in the
+    # reviewed XPS_non_in_situ graph.
+    assert sum("fill upper 1" in header for header in headers) == 10
+    assert not any("fill upper 2" in header for header in headers)
     assert cwo_component_lines[0].split(" color ", 1)[1].split(" ", 1)[0] == bc_component_lines[0].split(" color ", 1)[1].split(" ", 1)[0]
 
 
@@ -1337,3 +1340,28 @@ def test_origin_sample_labels_use_origin_subscripts_not_unicode() -> None:
     assert _origin_rich_sample_name(_display_sample_name("BOBC")) == r"BiOBr\-(0.5)Cl\-(0.5)"
     assert _origin_rich_sample_name(_display_sample_name("CWO")) == r"CuWO\-(4)"
     assert _origin_rich_sample_name(_display_sample_name("BC")) == "BiCu-10"
+
+
+def test_generated_xps_labels_use_bold_rich_text_and_reviewed_axes(tmp_path: Path) -> None:
+    plot_csv = tmp_path / "plot.csv"
+    plot_csv.write_text("binding_energy_eV,CWO measured,BC measured\n1,2,3\n", encoding="utf-8")
+    record = XpsFitRecord(
+        sample="CWO", element="Cu", region="Cu2p", source_file=tmp_path / "CWO.xlsx", sheet_name="Cu2p",
+        raw_label="measured", background_label="Backgnd.", envelope_label="Envelope", residual_label=None,
+        component_labels=["c1"],
+        data=[{"binding_energy_eV": 1.0, "raw_intensity": 2.0, "background": 0.5, "envelope": 1.5, "c1": 0.8}],
+    )
+    script = _build_direct_origin_xps_script(
+        XpsComparison("XPS_Cu_CWO_vs_BC_stacked", "Cu", "CWO", "BC", record, record),
+        plot_csv, tmp_path / "out.opju", tmp_path / "out.png", tmp_path / "life.json", "Graph1", [],
+    )
+    namespace: dict[str, object] = {}
+    label_line = next(line for line in script.splitlines() if "sample_label = layer.add_label(" in line)
+    peak_line = next(line for line in script.splitlines() if "text = ((" in line)
+    exec(compile("assignment='Bi 4f7/2'; x=159.68; name='CuWO'\n"
+                 + "sample_text = " + label_line.split("layer.add_label(", 1)[1].split(", x_max", 1)[0].replace("sample_name_map.get(sample, sample)", "name") + "\n"
+                 + peak_line.strip() + "\n", "<labels>", "exec"), namespace)
+    assert namespace["sample_text"] == r"\b(CuWO)"
+    assert namespace["text"] == r"\b(Bi 4f7/2)" + "\n" + r"\b(159.68 eV)"
+    assert "layer.x.ticks=10; layer.y.ticks=10; layer.x.showLabels=0" in script
+    assert '"-wp 3"' in script and "-lw " not in script
