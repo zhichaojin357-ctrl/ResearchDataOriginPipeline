@@ -322,15 +322,15 @@ def test_native_linked_legend_readback_resolves_bold_plot_labels() -> None:
 
         def run_labtalk(self, script: str):
             index = script.split("!", 1)[1].split(";", 1)[0]
-            self.label = {"1": "\b(BOBC)", "2": "\b(CWO)"}[index]
+            self.label = {"1": "\\b(BOBC)", "2": "\\b(CWO)"}[index]
             return SimpleNamespace(ok=True)
 
         def get_labtalk_variable(self, _name: str):
             return SimpleNamespace(payload={"value": self.label})
 
-    linked = _read_native_legend_linked_text(Ops(), "\l(1) %(1)\n\l(2) %(2)")
-    assert linked == "\l(1) \b(BOBC)\n\l(2) \b(CWO)"
-    strings = {"legend.text$": "\l(1) %(1)\n\l(2) %(2)", "legend.linked_text$": linked}
+    linked = _read_native_legend_linked_text(Ops(), "\\l(1) %(1)\n\\l(2) %(2)")
+    assert linked == "\\l(1) \\b(BOBC)\n\\l(2) \\b(CWO)"
+    strings = {"legend.text$": "\\l(1) %(1)\n\\l(2) %(2)", "legend.linked_text$": linked}
     assert _legend_bold_readback({"legend.bold": 0.0, "legend.show": 1.0}, strings)
     assert not _legend_bold_readback({"legend.bold": 0.0, "legend.show": 1.0}, {"legend.text$": strings["legend.text$"]})
-    assert _read_native_legend_linked_text(Ops(), "\l(1)\b( BOBC)") == ""
+    assert _read_native_legend_linked_text(Ops(), "\\l(1)\\b( BOBC)") == ""
