@@ -317,7 +317,19 @@ from src.core.template_format.otpu_workbook import (
     _populate_verified_otpu_workbook,
     _apply_verified_otpu_post_plot_style,
 )
-from src.core.template_format.routing import (
+from src.core.template_format.export_oth_json import (
+    _export_saved_format_theme_product_with_origin,
+    _export_external_reference_preview_if_requested,
+    _apply_external_reference_plot_sequence,
+)
+from src.core.template_format.export_otpu import _export_verified_graph_template_product_with_origin
+from src.core.template_format.export_base import (
+    apply_template_base_data_replacement,
+    export_template_base_product_with_origin,
+    _export_template_base_product_with_origin_impl,
+    _export_template_snapshot_fallback_product_with_origin,
+)
+from src.core.template_format.dispatch import (
     _normalize_origin_style_mode,
     _style_asset_display_path,
     _style_execution_decision,
@@ -327,20 +339,6 @@ from src.core.template_format.routing import (
     _binding_contract_for_asset,
     _adaptive_asset_complete,
     _resolve_origin_style_execution_route,
-)
-from src.core.template_format.export_oth_json import (
-    _export_saved_format_theme_product_with_origin,
-    _export_external_reference_preview_if_requested,
-    _apply_external_reference_plot_sequence,
-)
-from src.core.template_format.export_fallback import _export_template_snapshot_fallback_product_with_origin
-from src.core.template_format.export_otpu import _export_verified_graph_template_product_with_origin
-from src.core.template_format.export_base import (
-    apply_template_base_data_replacement,
-    export_template_base_product_with_origin,
-    _export_template_base_product_with_origin_impl,
-)
-from src.core.template_format.dispatch import (
     build_template_product_builder_options,
     run_template_format_executor,
     _with_default_xps_non_in_situ_template_root,
