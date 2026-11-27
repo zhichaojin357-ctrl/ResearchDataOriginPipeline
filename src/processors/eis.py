@@ -323,7 +323,7 @@ def _scribner_zplotw_impedance_contract(
         return None
     if format_metadata.get("vendor") != "Scribner":
         return None
-    if format_metadata.get("vendor_signature") != "ZPlotW Data File + Freq(Hz) + Z'(a) + Z''(b)":
+    if format_metadata.get("vendor_signature") != "ZPlotW/Z60W Data File + Freq(Hz) + Z'(a) + Z''(b)":
         return None
     if list(format_metadata.get("signature_headers", [])) != ["Freq(Hz)", "Z'(a)", "Z''(b)"]:
         return None

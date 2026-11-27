@@ -262,16 +262,14 @@ class ProcessorBehaviorTest(unittest.TestCase):
             transform = metadata["key_results"]["eis_measurement"]["column_transforms"]["minus_z_imag_ohm"]
             self.assertEqual(transform["sign_evidence"]["selected_sign_multiplier"], -1.0)
 
-    def test_eis_zplotw_like_unbannered_or_z60w_exports_remain_fail_closed_for_implicit_units(self):
+    def test_eis_zplotw_like_unbannered_exports_remain_fail_closed_for_implicit_units(self):
+        # Z60W-bannered exports carry the Scribner ohm contract (the 20260121
+        # Z60W files equal their ohm-labelled twin exports to the last digit);
+        # see tests/test_eis_z60w.py.  Without any Scribner banner, units stay
+        # mandatory.
         cases = {
             "unbannered.txt": [
                 '"  Freq(Hz)    Ampl     Bias   Time(Sec)   Z\'(a)    Z\'\'(b)    GD   Err   Range"',
-                "1000,0,0,1,3,-4,0,0,0",
-                "100,0,0,2,5,-12,0,0,0",
-            ],
-            "z60w.txt": [
-                '"Z60W Data File: Version 1.1"',
-                '"  Freq (Hz)    Ampl     Bias   Time(Sec)   Z\'(a)    Z\'\'(b)    GD   Err   Range"',
                 "1000,0,0,1,3,-4,0,0,0",
                 "100,0,0,2,5,-12,0,0,0",
             ],

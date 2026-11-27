@@ -26,3 +26,13 @@ def test_chemical_subscripts_preserve_sample_suffixes_and_existing_markup() -> N
     assert origin_bold_text("EIS_b3") == r"\b(EIS_b3)"
     rich_text = r"\b(BiOBr\-(0.5)Cl\-(0.5))"
     assert origin_bold_text(rich_text) == rich_text
+
+
+def test_sample_codes_are_not_mistaken_for_single_element_formulas() -> None:
+    from src.origin.text_format import origin_chemical_subscripts
+
+    for code in ("B3", "B9-2", "B11", "S1", "Bi2"):
+        assert origin_chemical_subscripts(code) == code
+    assert origin_chemical_subscripts("O2") == r"O\-(2)"
+    assert origin_chemical_subscripts("C60") == r"C\-(60)"
+    assert origin_chemical_subscripts("TiO2") == r"TiO\-(2)"

@@ -441,10 +441,17 @@ def _text_header_scan_limit(text: str) -> int:
 def _zplotw_table_result(text: str) -> TableReadResult | None:
     lines = text.splitlines()
     first_block = "\n".join(lines[:20]).casefold()
-    has_zplotw_banner = any(
-        re.search(r"\bzplotw\s+data\s+file\s*:", line, flags=re.IGNORECASE)
-        for line in lines[:20]
+    # Scribner's ZPlot for Windows writes "ZPlotW Data File:" or, for the
+    # Solartron 1260 driver, "Z60W Data File:"; both store Z'(a)/Z''(b) in ohm.
+    banner_match = next(
+        (
+            match
+            for line in lines[:20]
+            if (match := re.search(r"\b(zplotw|z60w)\s+data\s+file\s*:", line, flags=re.IGNORECASE))
+        ),
+        None,
     )
+    has_zplotw_banner = banner_match is not None
     if (
         "zplotw data file" not in first_block
         and "z60w data file" not in first_block
@@ -489,7 +496,8 @@ def _zplotw_table_result(text: str) -> TableReadResult | None:
         source_format = "scribner_zplotw_impedance"
         format_metadata = {
             "vendor": "Scribner",
-            "vendor_signature": "ZPlotW Data File + Freq(Hz) + Z'(a) + Z''(b)",
+            "vendor_signature": "ZPlotW/Z60W Data File + Freq(Hz) + Z'(a) + Z''(b)",
+            "banner": "Z60W Data File" if banner_match.group(1).casefold() == "z60w" else "ZPlotW Data File",
             "signature_headers": ["Freq(Hz)", "Z'(a)", "Z''(b)"],
         }
     return TableReadResult(

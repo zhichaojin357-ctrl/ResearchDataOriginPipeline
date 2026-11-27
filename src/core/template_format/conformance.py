@@ -144,6 +144,9 @@ def _verified_otpu_conformance_reference(
             # centered/template text styling, then audit visibility and overlap
             # separately instead of treating these perpendicular offsets as fixed.
             "xb.y", "yl.x",
+            # Titles stay centred on the page; their axis-unit anchors follow
+            # the current data range.
+            "xb.x", "yl.y",
         )
     else:
         # EPR only permits the current magnetic-field range and the resulting
