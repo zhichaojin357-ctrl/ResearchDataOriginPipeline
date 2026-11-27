@@ -247,6 +247,9 @@ def _probe_parser(path: Path, suffix: str, size: int) -> dict:
     }
     if size == 0:
         return result
+    # Only reading/decoding the file is guarded: readers raise many vendor- and
+    # format-specific exception types for corrupt input.  Shaping the rows below
+    # is plain Python, so an error there is a bug and must not be filed as bad input.
     try:
         if suffix not in TABLE_EXTENSIONS and looks_like_jeol_cwesr_file(path):
             rows = decode_jeol_cacqu_rows(path)
@@ -258,32 +261,33 @@ def _probe_parser(path: Path, suffix: str, size: int) -> dict:
             fallbacks = []
         else:
             return result
-        headers = list(rows[0].keys()) if rows else []
-        numeric = coerce_numeric_rows(rows)
-        numeric_columns = _numeric_column_count(rows)
-        header_quality = _header_quality(headers, rows)
-        if header_quality["unnamed_column_count"]:
-            fallbacks.append("unnamed_columns_with_numeric_data")
-        if headers == ["x", "y"] and numeric:
-            fallbacks.append("headerless_numeric_table")
-        result.update(
-            {
-                "encoding_detected": "auto",
-                "sheet_name": table.sheet_name if table else None,
-                "parser_probe_status": "success",
-                "observed_column_headers": headers,
-                "column_role_candidates": _column_roles(headers),
-                "unit_candidates": _unit_candidates(headers),
-                "numeric_shape_hint": {"rows": len(numeric), "columns": len(headers), "numeric_columns": numeric_columns},
-                "sheet_scores": (table.sheet_scores or {}) if table else {},
-                "header_row_index": table.header_row_index if table else None,
-                "header_quality": header_quality,
-                "recognition_fallbacks": _fallback_levels(fallbacks, header_quality, parser_rows=len(numeric), numeric_columns=numeric_columns),
-            }
-        )
     except Exception as exc:
         result["parser_probe_status"] = "fail"
         result["parser_probe_error"] = str(exc)
+        return result
+    headers = list(rows[0].keys()) if rows else []
+    numeric = coerce_numeric_rows(rows)
+    numeric_columns = _numeric_column_count(rows)
+    header_quality = _header_quality(headers, rows)
+    if header_quality["unnamed_column_count"]:
+        fallbacks.append("unnamed_columns_with_numeric_data")
+    if headers == ["x", "y"] and numeric:
+        fallbacks.append("headerless_numeric_table")
+    result.update(
+        {
+            "encoding_detected": "auto",
+            "sheet_name": table.sheet_name if table else None,
+            "parser_probe_status": "success",
+            "observed_column_headers": headers,
+            "column_role_candidates": _column_roles(headers),
+            "unit_candidates": _unit_candidates(headers),
+            "numeric_shape_hint": {"rows": len(numeric), "columns": len(headers), "numeric_columns": numeric_columns},
+            "sheet_scores": (table.sheet_scores or {}) if table else {},
+            "header_row_index": table.header_row_index if table else None,
+            "header_quality": header_quality,
+            "recognition_fallbacks": _fallback_levels(fallbacks, header_quality, parser_rows=len(numeric), numeric_columns=numeric_columns),
+        }
+    )
     return result
 
 
@@ -377,7 +381,7 @@ def _is_unnamed_header(header: str) -> bool:
 def _to_floatish(value: object) -> float | None:
     try:
         return float(str(value).strip())
-    except (TypeError, ValueError):
+    except ValueError:
         return None
 
 

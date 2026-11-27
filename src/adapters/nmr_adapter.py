@@ -30,6 +30,7 @@ def capabilities() -> dict[str, object]:
 def process_or_analyze(path: Path) -> dict[str, object]:
     module, error = import_optional(MODULE)
     peaks = []
+    peaklist_error = None
     if path.name.casefold() == "peaklist.xml" and path.exists():
         try:
             root = ET.parse(path).getroot()
@@ -37,11 +38,13 @@ def process_or_analyze(path: Path) -> dict[str, object]:
                 attrs = {key: value for key, value in elem.attrib.items() if key}
                 if attrs:
                     peaks.append(attrs)
-        except Exception as exc:
-            error = str(exc)
+        except (ET.ParseError, OSError) as exc:
+            peaklist_error = str(exc)
+            error = error or peaklist_error
     return {
         "ok": module is not None or bool(peaks),
         "peaklist_entries": len(peaks),
+        "peaklist_error": peaklist_error,
         "manual_check_required": True,
         "fallback_reason": None if module is not None else f"{PACKAGE} unavailable: {error}",
         "metadata_provenance": metadata_provenance(

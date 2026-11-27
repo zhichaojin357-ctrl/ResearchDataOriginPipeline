@@ -181,12 +181,13 @@ class OriginStyleAssetReplayPlan:
 def _manifest_snapshot_counts(path: Path | None) -> tuple[int, int]:
     if path is None or not path.is_file():
         return 1, 1
+    # An existing but unreadable snapshot must not be registered as a 1x1 graph.
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
         layer_count = int(payload.get("layer_count") or 1) if isinstance(payload, dict) else 1
         plot_count = int(payload.get("plot_count") or 1) if isinstance(payload, dict) else 1
-    except (OSError, json.JSONDecodeError, TypeError, ValueError):
-        return 1, 1
+    except (OSError, json.JSONDecodeError, TypeError, ValueError) as exc:
+        raise ValueError(f"Unreadable style snapshot {path}: {exc}") from exc
     return max(layer_count, 1), max(plot_count, 1)
 
 

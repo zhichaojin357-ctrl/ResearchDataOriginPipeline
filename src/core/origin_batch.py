@@ -337,7 +337,7 @@ def execute_origin_batch_exports(project_root: Path, options: OriginBatchOptions
                     dpi=int(staged_tif_evidence.requested_dpi),
                 )
             finally:
-                _remove_origin_batch_stage(stage_root, output_root=package_root)
+                stage_removed = _remove_origin_batch_stage(stage_root, output_root=package_root)
             exported.append(
                 {
                     "row_number": row_number,
@@ -348,6 +348,7 @@ def execute_origin_batch_exports(project_root: Path, options: OriginBatchOptions
                     "preview_png": str(artifacts["preview_png"]),
                     "tif_resolution_evidence": tif_evidence.as_dict(),
                     "stage_timings_seconds": getattr(origin_result, "stage_timings_seconds", None) or {},
+                    **({} if stage_removed else {"staging_directory_retained": str(stage_root)}),
                 }
             )
         except Exception as exc:
@@ -487,11 +488,8 @@ def _atomic_write_origin_batch_reports(
 
 
 def _csv_axis_titles(path: Path) -> tuple[str, str]:
-    try:
-        with path.open(encoding="utf-8-sig", newline="") as handle:
-            row = next(csv.reader(handle), [])
-    except (OSError, StopIteration):
-        return "X", "Y"
+    with path.open(encoding="utf-8-sig", newline="") as handle:
+        row = next(csv.reader(handle), [])
     x_title = str(row[0]).strip() if len(row) >= 1 and str(row[0]).strip() else "X"
     y_title = str(row[1]).strip() if len(row) >= 2 and str(row[1]).strip() else "Y"
     return x_title, y_title
@@ -641,7 +639,7 @@ def _remove_origin_batch_stage(stage_root: Path, *, output_root: Path) -> bool:
             output_root=output_root,
         )
         apply_safe_owned_directory_removal(plan, output_root=output_root)
-    except (FileNotFoundError, OSError, RuntimeError, ValueError):
+    except (OSError, RuntimeError, ValueError):
         # A cleanup failure must never roll back or invalidate an already
         # committed scientific package.  The bounded, uniquely named staging
         # directory is retained for manual cleanup instead.

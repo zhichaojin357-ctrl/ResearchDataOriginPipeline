@@ -355,7 +355,9 @@ def _load_json(path: Path) -> dict:
     if not path.exists():
         return {}
     payload = json.loads(path.read_text(encoding="utf-8"))
-    return payload if isinstance(payload, dict) else {}
+    if not isinstance(payload, dict):
+        raise ValueError(f"expected a JSON object in {path}, found {type(payload).__name__}")
+    return payload
 
 
 def _locked_result_summary_status(
@@ -371,7 +373,7 @@ def _locked_result_summary_status(
         if index_rows is None:
             index_rows = _csv_row_count(index_path)
         summary = _load_json(summary_path)
-    except Exception as exc:
+    except (OSError, ValueError, csv.Error) as exc:
         return False, f"failed to read locked result package summary/index: {exc}"
     total_results = summary.get("total_results")
     by_type = summary.get("by_type")
@@ -381,7 +383,7 @@ def _locked_result_summary_status(
         return False, f"missing by_type summary in {summary_path}"
     try:
         by_type_sum = sum(int(value) for value in by_type.values())
-    except Exception as exc:
+    except (TypeError, ValueError, OverflowError) as exc:
         return False, f"invalid by_type values in {summary_path}: {exc}"
     if by_type_sum != total_results:
         return False, f"index_rows={index_rows}; total_results={total_results}; by_type_sum={by_type_sum}"
@@ -568,8 +570,11 @@ def _manual_review_report_row_count(path: Path) -> int | None:
 def _auto_queue_status(plan_path: Path, queue_path: Path) -> tuple[bool, str]:
     if not plan_path.is_file() or not queue_path.is_file():
         return False, f"missing plan or queue: {plan_path}; {queue_path}"
-    plan = _load_json(plan_path)
-    queue = _load_json(queue_path)
+    try:
+        plan = _load_json(plan_path)
+        queue = _load_json(queue_path)
+    except (OSError, ValueError) as exc:
+        return False, f"auto-queue parse failed: {exc}"
     summary = plan.get("summary", {}) if isinstance(plan.get("summary", {}), dict) else {}
     items = queue.get("items", [])
     if not isinstance(items, list):
@@ -631,7 +636,7 @@ def _reviewed_queue_status(proposals_path: Path, decisions_path: Path, plan_path
         decision_rows = _csv_row_count(decisions_path)
         plan = _load_json(plan_path)
         summary = plan.get("summary", {}) if isinstance(plan.get("summary", {}), dict) else {}
-    except Exception as exc:
+    except (OSError, ValueError, csv.Error) as exc:
         return False, f"reviewed-queue parse failed: {exc}"
     total_proposals = summary.get("total_proposals")
     plan_decision_rows = summary.get("decision_rows")
@@ -687,7 +692,7 @@ def _origin_batch_plan_status(plan_path: Path, expected_count: int) -> tuple[boo
         plan = _load_json(plan_path)
         summary = plan.get("summary", {}) if isinstance(plan.get("summary", {}), dict) else {}
         execution = plan.get("execution", {}) if isinstance(plan.get("execution", {}), dict) else {}
-    except Exception as exc:
+    except (OSError, ValueError) as exc:
         return False, f"origin-batch plan parse failed: {exc}"
     total = summary.get("total_manifest_items")
     planned = summary.get("planned_count")

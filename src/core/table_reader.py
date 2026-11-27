@@ -407,7 +407,7 @@ def _normalize_header_text(value: str) -> str:
 def _to_float(value: object) -> float | None:
     try:
         parsed = float(str(value).strip())
-    except (TypeError, ValueError):
+    except ValueError:
         return None
     return parsed if isfinite(parsed) else None
 
