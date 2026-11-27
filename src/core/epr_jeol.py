@@ -6,7 +6,6 @@ import math
 import os
 import struct
 import tempfile
-import warnings
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -15,13 +14,16 @@ if TYPE_CHECKING:
     from openpyxl import Workbook
 
 from src.core.file_utils import (
-    apply_safe_owned_directory_removal,
     ensure_safe_output_file_target,
     file_sha256,
     lexical_absolute_path,
-    plan_safe_owned_directory_removal,
 )
 from src.core.output_sanitizer import render_output_path
+from src.core.staged_publish import (
+    commit_staged_files,
+    remove_safe_owned_tree,
+    remove_safe_owned_tree_best_effort,
+)
 from src.core.project import (
     ensure_output_path_separate_from_inputs,
     ensure_write_path_allowed,
@@ -1144,90 +1146,15 @@ def _commit_staged_jeol_files(
 ) -> None:
     if len(staged_targets) != len(final_targets):
         raise ValueError("Staged and final JEOL package target counts do not match")
-    safe_finals = tuple(
-        ensure_safe_output_file_target(path, output_root=output_root)
-        for path in final_targets
+    commit_staged_files(
+        tuple(zip(staged_targets, final_targets, strict=True)),
+        label="JEOL package",
+        rollback_error=_JeolEprRollbackError,
+        replace=lambda source, target: _atomic_replace_jeol(source, target),
+        output_root=output_root,
+        stage_root=stage_root,
+        force=force,
     )
-    existing = [
-        path for path in safe_finals if os.path.lexists(os.fspath(path))
-    ]
-    directories = [path for path in existing if path.is_dir()]
-    if directories:
-        raise IsADirectoryError(
-            "JEOL package file target became a directory before commit: "
-            + ", ".join(str(path) for path in directories)
-        )
-    if existing and not force:
-        raise FileExistsError(
-            "JEOL package targets appeared before commit; rerun with force=True: "
-            + ", ".join(str(path) for path in existing)
-        )
-    for path in staged_targets:
-        safe_path = ensure_safe_output_file_target(path, output_root=stage_root)
-        if not safe_path.is_file() or safe_path.stat().st_size <= 0:
-            raise RuntimeError(f"Staged JEOL package file changed before commit: {path}")
-
-    backup_root = ensure_safe_output_file_target(
-        stage_root / "rollback",
-        output_root=stage_root,
-    )
-    backups: list[tuple[Path, Path]] = []
-    installed: list[Path] = []
-    try:
-        for final_path in safe_finals:
-            if not os.path.lexists(os.fspath(final_path)):
-                continue
-            backup = ensure_safe_output_file_target(
-                backup_root / final_path.relative_to(output_root),
-                output_root=stage_root,
-            )
-            backup.parent.mkdir(parents=True, exist_ok=True)
-            _atomic_replace_jeol(final_path, backup)
-            backups.append((backup, final_path))
-        for staged_path, final_path in zip(
-            staged_targets,
-            safe_finals,
-            strict=True,
-        ):
-            if os.path.lexists(os.fspath(final_path)):
-                raise RuntimeError(
-                    f"JEOL package target changed during commit: {final_path}"
-                )
-            final_path.parent.mkdir(parents=True, exist_ok=True)
-            _atomic_replace_jeol(staged_path, final_path)
-            installed.append(final_path)
-    except Exception as exc:
-        rollback_errors: list[str] = []
-        for final_path in reversed(installed):
-            try:
-                safe_path = ensure_safe_output_file_target(
-                    final_path,
-                    output_root=output_root,
-                )
-                if not safe_path.is_file():
-                    raise RuntimeError("installed target is no longer a regular file")
-                safe_path.unlink()
-            except Exception as rollback_exc:
-                rollback_errors.append(f"remove {final_path}: {rollback_exc}")
-        for backup, final_path in reversed(backups):
-            try:
-                if os.path.lexists(os.fspath(final_path)):
-                    raise RuntimeError(
-                        "unexpected target appeared before rollback restoration"
-                    )
-                final_path.parent.mkdir(parents=True, exist_ok=True)
-                _atomic_replace_jeol(backup, final_path)
-            except Exception as rollback_exc:
-                rollback_errors.append(f"restore {final_path}: {rollback_exc}")
-        if rollback_errors:
-            raise _JeolEprRollbackError(
-                "JEOL package commit failed and rollback was incomplete; "
-                f"recovery files remain under {stage_root}: "
-                + "; ".join(rollback_errors)
-            ) from exc
-        raise RuntimeError(
-            f"JEOL package commit failed; previous outputs were restored: {exc}"
-        ) from exc
 
 
 def _atomic_replace_jeol(source: Path, target: Path) -> None:
@@ -1235,10 +1162,7 @@ def _atomic_replace_jeol(source: Path, target: Path) -> None:
 
 
 def _remove_safe_jeol_tree(path: Path, *, output_root: Path) -> None:
-    if not os.path.lexists(os.fspath(path)):
-        return
-    plan = plan_safe_owned_directory_removal(path, output_root=output_root)
-    apply_safe_owned_directory_removal(plan, output_root=output_root)
+    remove_safe_owned_tree(path, output_root=output_root)
 
 
 def _remove_safe_jeol_tree_best_effort(
@@ -1246,15 +1170,11 @@ def _remove_safe_jeol_tree_best_effort(
     *,
     output_root: Path,
 ) -> None:
-    try:
-        _remove_safe_jeol_tree(path, output_root=output_root)
-    except Exception as exc:
-        warnings.warn(
-            "JEOL EPR outputs were committed, but the task-owned staging "
-            f"directory could not be removed safely: {path}: {exc}",
-            RuntimeWarning,
-            stacklevel=2,
-        )
+    remove_safe_owned_tree_best_effort(
+        path,
+        output_root=output_root,
+        label="JEOL EPR",
+    )
 
 
 def max_abs_delta(left: list[float], right: list[float]) -> float:
