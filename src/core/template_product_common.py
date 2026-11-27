@@ -277,6 +277,9 @@ def _build_xps_in_situ_table(
         "y_tick_values": "false",
         "notes": "Binding-energy calibration and fitted component assignments require manual review.",
     }
+    correction_note = _xps_fit_column_correction_note(table_records)
+    if correction_note:
+        labels["notes"] = f"{labels['notes']} {correction_note}"
     legend_entries = _xps_pairing_legend_entries_for_records(
         table_records, paths, pairing_legend_entries,
     )
@@ -320,12 +323,34 @@ def _build_xps_non_in_situ_table(
         "y_tick_values": "false",
         "notes": "No valence, electron-transfer, or mechanism conclusion is generated.",
     }
+    correction_note = _xps_fit_column_correction_note(selected_records)
+    if correction_note:
+        labels["notes"] = f"{labels['notes']} {correction_note}"
     legend_entries = _xps_pairing_legend_entries_for_records(
         selected_records, paths, pairing_legend_entries,
     )
     if legend_entries:
         labels["legend_entries"] = legend_entries
     return headers, rows, labels
+
+
+def _xps_fit_column_correction_note(records: list[XpsFitRecord]) -> str:
+    """One sentence naming every workbook-export repair applied while reading."""
+
+    parts = []
+    for record in records:
+        for correction in getattr(record, "fit_column_corrections", ()):
+            reason = str(correction.get("reason") or "")
+            if reason == "avantage_background_column_multiple_divided":
+                parts.append(
+                    f"{record.sample}: background column was {correction.get('factor')}x the fitted "
+                    f"components on {correction.get('rows')} rows and was divided back"
+                )
+            elif reason == "background_exceeds_fitted_components_manual_check":
+                parts.append(f"{record.sample}: background exceeds the fitted components (manual check)")
+            elif reason:
+                parts.append(f"{record.sample}: {correction.get('rows')} zero component rows outside the fit region left blank")
+    return ("Fit-workbook repairs: " + "; ".join(parts) + ".") if parts else ""
 
 
 def _xps_pairing_legend_entries_for_records(
