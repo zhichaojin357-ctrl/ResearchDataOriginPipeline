@@ -840,6 +840,19 @@ def _display_sample_name(sample: str) -> str:
     return SAMPLE_DISPLAY_NAMES.get(sample, sample)
 
 
+_UNICODE_SUBSCRIPT_RUN = re.compile(r"[₀-₉](?:[.₀-₉]*[₀-₉])?")
+_UNICODE_SUBSCRIPT_DIGITS = str.maketrans("₀₁₂₃₄₅₆₇₈₉", "0123456789")
+
+
+def _origin_rich_sample_name(name: str) -> str:
+    """Origin label text: Unicode subscripts (missing from Arial) become ``\\-( )`` rich text."""
+
+    return _UNICODE_SUBSCRIPT_RUN.sub(
+        lambda match: "\\-(" + match.group(0).translate(_UNICODE_SUBSCRIPT_DIGITS) + ")",
+        name,
+    )
+
+
 def _record_binding_energy_bounds(record: XpsFitRecord) -> tuple[float, float] | None:
     values: list[float] = []
     for row in record.data:
@@ -969,7 +982,10 @@ def _build_direct_origin_xps_script(
         "peaks": peak_details,
         "component_colors": COMPONENT_COLORS,
         "gradient_levels": COMPONENT_GRADIENT_LEVELS,
-        "sample_name_map": {sample: _display_sample_name(sample) for sample in (comparison.sample_a, comparison.sample_b)},
+        "sample_name_map": {
+            sample: _origin_rich_sample_name(_display_sample_name(sample))
+            for sample in (comparison.sample_a, comparison.sample_b)
+        },
     }
     return f"""from __future__ import annotations
 
@@ -1021,10 +1037,20 @@ def sample_from_label(label):
     return label.split(" ", 1)[0] if " " in label else label
 
 
+_ARIAL_FONT = []
+
+
+def arial_font():
+    # Origin font indices differ between machines; resolve Arial by name.
+    if not _ARIAL_FONT:
+        _ARIAL_FONT.append(int(op.lt_float("font(Arial)")) or 67)
+    return _ARIAL_FONT[0]
+
+
 def set_label_style(label, size, color=1):
     if label is None:
         return
-    label.set_int("font", 67)
+    label.set_int("font", arial_font())
     label.set_float("fsize", size)
     label.set_int("bold", 1)
     label.set_int("color", color)

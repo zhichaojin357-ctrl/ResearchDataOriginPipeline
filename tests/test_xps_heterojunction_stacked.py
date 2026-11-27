@@ -1329,3 +1329,11 @@ def test_cli_xps_heterojunction_stacked_reports_missing_explicit_file_without_ou
     assert "missing_bobc.xlsx" in result.stderr
     assert "Traceback" not in result.stderr
     assert not output_dir.exists()
+
+
+def test_origin_sample_labels_use_origin_subscripts_not_unicode() -> None:
+    from src.core.xps_heterojunction import _display_sample_name, _origin_rich_sample_name
+
+    assert _origin_rich_sample_name(_display_sample_name("BOBC")) == r"BiOBr\-(0.5)Cl\-(0.5)"
+    assert _origin_rich_sample_name(_display_sample_name("CWO")) == r"CuWO\-(4)"
+    assert _origin_rich_sample_name(_display_sample_name("BC")) == "BiCu-10"
