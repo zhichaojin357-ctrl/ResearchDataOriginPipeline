@@ -478,7 +478,7 @@ def _read_string_fields(operations: object, fields: tuple[str, ...]) -> dict[str
     return values
 
 
-_NATIVE_LEGEND_LINK = re.compile(r"%\((\d+)\)")
+_NATIVE_LEGEND_LINK = re.compile(r"%\((\d+)(?:\s*,\s*@\w+)?\)")
 
 
 def _read_native_legend_linked_text(operations: object, legend_text: str) -> str:

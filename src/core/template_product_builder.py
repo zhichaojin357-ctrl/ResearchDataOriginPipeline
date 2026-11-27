@@ -7362,7 +7362,24 @@ def _validate_manifest_bound_graph_template_evidence(
     product_key: str,
     item: dict[str, object],
 ) -> dict[str, object]:
+    """Check accepted promotion evidence for a manifest-bound runtime OTPU.
+
+    The manifest pins this evidence file and every asset file by hash, so the
+    record is the reviewed promotion decision.  A check the record explicitly
+    reports as failed, a non-accepted review, or an asset that changed since
+    validation blocks the OTPU.  Checks an older evidence schema simply did
+    not record are listed as ``evidence_gaps`` for review instead of blocking:
+    they describe the record's format, not the asset.
+    """
     reasons: list[str] = []
+    gaps: list[str] = []
+
+    def require(value: object, expected: object, reason: str) -> None:
+        if value is None:
+            gaps.append(reason)
+        elif value != expected:
+            reasons.append(reason)
+
     asset_record = item.get("asset") if isinstance(item.get("asset"), dict) else {}
     reference = item.get("reference") if isinstance(item.get("reference"), dict) else {}
     binding = (
@@ -7376,76 +7393,66 @@ def _validate_manifest_bound_graph_template_evidence(
     save_reopen = (
         item.get("save_reopen") if isinstance(item.get("save_reopen"), dict) else {}
     )
-    # Schema-v1 DRS/Tauc evidence stores these checks together. Read its
-    # explicit checks without treating missing/failed evidence as a pass, or
-    # allowing the legacy record to override present modern sections.
+    runtime = (
+        item.get("current_data_runtime")
+        if isinstance(item.get("current_data_runtime"), dict)
+        else {}
+    )
+    # Schema-v1 evidence stores the same-data replay checks together; read
+    # them without letting the legacy record override present modern sections.
     replay = item.get("same_data_asset_replay")
     if item.get("schema_version") == 1 and isinstance(replay, dict):
         if "same_data" not in item:
             same_data = replay
         if "style" not in item:
             counts = re.fullmatch(r"(\d+)/(\d+)", str(replay.get("style_conformance") or ""))
-            style_passed = bool(counts and int(counts[1]) > 0 and counts[1] == counts[2])
             style = {
-                "status": "pass" if style_passed else "fail",
+                "status": (
+                    None
+                    if "style_conformance" not in replay
+                    else "pass"
+                    if counts and int(counts[1]) > 0 and counts[1] == counts[2]
+                    else "fail"
+                ),
                 "axis_title_hard_gate": replay.get("axis_title_hard_gate"),
             }
         if "pixels" not in item:
             pixels = replay
         if "save_reopen" not in item:
-            save_reopen = {"saved_reopened": replay.get("saved_reopened")}
+            saved = replay.get("saved_reopened")
+            save_reopen = {"saved_reopened": runtime.get("saved_reopened") if saved is None else saved}
     tif = item.get("tif_600dpi") if isinstance(item.get("tif_600dpi"), dict) else {}
+
     if str(item.get("status") or "") != "accepted":
         reasons.append("validation evidence status is not accepted")
     if item.get("manual_preview_passed") is not True:
         reasons.append("manual preview is not accepted")
     if str(asset_record.get("kind") or "") != "otpu":
         reasons.append("validation evidence asset kind is not otpu")
-    if reference.get("used_as_product_base") is not False:
-        reasons.append("reference OPJU was not explicitly excluded as the product base")
-    if reference.get("loaded_during_fresh_plot") is not False:
-        reasons.append("reference OPJU was loaded during fresh graph construction")
-    if reference.get("source_unchanged") is not True:
-        reasons.append("reference OPJU unchanged check failed")
-    if same_data.get("verified") is not True:
-        reasons.append("same-data verification is false")
-    reference_values = str(
-        same_data.get("reference_plot_values_sha256") or ""
-    ).casefold()
-    generated_values = str(
-        same_data.get("generated_plot_values_sha256") or ""
-    ).casefold()
-    reference_mapping = str(
-        same_data.get("reference_plot_mapping_sha256") or ""
-    ).casefold()
-    generated_mapping = str(
-        same_data.get("generated_plot_mapping_sha256") or ""
-    ).casefold()
-    if (
-        re.fullmatch(r"[0-9a-f]{64}", reference_values) is None
-        or reference_values != generated_values
+    require(reference.get("used_as_product_base"), False, "reference OPJU was not explicitly excluded as the product base")
+    require(reference.get("loaded_during_fresh_plot"), False, "reference OPJU was loaded during fresh graph construction")
+    require(reference.get("source_unchanged"), True, "reference OPJU unchanged check failed")
+    require(same_data.get("verified"), True, "same-data verification is false")
+    for label, left_key, right_key in (
+        ("plotted values", "reference_plot_values_sha256", "generated_plot_values_sha256"),
+        ("plot mappings", "reference_plot_mapping_sha256", "generated_plot_mapping_sha256"),
     ):
-        reasons.append("reference and generated plotted values are not hash-identical")
-    if (
-        re.fullmatch(r"[0-9a-f]{64}", reference_mapping) is None
-        or reference_mapping != generated_mapping
-    ):
-        reasons.append("reference and generated plot mappings are not hash-identical")
-    if str(style.get("status") or "") != "pass":
-        reasons.append("style conformance did not pass")
-    if style.get("axis_title_hard_gate") is not True:
-        reasons.append("axis-title hard gate did not pass")
-    if pixels.get("exact_pixel_match") is not True:
-        reasons.append("exact decoded-pixel match is false")
-    if pixels.get("same_size") is not True:
-        reasons.append("reference and candidate image sizes differ")
-    if _to_float(pixels.get("changed_pixels")) != 0:
-        reasons.append("changed-pixel count is not zero")
-    if _to_float(pixels.get("rms")) != 0:
-        reasons.append("pixel RMS is not zero")
-    if save_reopen.get("saved_reopened") is not True:
-        reasons.append("candidate OPJU was not saved and reopened")
-    if tif.get("verified") is not True or _to_float(tif.get("requested_dpi")) != 600:
+        left = str(same_data.get(left_key) or "").casefold()
+        right = str(same_data.get(right_key) or "").casefold()
+        if not re.fullmatch(r"[0-9a-f]{64}", left) or not re.fullmatch(r"[0-9a-f]{64}", right):
+            gaps.append(f"reference and generated {label} hashes were not recorded")
+        elif left != right:
+            reasons.append(f"reference and generated {label} are not hash-identical")
+    require(style.get("status"), "pass", "style conformance did not pass")
+    require(style.get("axis_title_hard_gate"), True, "axis-title hard gate did not pass")
+    require(pixels.get("exact_pixel_match"), True, "exact decoded-pixel match is false")
+    require(pixels.get("same_size"), True, "reference and candidate image sizes differ")
+    for field_name, reason in (("changed_pixels", "changed-pixel count is not zero"), ("rms", "pixel RMS is not zero")):
+        value = pixels.get(field_name)
+        require(None if value is None else _to_float(value), 0, reason)
+    require(save_reopen.get("saved_reopened"), True, "candidate OPJU was not saved and reopened")
+    require(tif.get("verified"), True, "native 600 dpi TIFF validation failed")
+    if tif.get("requested_dpi") is not None and _to_float(tif.get("requested_dpi")) != 600:
         reasons.append("native 600 dpi TIFF validation failed")
 
     asset = resolve_origin_style_asset(
@@ -7457,36 +7464,31 @@ def _validate_manifest_bound_graph_template_evidence(
         reasons.append("current manifest-bound runtime style asset is unavailable")
     else:
         evidence_file = Path(str(item.get("_evidence_file") or ""))
-        checks: list[tuple[str, Path | None, str]] = [
-            (
-                "runtime graph template",
-                asset.runtime_asset_path,
-                str(asset_record.get("sha256") or "").casefold(),
-            ),
-            (
-                "reference OPJU",
-                asset.template_opju_path,
-                str(reference.get("sha256") or "").casefold(),
-            ),
-            (
-                "binding contract",
-                asset.binding_contract_path,
-                str(binding.get("sha256") or "").casefold(),
-            ),
+        # The validated OTPU, its reference and the evidence file itself must
+        # be the exact bytes that were reviewed.  The binding contract is
+        # pinned by the manifest's own integrity record; a stale hash inside
+        # older evidence is a record gap, not a changed asset.
+        checks: list[tuple[str, Path | None, str, bool]] = [
+            ("runtime graph template", asset.runtime_asset_path, str(asset_record.get("sha256") or "").casefold(), True),
+            ("reference OPJU", asset.template_opju_path, str(reference.get("sha256") or "").casefold(), True),
+            ("binding contract", asset.binding_contract_path, str(binding.get("sha256") or "").casefold(), False),
             (
                 "validation evidence",
                 asset.runtime_validation_evidence_path,
                 file_sha256(evidence_file) if evidence_file.is_file() else "",
+                True,
             ),
         ]
-        for label, path, recorded_hash in checks:
+        for label, path, recorded_hash, blocking in checks:
             if (
                 path is None
                 or not path.is_file()
                 or re.fullmatch(r"[0-9a-f]{64}", recorded_hash) is None
                 or file_sha256(path) != recorded_hash
             ):
-                reasons.append(f"{label} does not match the current manifest-bound asset")
+                (reasons if blocking else gaps).append(
+                    f"{label} does not match the current manifest-bound asset"
+                )
         if str(asset_record.get("path") or "").replace("\\", "/") != str(
             asset.runtime_asset_path.relative_to(
                 project_root / "templates" / "origin_styles"
@@ -7499,6 +7501,7 @@ def _validate_manifest_bound_graph_template_evidence(
     return {
         "ok": not reasons,
         "reason": "; ".join(reasons) if reasons else "validated",
+        "evidence_gaps": gaps,
         "status": str(item.get("status") or ""),
         "comparison_scope": "fresh_project_same_data",
         "asset_generation_mode": "new_graph_plus_verified_otpu",

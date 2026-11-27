@@ -3016,3 +3016,34 @@ def _write_epr_xlsx(path: Path, ys: list[float]) -> None:
     for index, y in enumerate(ys):
         sheet.append([324.0 + index * 0.0001, y])
     workbook.save(path)
+
+
+def test_otpu_evidence_blocks_explicit_failures_but_records_unrecorded_checks(monkeypatch, tmp_path) -> None:
+    from src.core import template_product_builder as builder
+
+    monkeypatch.setattr(builder, "resolve_origin_style_asset", lambda *_args, **_kwargs: None)
+    item = {
+        "schema_version": 1,
+        "status": "accepted",
+        "manual_preview_passed": True,
+        "asset": {"kind": "otpu"},
+        "reference": {"used_as_product_base": False, "loaded_during_fresh_plot": False, "source_unchanged": True},
+        "same_data_asset_replay": {
+            "verified": True,
+            "style_conformance": "10/10",
+            "exact_pixel_match": False,
+            "same_size": True,
+            "changed_pixels": 4,
+            "rms": 0.1,
+        },
+        "current_data_runtime": {"saved_reopened": True},
+        "tif_600dpi": {"verified": True, "requested_dpi": 600},
+    }
+
+    result = builder._validate_manifest_bound_graph_template_evidence(tmp_path, "Raman", item)
+
+    assert not result["ok"]
+    assert "exact decoded-pixel match is false" in result["reason"]
+    assert "changed-pixel count is not zero" in result["reason"]
+    assert "candidate OPJU was not saved and reopened" not in result["reason"]
+    assert "axis-title hard gate did not pass" in result["evidence_gaps"]
