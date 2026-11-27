@@ -100,16 +100,18 @@
   - 5 个被拆开的超长函数逐条比对语句：原有语句全部保留，新增的只有调用、传参和返回；60 多条失败分支的报错文本一条不少。
   - 自写的未定义变量检查和"参数被重新赋值却没返回"检查，在拆分后的代码里都是 0 处。
 
-第二轮又拆了三个大文件。这次没有保留转发外壳：编排函数和测试替身打到的函数留在原文件，叶子函数搬进新模块后再导回原文件，所有原有导入路径不变。
+第二轮又拆了四个大文件。这次没有保留转发外壳：编排函数和测试替身打到的函数留在原文件，叶子函数搬进新模块后再导回原文件，所有原有导入路径不变。
 
 | 原文件 | 原行数 | 现在 |
 |---|---:|---|
 | `src/core/hplc_analysis.py` | 2,323 | 1,111 行 + `src/core/hplc/` 中的 `sample_names`、`peak_matching`、`repeats`、`report_rows` |
 | `src/core/hplc_openlab.py` | 2,124 | 940 行 + `src/core/hplc/` 中的 `openlab_xml`、`openlab_workbook`、`openlab_publish` |
 | `src/processors/calculations.py` | 1,899 | 同名包 `src/processors/calculations/`，按数据类型分为 13 个模块（BET、EPR、HPLC/LC、Mott-Schottky、XPS、UV-vis 等），`__init__` 保持原导入路径 |
+| `src/core/template_format/otpu_binding.py` | 2,062 | 95 行（只留分发函数）+ `src/core/template_format/bindings/`：共享的合同校验，以及 10 个按数据类型划分的绑定准备模块 |
 
 - 由 Sonnet 子代理在独立 worktree 中完成，我独立复核：
-  - 用 AST 逐个比对拆分前后的全部顶层定义，HPLC 117/117、calculations 99/99 原样保留，没有改动、遗漏或新增；
+  - 用 AST 逐个比对拆分前后的全部顶层定义，HPLC 117/117、calculations 99/99、otpu_binding 24/24 原样保留，没有改动、遗漏或新增；
+  - otpu_binding 拆分后，BET 真实 Origin 产品与拆分前的预览图逐像素一致；
   - 测试只改了一处 monkeypatch 目标（函数已搬到 `src/core/hplc/repeats.py`），测试逻辑不变。
 - 用真实数据对比新旧代码：
   - HPLC：27 组 OpenLab 数据、551 次进样，结果除时间戳外完全一致；另有 33 个目录在新旧代码下以同样的错误失败。

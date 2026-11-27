@@ -30,7 +30,7 @@ PowerShell helper for all MT groups and each measured EIS record.
 - `src/core/origin_batch.py`: manifest-backed Origin batch dry-run/execution planner.
 - `src/core/template_format_executor.py`: all-types template-format product command; a thin compatibility facade over `src/core/template_format/`:
   - `dispatch.py` (route selection and command entry), `export_base.py` / `export_otpu.py` / `export_oth_json.py` (the fixed-OTPU and adaptive OTH+JSON export engines);
-  - `otpu_binding.py` / `otpu_workbook.py` (verified binding contracts, workbook population, post-plot styling), `conformance.py` (style conformance references);
+  - `otpu_binding.py` (dispatcher; per-type preparers and shared contract checks in `bindings/`) / `otpu_workbook.py` (verified binding contracts, workbook population, post-plot styling), `conformance.py` (style conformance references);
   - `axis_ranges.py`, `legends_styles.py`, `spectroscopy_policies.py`, `xps_policies.py`, `xrd_policies.py`, `objects_io.py`, `constants.py`.
 - `src/core/template_product_builder.py`: template-backed product generation and comparison reports; a thin facade over `src/core/template_builder/` (`runner.py` main loop, `discovery.py`, `plans.py`, `tables*.py` per instrument family, `origin_export.py`, `acceptance.py`, `reports.py`, `models.py`, `helpers.py`).
 - `src/core/origin_style_assets.py`: style harvest and replay verification; byte-identical reference-OPJU self-replays are explicitly separated from independent asset validation, and external source OPJU access is confined to these workflows. A thin facade over `src/core/style_assets/` (`replay.py`, `replay_helpers.py`, `data_snapshot.py`, `export.py`, `models.py`).
@@ -44,6 +44,7 @@ PowerShell helper for all MT groups and each measured EIS record.
 - `src/core/xrd_jade.py`: memory-mapped Jade J7 XID/SID/RID reader, candidate peak matching, and bounded Top-K full-library screening.
 - `src/core/epr_jeol.py`: verified JEOL `cAcqu` decoder, data-only XLSX/metadata export, hash validation, and package transaction.
 - `src/core/epr_overlay.py`: verified EPR condition overlays, explicit output-root routing, package transaction, and optional Origin export.
+- `src/core/staged_publish.py`: the staged commit/rollback transaction shared by the JEOL EPR and EPR overlay packages.
 - `src/core/hplc_openlab.py`: Agilent OpenLab `.rslt/.dx/.rx` raw-data decode and verified Excel export workflow (orchestration, extraction and the package commit); `src/core/hplc_analysis.py`: injection analysis pipeline. Their helpers live in `src/core/hplc/` (`sample_names.py`, `peak_matching.py`, `repeats.py`, `report_rows.py`, `openlab_xml.py`, `openlab_workbook.py`, `openlab_publish.py`).
 - `src/core/origin_governance.py`: Origin plotting governance and journal-ready report generation.
 - `src/core/readiness.py`: project readiness checks.
