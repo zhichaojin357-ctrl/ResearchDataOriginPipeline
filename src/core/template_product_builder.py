@@ -8345,7 +8345,12 @@ def _prioritized_template_validation_targets(candidates: list[TemplateCandidate]
 
 
 def _extract_template_snapshot_in_isolated_process(opju_copy: Path, *, timeout_seconds: int = 75) -> dict[str, object]:
-    before_pids = _origin_process_ids()
+    """Read one template OPJU in a child process with its own task-owned Origin.
+
+    The child closes its Origin itself.  It reports the PID it owns first, so a
+    child killed by the timeout leaves no orphan: only that PID is cleaned up,
+    never another task's or the user's Origin.
+    """
     code = r"""
 import json
 import sys
@@ -8359,57 +8364,55 @@ if hasattr(sys.stderr, "reconfigure"):
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
 ops = connect_origin(entrypoint="Origin.Application", isolated=True, visible=False)
-snapshot = extract_style_snapshot(ops, Path(sys.argv[1]))
+owned = [] if ops._ownership_ambiguous else sorted(ops._owned_process_ids)
+print("ORIGIN_OWNED_PIDS=" + json.dumps(owned), flush=True)
+try:
+    snapshot = extract_style_snapshot(ops, Path(sys.argv[1]))
+finally:
+    ops.close()
 print(json.dumps(snapshot.to_dict(), ensure_ascii=False))
 """
+    owned_pids: set[int] = set()
     try:
-        result = subprocess.run(
-            [sys.executable, "-c", code, str(opju_copy)],
-            cwd=Path(__file__).resolve().parents[2],
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            capture_output=True,
-            timeout=timeout_seconds,
-        )
+        try:
+            result = subprocess.run(
+                [sys.executable, "-c", code, str(opju_copy)],
+                cwd=Path(__file__).resolve().parents[2],
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                capture_output=True,
+                timeout=timeout_seconds,
+            )
+        except subprocess.TimeoutExpired as exc:
+            owned_pids = _snapshot_helper_owned_pids(exc.stdout)
+            raise RuntimeError(f"Origin snapshot helper timed out after {timeout_seconds} s") from exc
+        owned_pids = _snapshot_helper_owned_pids(result.stdout)
         if result.returncode != 0:
             raise RuntimeError((result.stderr or result.stdout or "Origin snapshot helper failed").strip())
-        lines = [line for line in result.stdout.splitlines() if line.strip()]
+        lines = [line for line in result.stdout.splitlines() if line.strip() and not line.startswith("ORIGIN_OWNED_PIDS=")]
         if not lines:
             raise RuntimeError("Origin snapshot helper returned no JSON payload")
         return json.loads(lines[-1])
     finally:
-        _kill_new_origin_processes(before_pids)
+        if owned_pids:
+            from src.origin import operations as origin_operations
+
+            leftover = origin_operations.origin_process_ids() & owned_pids
+            if leftover:
+                origin_operations._terminate_owned_origin_processes(leftover)
 
 
-def _origin_process_ids() -> set[int]:
-    result = subprocess.run(
-        [
-            "powershell",
-            "-NoProfile",
-            "-Command",
-            "Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'Origin64.exe' -and $_.CommandLine -like '*-Embedding*' } | ForEach-Object { $_.ProcessId }",
-        ],
-        text=True,
-        encoding="utf-8",
-        capture_output=True,
-    )
-    pids: set[int] = set()
-    for line in result.stdout.splitlines():
-        try:
-            pids.add(int(line.strip()))
-        except ValueError:
-            continue
-    return pids
-
-
-def _kill_new_origin_processes(before_pids: set[int]) -> None:
-    for pid in sorted(_origin_process_ids() - before_pids):
-        subprocess.run(
-            ["powershell", "-NoProfile", "-Command", f"Stop-Process -Id {pid} -Force -ErrorAction SilentlyContinue"],
-            text=True,
-            capture_output=True,
-        )
+def _snapshot_helper_owned_pids(stdout: object) -> set[int]:
+    if isinstance(stdout, bytes):
+        stdout = stdout.decode("utf-8", errors="replace")
+    for line in str(stdout or "").splitlines():
+        if line.startswith("ORIGIN_OWNED_PIDS="):
+            try:
+                return {int(pid) for pid in json.loads(line.split("=", 1)[1]) if int(pid) > 0}
+            except (TypeError, ValueError):
+                return set()
+    return set()
 
 
 def _candidate_to_dict(candidate: TemplateCandidate) -> dict[str, object]:

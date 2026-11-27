@@ -5,6 +5,7 @@ import os
 import sys
 import tempfile
 import unittest
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -30,6 +31,7 @@ from src.origin.adapter import (
     _run_origin_job,
     _series_labels,
 )
+from src.origin.operations import OriginHelperRun
 from src.origin.plot_policy import GRAPH4_FIXED_STYLE
 from src.core.project import default_output_root
 
@@ -42,6 +44,27 @@ def _fake_helper_artifacts(job, *, opju: bytes = b"opju", png: bytes = b"png pre
         stdout='ORIGIN_STAGE_TIMINGS={"startup": 1.2}\n',
         stderr="",
     )
+
+
+@contextmanager
+def _fake_coexisting_originpro_launch(
+    state: dict[str, set[int]],
+    *,
+    terminated: list[set[int]] | None = None,
+):
+    terminated_sink = terminated if terminated is not None else []
+    with (
+        patch("src.origin.operations._origin_launch_lock", return_value=nullcontext()),
+        patch("src.origin.operations._acquire_origin_slot", return_value=lambda: None),
+        patch("src.origin.operations.ORIGIN_PROCESS_POLL_SECONDS", 0.001),
+        patch("src.origin.operations.ORIGIN_HELPER_EXIT_TIMEOUT_SECONDS", 0.01),
+        patch("src.origin.operations.origin_process_ids", side_effect=lambda: set(state["pids"])),
+        patch(
+            "src.origin.operations._terminate_owned_origin_processes",
+            side_effect=lambda pids: terminated_sink.append(set(pids)) or {"ok": True, "failures": []},
+        ),
+    ):
+        yield state
 
 
 def _fake_tif_reexport(origin_file, graph_page, figure_tif, *, dpi, preview_png=None):
@@ -566,11 +589,9 @@ class OriginSmokeTestUnavailableDependencies(unittest.TestCase):
             self.assertNotIn("-ReferenceOpju", script)
             self.assertNotIn("@referenceArg", script)
             self.assertIn("-ReferenceGraph 'Graph4'", script)
-            self.assertIn("-Headless -CloseOrigin", script)
+            self.assertIn("-Headless -CloseOrigin -AllowRunningOrigin", script)
             self.assertNotIn("ApplicationSI", script)
-            self.assertIn("Get-Process -Name Origin*", script)
-            self.assertIn("AddSeconds(30)", script)
-            self.assertIn("Start-Sleep -Milliseconds 500", script)
+            self.assertNotIn("Get-Process -Name Origin*", script)
             self.assertIn("PNG preview was not exported", script)
             self.assertNotIn("expGraph type:=tif", script)
 
@@ -736,10 +757,9 @@ class OriginSmokeTestUnavailableDependencies(unittest.TestCase):
             data.write_text("x,样品A\n0,1\n", encoding="utf-8")
             job = build_origin_plot_job(project_root, "样品 A", data, "角度", "强度", "XRD")
 
-            with patch("src.origin.adapter.subprocess.run") as run:
-                run.return_value.returncode = 1
-                run.return_value.stdout = ""
-                run.return_value.stderr = "skip"
+            with patch("src.origin.adapter.run_origin_helper_process") as run_helper:
+                completed = SimpleNamespace(args=["powershell"], returncode=1, stdout="", stderr="skip")
+                run_helper.return_value = OriginHelperRun(completed, {"exited": True})
                 _run_origin_job(job)
 
             self.assertTrue(job.job_script.read_bytes().startswith(b"\xef\xbb\xbf"))
@@ -779,14 +799,13 @@ class OriginSmokeTestUnavailableDependencies(unittest.TestCase):
                 figure_tif.parent.mkdir(parents=True, exist_ok=True)
                 figure_tif.write_text("native reopened tif", encoding="utf-8")
 
-            with patch("src.origin.adapter._wait_for_no_origin_process", return_value=True):
-                with patch("src.origin.adapter.check_origin_available", return_value=(True, "origin available")):
-                    with patch("src.origin.adapter.connect_origin", return_value=fake) as connect_origin:
-                        with patch(
-                            "src.origin.adapter.reexport_tif_from_reopened_opju",
-                            side_effect=fake_reexport,
-                        ) as reexport:
-                            result = origin_smoke_test(project_root)
+            with patch("src.origin.adapter.check_origin_available", return_value=(True, "origin available")):
+                with patch("src.origin.adapter.connect_origin", return_value=fake) as connect_origin:
+                    with patch(
+                        "src.origin.adapter.reexport_tif_from_reopened_opju",
+                        side_effect=fake_reexport,
+                    ) as reexport:
+                        result = origin_smoke_test(project_root)
 
             self.assertTrue(result.ok)
             self.assertEqual(result.message, "Origin isolated operations smoke test succeeded")
@@ -1051,9 +1070,8 @@ class OriginSmokeTestUnavailableDependencies(unittest.TestCase):
                 return type("Completed", (), {"returncode": 0, "stdout": "", "stderr": ""})()
 
             with patch("src.origin.adapter.check_origin_available", return_value=(True, "ok")):
-                with patch("src.origin.adapter._wait_for_no_origin_process", return_value=True):
-                    with patch("src.origin.adapter._run_origin_job", side_effect=fake_run):
-                        result = export_plot(project_root, "empty_preview", data, "x", "y", "XRD")
+                with patch("src.origin.adapter._run_origin_job", side_effect=fake_run):
+                    result = export_plot(project_root, "empty_preview", data, "x", "y", "XRD")
 
             self.assertFalse(result.ok)
             self.assertIn("PNG preview", result.message)
@@ -1070,8 +1088,8 @@ class OriginSmokeTestUnavailableDependencies(unittest.TestCase):
                 return SimpleNamespace(returncode=0, stdout="", stderr="")
 
             with patch("src.origin.adapter.check_origin_available", return_value=(True, "ok")), patch(
-                "src.origin.adapter._wait_for_no_origin_process", return_value=True
-            ), patch("src.origin.adapter._run_origin_job", side_effect=fake_run), patch(
+                "src.origin.adapter._run_origin_job", side_effect=fake_run
+            ), patch(
                 "src.origin.adapter.reexport_tif_from_reopened_opju", side_effect=_fake_tif_reexport,
             ) as reopen:
                 result = export_plot(project_root, "missing_tif_evidence", data, "x", "y", "XRD")
@@ -1158,24 +1176,29 @@ class OriginSmokeTestUnavailableDependencies(unittest.TestCase):
                 self.assertEqual(copied_path.read_bytes(), job.origin_file.read_bytes())
                 return True
 
+            state = {"pids": {9001}}
+            terminated: list[set[int]] = []
             fake_graph = FakeGraph()
             fake_originpro = SimpleNamespace(
-                set_show=lambda _visible: None,
+                set_show=lambda _visible: state["pids"].add(5151),
                 open=open_copy,
                 find_graph=lambda _name: fake_graph,
                 lt_float=lambda formula: 7000.0 if formula == "page.width" else 5000.0,
                 get_lt_str=lambda register: "" if register == "%X" else "UNTITLED",
-                exit=lambda: None,
+                exit=lambda: state["pids"].discard(5151),
             )
 
             with patch.dict(sys.modules, {"originpro": fake_originpro}):
-                with patch("src.origin.adapter._wait_for_no_origin_process", return_value=True):
+                with _fake_coexisting_originpro_launch(state, terminated=terminated):
                     evidence = reexport_tif_from_reopened_opju(
                         job.origin_file,
                         job.page_name,
                         job.figure_tif,
                         preview_png=job.preview_png,
                     )
+
+            self.assertEqual(state["pids"], {9001})
+            self.assertEqual(terminated, [])
 
             self.assertEqual((evidence.width_px, evidence.height_px), expected_size)
             export_command = next(command for command in commands if command.startswith("expGraph"))
@@ -1218,7 +1241,11 @@ class OriginSmokeTestUnavailableDependencies(unittest.TestCase):
                             dpi=(600, 600),
                         )
 
+            state = {"pids": {9001}}
+            terminated: list[set[int]] = []
+
             def fail_exit() -> None:
+                state["pids"].discard(5151)
                 raise RuntimeError("simulated exit failure")
 
             def open_copy(path: str, *, readonly: bool, asksave: bool) -> bool:
@@ -1228,7 +1255,7 @@ class OriginSmokeTestUnavailableDependencies(unittest.TestCase):
                 return True
 
             fake_originpro = SimpleNamespace(
-                set_show=lambda _visible: None,
+                set_show=lambda _visible: state["pids"].add(5151),
                 open=open_copy,
                 find_graph=lambda _name: FakeGraph(),
                 lt_float=lambda formula: 7000.0 if formula == "page.width" else 5000.0,
@@ -1237,13 +1264,15 @@ class OriginSmokeTestUnavailableDependencies(unittest.TestCase):
             )
 
             with patch.dict(sys.modules, {"originpro": fake_originpro}):
-                with patch("src.origin.adapter._wait_for_no_origin_process", return_value=True):
+                with _fake_coexisting_originpro_launch(state, terminated=terminated):
                     with self.assertRaisesRegex(
                         RuntimeError,
                         "Origin lifecycle finalization failed.*simulated exit failure",
                     ):
                         reexport_tif_from_reopened_opju(job.origin_file, job.page_name, job.figure_tif)
 
+            self.assertEqual(state["pids"], {9001})
+            self.assertEqual(terminated, [])
             self.assertEqual(len(opened_paths), 1)
             self.assertFalse(opened_paths[0].exists())
 
@@ -1271,8 +1300,10 @@ class OriginSmokeTestUnavailableDependencies(unittest.TestCase):
                             dpi=(600, 600),
                         )
 
+            state = {"pids": {9001}}
+            terminated: list[set[int]] = []
             fake_originpro = SimpleNamespace(
-                set_show=lambda _visible: None,
+                set_show=lambda _visible: state["pids"].add(5151),
                 open=lambda *_args, **_kwargs: True,
                 find_graph=lambda _name: FakeGraph(),
                 lt_float=lambda formula: 7000.0 if formula == "page.width" else 5000.0,
@@ -1281,15 +1312,14 @@ class OriginSmokeTestUnavailableDependencies(unittest.TestCase):
             )
 
             with patch.dict(sys.modules, {"originpro": fake_originpro}):
-                with patch(
-                    "src.origin.adapter._wait_for_no_origin_process",
-                    side_effect=[True, False],
-                ):
+                with _fake_coexisting_originpro_launch(state, terminated=terminated):
                     with self.assertRaisesRegex(
                         RuntimeError,
-                        "Origin process remained after the bounded exit wait",
+                        "the task-owned Origin process remained after the bounded exit wait",
                     ):
                         reexport_tif_from_reopened_opju(job.origin_file, job.page_name, job.figure_tif)
+
+            self.assertEqual(terminated, [{5151}])
 
     def test_originpro_tif_export_replaces_stale_helper_tif(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -1320,17 +1350,18 @@ class OriginSmokeTestUnavailableDependencies(unittest.TestCase):
                         dpi=(600, 600),
                     )
 
+            state = {"pids": {9001}}
             fake_originpro = SimpleNamespace(
-                set_show=lambda _visible: None,
+                set_show=lambda _visible: state["pids"].add(5151),
                 open=lambda *_args, **_kwargs: True,
                 find_graph=lambda _name: FakeGraph(),
                 lt_float=lambda formula: 7000.0 if formula == "page.width" else 5000.0,
                 get_lt_str=lambda register: "" if register == "%X" else "UNTITLED",
-                exit=lambda: None,
+                exit=lambda: state["pids"].discard(5151),
             )
 
             with patch.dict(sys.modules, {"originpro": fake_originpro}):
-                with patch("src.origin.adapter._wait_for_no_origin_process", return_value=True):
+                with _fake_coexisting_originpro_launch(state):
                     evidence = reexport_tif_from_reopened_opju(job.origin_file, job.page_name, job.figure_tif)
 
             self.assertEqual(saw_missing_before_export, [True])
@@ -1355,17 +1386,18 @@ class OriginSmokeTestUnavailableDependencies(unittest.TestCase):
                 def lt_exec(self, command: str) -> None:
                     commands.append(command)
 
+            state = {"pids": {9001}}
             fake_originpro = SimpleNamespace(
-                set_show=lambda _visible: None,
+                set_show=lambda _visible: state["pids"].add(5151),
                 open=lambda *_args, **_kwargs: True,
                 find_graph=lambda _name: FakeGraph(),
                 lt_float=lambda formula: 7000.0 if formula == "page.width" else 5000.0,
                 get_lt_str=lambda register: r"C:\private" if register == "%X" else "private_project",
-                exit=lambda: None,
+                exit=lambda: state["pids"].discard(5151),
             )
 
             with patch.dict(sys.modules, {"originpro": fake_originpro}):
-                with patch("src.origin.adapter._wait_for_no_origin_process", return_value=True):
+                with _fake_coexisting_originpro_launch(state):
                     with self.assertRaisesRegex(RuntimeError, "did not clear the in-memory project identity"):
                         reexport_tif_from_reopened_opju(job.origin_file, job.page_name, job.figure_tif)
 
@@ -1383,10 +1415,9 @@ class OriginSmokeTestUnavailableDependencies(unittest.TestCase):
                 return _fake_helper_artifacts(job)
 
             with patch("src.origin.adapter.check_origin_available", return_value=(True, "ok")):
-                with patch("src.origin.adapter._wait_for_no_origin_process", return_value=True):
-                    with patch("src.origin.adapter._run_origin_job", side_effect=fake_run):
-                        with patch("src.origin.adapter.reexport_tif_from_reopened_opju", side_effect=_fake_tif_reexport):
-                            result = export_plot(project_root, "clear_stale", data, "x", "y", "XRD")
+                with patch("src.origin.adapter._run_origin_job", side_effect=fake_run):
+                    with patch("src.origin.adapter.reexport_tif_from_reopened_opju", side_effect=_fake_tif_reexport):
+                        result = export_plot(project_root, "clear_stale", data, "x", "y", "XRD")
 
             self.assertTrue(result.ok)
             report = default_output_root(project_root) / "reports" / "origin_errors.md"
@@ -1404,13 +1435,12 @@ class OriginSmokeTestUnavailableDependencies(unittest.TestCase):
                 return completed
 
             with patch("src.origin.adapter.check_origin_available", return_value=(True, "ok")):
-                with patch("src.origin.adapter._wait_for_no_origin_process", return_value=True):
-                    with patch("src.origin.adapter._run_origin_job", side_effect=fake_run):
-                        with patch(
-                            "src.origin.adapter.reexport_tif_from_reopened_opju",
-                            side_effect=RuntimeError("TIF native resolution validation failed"),
-                        ):
-                            result = export_plot(project_root, "empty_tif", data, "x", "y", "XRD")
+                with patch("src.origin.adapter._run_origin_job", side_effect=fake_run):
+                    with patch(
+                        "src.origin.adapter.reexport_tif_from_reopened_opju",
+                        side_effect=RuntimeError("TIF native resolution validation failed"),
+                    ):
+                        result = export_plot(project_root, "empty_tif", data, "x", "y", "XRD")
 
             self.assertFalse(result.ok)
             self.assertIn("TIF", result.message)
@@ -1438,18 +1468,17 @@ class OriginSmokeTestUnavailableDependencies(unittest.TestCase):
                 return _fake_helper_artifacts(job, opju=b"new opju", png=b"new png")
 
             with patch("src.origin.adapter.check_origin_available", return_value=(True, "ok")):
-                with patch("src.origin.adapter._wait_for_no_origin_process", return_value=True):
-                    with patch("src.origin.adapter._run_origin_job", side_effect=fake_run):
-                        with patch("src.origin.adapter.reexport_tif_from_reopened_opju", side_effect=_fake_tif_reexport):
-                            result = export_plot(
-                                project_root,
-                                "stale_outputs",
-                                data,
-                                "x",
-                                "y",
-                                "XRD",
-                                force=True,
-                            )
+                with patch("src.origin.adapter._run_origin_job", side_effect=fake_run):
+                    with patch("src.origin.adapter.reexport_tif_from_reopened_opju", side_effect=_fake_tif_reexport):
+                        result = export_plot(
+                            project_root,
+                            "stale_outputs",
+                            data,
+                            "x",
+                            "y",
+                            "XRD",
+                            force=True,
+                        )
 
             self.assertTrue(result.ok)
             self.assertEqual(stale_job.origin_file.read_text(encoding="utf-8"), "new opju")

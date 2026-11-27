@@ -1464,11 +1464,6 @@ foreach ($target in $plannedStageFiles) {
 $script:OutputDirForSafety = $OutputDir
 $script:TemplateOpjuForSafety = $templateOpjuPath
 
-$originPidsBefore = Get-OriginProcessIds
-if ($originPidsBefore.Count -gt 0) {
-  throw 'Origin is already running; close every Origin session before running the HPLC calibration helper.'
-}
-
 $points = @(
   @{ Point='S1'; X=0.05; Sulfoxide=67.848; Sulfone=22.553; Sulfide=504.621 },
   @{ Point='S2'; X=0.10; Sulfoxide=145.164; Sulfone=47.271; Sulfide=1054.405 },
@@ -1501,8 +1496,19 @@ $app = $null
 $ownedOriginPids = @()
 $originRunSucceeded = $false
 try {
-  $app = New-Object -ComObject Origin.Application
-  $ownedOriginPids = @(Get-OriginProcessIdsStartedByScript $originPidsBefore)
+  # Other Origin windows may stay open: Origin.Application always starts a new
+  # process. The pipeline-wide launch mutex keeps concurrent pipeline launches
+  # out of the before/after PID window, so only this script's PID is owned.
+  $launchMutex = New-Object System.Threading.Mutex($false, 'Local\ResearchDataOriginPipeline.OriginLaunch')
+  try {
+    try { [void]$launchMutex.WaitOne() } catch [System.Threading.AbandonedMutexException] { }
+    $originPidsBefore = Get-OriginProcessIds
+    $app = New-Object -ComObject Origin.Application
+    $ownedOriginPids = @(Get-OriginProcessIdsStartedByScript $originPidsBefore)
+  } finally {
+    $launchMutex.ReleaseMutex()
+    $launchMutex.Dispose()
+  }
   $app.Visible = if ($Headless) { 0 } else { 1 }
   $app.Load($workingTemplate) | Out-Null
   Assert-HplcTemplateStructure $app $series

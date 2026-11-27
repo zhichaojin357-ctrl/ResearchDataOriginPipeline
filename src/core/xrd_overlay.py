@@ -23,7 +23,7 @@ from src.origin.adapter import (
     write_origin_error,
     write_origin_success,
 )
-from src.origin.operations import OriginOperations, avoid_native_legend_overlap, connect_origin, origin_process_ids, quote_labtalk, update_native_legend
+from src.origin.operations import OriginOperations, avoid_native_legend_overlap, connect_origin, quote_labtalk, update_native_legend
 from src.origin.text_format import origin_bold_text
 from src.origin.xrd_annotations import apply_xrd_standard_card_annotations
 
@@ -228,16 +228,6 @@ def run_xrd_overlay(project_root: Path, options: XrdOverlayOptions) -> dict[str,
                 "Origin is unavailable before XRD output preflight: "
                 + origin_message
             )
-        pre_existing_pids = origin_process_ids() if origin_ok else set()
-        if pre_existing_pids:
-            rendered = ", ".join(
-                str(pid) for pid in sorted(pre_existing_pids)
-            )
-            raise RuntimeError(
-                "Origin is already running before XRD output preflight; "
-                "refusing to replace any existing product or attach to the "
-                f"existing session (PIDs: {rendered})."
-            )
     _preflight_xrd_outputs(
         tuple(planned_output_files),
         output_root=output_root,
@@ -292,9 +282,8 @@ def _export_xrd_overlay_with_origin(
     _remove_stale_outputs(artifacts, force=options.force)
     operations: OriginOperations | None = None
     try:
-        # ``connect_origin`` is deliberately fail-closed when an Origin
-        # process already exists.  The normal production path therefore never
-        # attaches to a possibly user-owned session.
+        # ``connect_origin`` always starts a new task-owned Origin process; it
+        # never attaches to (or closes) an Origin window the user has open.
         operations = connect_origin(entrypoint="Origin.Application", visible=False, isolated=True)
         export_status = _build_fresh_xrd_overlay_with_operations(
             project_root,

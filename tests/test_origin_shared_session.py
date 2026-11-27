@@ -130,3 +130,81 @@ def test_requested_origin_limit_is_never_raised_above_default(monkeypatch: pytes
 def test_auto_origin_workers_follow_modelled_optimum() -> None:
     expected = {1: 1, 2: 1, 3: 2, 4: 2, 6: 3, 10: 4, 20: 5, 100: 5}
     assert {count: operations.auto_origin_workers(count) for count in expected} == expected
+
+
+def test_external_origin_launch_tracks_only_new_pids_alongside_preexisting(monkeypatch: pytest.MonkeyPatch) -> None:
+    from contextlib import nullcontext
+
+    snapshots = iter([{9001}, {9001, 5151}, {9001}])
+    monkeypatch.setattr(operations, "origin_process_ids", lambda: next(snapshots))
+    monkeypatch.setattr(operations, "_origin_launch_lock", lambda: nullcontext())
+    released: list[bool] = []
+    monkeypatch.setattr(operations, "_acquire_origin_slot", lambda: (lambda: released.append(True)))
+    terminated: list[set[int]] = []
+    monkeypatch.setattr(
+        operations,
+        "_terminate_owned_origin_processes",
+        lambda pids: terminated.append(set(pids)) or {"ok": True, "failures": []},
+    )
+
+    launch = operations.ExternalOriginLaunch()
+    with launch.window(timeout_seconds=0.1):
+        pass
+    assert launch.baseline_pids == {9001}
+    assert launch.owned_pids == {5151}
+    assert launch.ambiguous is False
+
+    summary = launch.finish(timeout_seconds=0.01)
+    assert summary["exited"] is True
+    assert summary["owned_pids"] == [5151]
+    assert terminated == []
+    assert released == [True]
+
+
+def test_external_origin_launch_terminates_only_unambiguous_leftover_and_releases_slot_on_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextlib import nullcontext
+
+    monkeypatch.setattr(operations, "_origin_launch_lock", lambda: nullcontext())
+    released: list[bool] = []
+    monkeypatch.setattr(operations, "_acquire_origin_slot", lambda: (lambda: released.append(True)))
+
+    # 1. Single owned PID left running -> terminates only owned PID, never 9001
+    monkeypatch.setattr(operations, "ORIGIN_PROCESS_POLL_SECONDS", 0.001)
+    snapshots = iter([{9001}, {9001, 5151}, {9001, 5151}])
+    monkeypatch.setattr(operations, "origin_process_ids", lambda: next(snapshots, {9001, 5151}))
+    terminated: list[set[int]] = []
+    monkeypatch.setattr(
+        operations,
+        "_terminate_owned_origin_processes",
+        lambda pids: terminated.append(set(pids)) or {"ok": True, "failures": []},
+    )
+    launch = operations.ExternalOriginLaunch()
+    with launch.window(timeout_seconds=0.05):
+        pass
+    summary = launch.finish(timeout_seconds=0.005)
+    assert summary["exited"] is False
+    assert summary["remaining_pids"] == [5151]
+    assert terminated == [{5151}]
+
+    # 2. Ambiguous launch (two PIDs appeared) -> skips forced termination
+    snapshots_ambig = iter([{9001}, {9001, 5151, 5152}, {9001, 5151, 5152}])
+    monkeypatch.setattr(operations, "origin_process_ids", lambda: next(snapshots_ambig, {9001, 5151, 5152}))
+    terminated.clear()
+    launch_ambig = operations.ExternalOriginLaunch()
+    with launch_ambig.window(timeout_seconds=0.05):
+        pass
+    assert launch_ambig.ambiguous is True
+    summary_ambig = launch_ambig.finish(timeout_seconds=0.005)
+    assert summary_ambig["exited"] is False
+    assert "skipped" in str(summary_ambig["termination"])
+    assert terminated == []
+
+    # 3. Exception inside window -> slot is still released
+    monkeypatch.setattr(operations, "origin_process_ids", lambda: {9001})
+    launch_err = operations.ExternalOriginLaunch()
+    with pytest.raises(RuntimeError, match="boom"):
+        with launch_err.window(timeout_seconds=0.05):
+            raise RuntimeError("boom")
+    assert len(released) == 3

@@ -548,6 +548,157 @@ def _terminate_owned_origin_processes(owned_pids: set[int]) -> dict[str, object]
     }
 
 
+ORIGIN_HELPER_START_TIMEOUT_SECONDS = 180.0
+ORIGIN_HELPER_EXIT_TIMEOUT_SECONDS = 30.0
+
+
+class ExternalOriginLaunch:
+    """Track an Origin process started outside ``connect_origin``.
+
+    ``originpro`` (``OriginExt.Application``) and the PowerShell/Python helper
+    scripts (``New-Object -ComObject Origin.Application``) create a new Origin
+    process exactly like ``connect_origin`` does, so the user's own Origin
+    windows may stay open.  :meth:`window` reserves a task slot and holds the
+    project-wide launch lock until the new PID appears; only those PIDs are
+    later waited on or terminated.
+    """
+
+    def __init__(self) -> None:
+        self.baseline_pids: set[int] = set()
+        self.owned_pids: set[int] = set()
+        self.ambiguous = False
+        self._release_slot: Any = None
+
+    @contextmanager
+    def window(
+        self,
+        *,
+        gave_up: Any = None,
+        timeout_seconds: float = ORIGIN_PROCESS_START_TIMEOUT_SECONDS,
+    ) -> Iterator["ExternalOriginLaunch"]:
+        """Run the body that starts Origin, then capture the PIDs it added.
+
+        ``gave_up`` (optional callable) ends the wait early, e.g. when a helper
+        process exited without starting Origin.
+        """
+
+        if self._release_slot is not None:
+            raise RuntimeError("This Origin launch was already started.")
+        release = _acquire_origin_slot()
+        try:
+            with _origin_launch_lock():
+                self.baseline_pids = origin_process_ids()
+                yield self
+                deadline = time.monotonic() + max(0.0, float(timeout_seconds))
+                while True:
+                    added = origin_process_ids() - self.baseline_pids
+                    if added or time.monotonic() >= deadline or (gave_up is not None and gave_up()):
+                        break
+                    time.sleep(ORIGIN_PROCESS_POLL_SECONDS)
+        except BaseException:
+            release()
+            raise
+        self.owned_pids = added
+        self.ambiguous = len(added) > 1
+        self._release_slot = release
+
+    def remaining(self) -> set[int]:
+        return origin_process_ids() & self.owned_pids if self.owned_pids else set()
+
+    def finish(self, *, timeout_seconds: float = ORIGIN_HELPER_EXIT_TIMEOUT_SECONDS) -> dict[str, object]:
+        """Wait for the owned Origin to exit, force-close leftovers we provably own, free the slot."""
+
+        try:
+            remaining = _wait_for_owned_origin_exit(self.owned_pids, timeout_seconds=timeout_seconds)
+            summary: dict[str, object] = {
+                "owned_pids": sorted(self.owned_pids),
+                "ownership_ambiguous": self.ambiguous,
+                "exited": not remaining,
+            }
+            if remaining:
+                summary["remaining_pids"] = sorted(remaining)
+                if self.ambiguous:
+                    summary["termination"] = "skipped: more than one Origin PID appeared during the launch"
+                else:
+                    summary["termination"] = _terminate_owned_origin_processes(remaining)
+            return summary
+        finally:
+            release, self._release_slot = self._release_slot, None
+            if release is not None:
+                release()
+
+
+@dataclass
+class OriginHelperRun:
+    completed: Any
+    origin: dict[str, object]
+
+    @property
+    def origin_exited(self) -> bool:
+        return bool(self.origin.get("exited", True))
+
+    def leftover_message(self) -> str:
+        return (
+            "Task-owned Origin PID(s) remained after the helper finished: "
+            + ", ".join(str(pid) for pid in self.origin.get("remaining_pids", []))
+        )
+
+
+def run_origin_helper_process(
+    command: list[str],
+    *,
+    timeout_seconds: float,
+    cwd: str | Path | None = None,
+    env: dict[str, str] | None = None,
+    encoding: str | None = None,
+) -> OriginHelperRun:
+    """Run a helper process that starts and closes its own Origin.
+
+    The helper may run while other Origin windows are open.  Its Origin PID is
+    identified under the launch lock, waited for after the helper exits and
+    force-closed only if it is provably ours.  Output is buffered in temporary
+    files so a chatty helper cannot block on a full pipe.
+    """
+
+    import locale
+    import subprocess
+    import tempfile
+
+    text_encoding = encoding or locale.getpreferredencoding(False)
+    launch = ExternalOriginLaunch()
+    process: Any = None
+    with tempfile.TemporaryFile() as stdout_file, tempfile.TemporaryFile() as stderr_file:
+        try:
+            with launch.window(
+                gave_up=lambda: process is not None and process.poll() is not None,
+                timeout_seconds=ORIGIN_HELPER_START_TIMEOUT_SECONDS,
+            ):
+                process = subprocess.Popen(
+                    command,
+                    cwd=None if cwd is None else str(cwd),
+                    env=env,
+                    stdout=stdout_file,
+                    stderr=stderr_file,
+                )
+            try:
+                returncode = process.wait(timeout=timeout_seconds)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+                raise
+        finally:
+            if process is not None and process.poll() is None:
+                process.kill()
+                process.wait()
+            origin = launch.finish()
+        stdout_file.seek(0)
+        stderr_file.seek(0)
+        stdout = stdout_file.read().decode(text_encoding, errors="replace")
+        stderr = stderr_file.read().decode(text_encoding, errors="replace")
+    completed = subprocess.CompletedProcess(command, returncode, stdout, stderr)
+    return OriginHelperRun(completed, origin)
+
+
 def quote_labtalk(value: str) -> str:
     return value.replace("\\", "\\\\").replace('"', '\\"')
 

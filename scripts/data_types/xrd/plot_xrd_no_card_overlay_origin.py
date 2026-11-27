@@ -5,7 +5,6 @@ import json
 import math
 import os
 import re
-import subprocess
 import sys
 import time
 from pathlib import Path
@@ -15,7 +14,6 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 import pandas as pd
-import win32com.client
 
 from src.core.file_utils import (  # noqa: E402
     ensure_safe_output_file_target,
@@ -26,7 +24,7 @@ from src.core.file_utils import (  # noqa: E402
 )
 from src.core.runtime_paths import resolve_output_root  # noqa: E402
 from src.origin.adapter import reexport_tif_from_reopened_opju  # noqa: E402
-from src.origin.operations import OriginOperations  # noqa: E402
+from src.origin.operations import OriginOperations, connect_origin  # noqa: E402
 
 PAGE_NAME = "XRD_no_card_overlay"
 PALETTE = [
@@ -124,29 +122,6 @@ def paths_alias(left: Path, right: Path) -> bool:
         except OSError:
             return False
     return False
-
-
-def existing_origin_process_ids() -> tuple[int, ...]:
-    completed = subprocess.run(
-        [
-            "powershell",
-            "-NoProfile",
-            "-Command",
-            "Get-Process -Name Origin* -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Id",
-        ],
-        text=True,
-        capture_output=True,
-        timeout=10,
-    )
-    if completed.returncode:
-        raise RuntimeError("Could not verify whether Origin is already running.")
-    pids: list[int] = []
-    for line in completed.stdout.splitlines():
-        try:
-            pids.append(int(line.strip()))
-        except ValueError:
-            continue
-    return tuple(sorted(set(pids)))
 
 
 def preflight_output_targets(
@@ -540,11 +515,6 @@ def main() -> None:
         sources=sources,
         force=bool(args.force),
     )
-    running_origin = existing_origin_process_ids()
-    if running_origin:
-        raise RuntimeError(
-            "Origin is already running; close every Origin session before running the XRD no-card helper."
-        )
     prepare_safe_output_file_targets(
         targets,
         output_root=args.output_dir,
@@ -555,12 +525,11 @@ def main() -> None:
     args.output_dir.mkdir(parents=True, exist_ok=True)
 
     app = None
+    operations = None
     try:
-        app = win32com.client.DispatchEx("Origin.Application")
-        try:
-            app.Visible = 0
-        except Exception:
-            pass
+        # A new task-owned Origin process; other Origin windows may stay open.
+        operations = connect_origin(entrypoint="Origin.Application", isolated=True, visible=False)
+        app = operations.app
         # Make the fresh-project boundary explicit.  No reference OPJU is
         # opened in either style mode.
         app.NewProject()
@@ -584,8 +553,11 @@ def main() -> None:
         app.Save(str(opju))
         wait_for_file(opju)
         png = export_preview(app, graph_name, args.output_dir, args.output_stem)
-        app.Exit()
+        closed = operations.close()
+        operations = None
         app = None
+        if not closed.ok:
+            raise RuntimeError(closed.message)
         tif = tif_target
         resolution = reexport_tif_from_reopened_opju(
             opju,
@@ -669,11 +641,8 @@ def main() -> None:
         print(f"TIF={tif}")
         print(f"METADATA={metadata}")
     finally:
-        if app is not None:
-            try:
-                app.Exit()
-            except Exception:
-                pass
+        if operations is not None:
+            operations.close()
 
 
 if __name__ == "__main__":

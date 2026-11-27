@@ -29,8 +29,6 @@ from src.core.xrd_no_card_overlay import (
     _xrd_no_card_style_mode,
     build_xrd_no_card_overlay_table,
     run_xrd_no_card_overlay,
-    _origin_process_ids,
-    _terminate_task_origin_processes,
 )
 from src.core.project import default_output_root
 
@@ -576,7 +574,7 @@ def test_xrd_no_card_origin_script_uses_detached_assets_and_never_loads_referenc
 def test_xrd_no_card_origin_script_is_native_origin_only_and_rebuilds_template_labels() -> None:
     script_text = XRD_NO_CARD_ORIGIN_SCRIPT.read_text(encoding="utf-8")
 
-    assert "win32com.client.DispatchEx(\"Origin.Application\")" in script_text
+    assert 'connect_origin(entrypoint="Origin.Application", isolated=True, visible=False)' in script_text
     assert "app.NewProject()" in script_text
     assert "matplotlib" not in script_text.casefold()
     assert "from PIL" not in script_text
@@ -604,10 +602,10 @@ def test_xrd_no_card_origin_script_reopens_final_opju_for_native_600_dpi() -> No
     script_text = XRD_NO_CARD_ORIGIN_SCRIPT.read_text(encoding="utf-8")
 
     preview_index = script_text.index("png = export_preview(")
-    exit_index = script_text.index("app.Exit()", preview_index)
-    reexport_index = script_text.index("resolution = reexport_tif_from_reopened_opju(", exit_index)
+    close_index = script_text.index("closed = operations.close()", preview_index)
+    reexport_index = script_text.index("resolution = reexport_tif_from_reopened_opju(", close_index)
 
-    assert exit_index < reexport_index
+    assert close_index < reexport_index
     assert "dpi=600" in script_text[reexport_index:]
     assert "ensure_tif_600_dpi" not in script_text
     assert "output.resize(" not in script_text
@@ -618,11 +616,13 @@ def test_xrd_no_card_origin_script_preflights_before_mkdir_or_unlink() -> None:
     script_text = XRD_NO_CARD_ORIGIN_SCRIPT.read_text(encoding="utf-8")
     start = script_text.index("args.output_dir = ensure_output_dir_allowed")
     preflight = script_text.index("preflight_output_targets(", start)
-    origin_guard = script_text.index("running_origin = existing_origin_process_ids()", preflight)
-    cleanup = script_text.index("prepare_safe_output_file_targets(", origin_guard)
-    mkdir = script_text.index("args.output_dir.mkdir(", origin_guard)
+    cleanup = script_text.index("prepare_safe_output_file_targets(", preflight)
+    mkdir = script_text.index("args.output_dir.mkdir(", preflight)
 
-    assert preflight < origin_guard < cleanup < mkdir
+    assert preflight < cleanup < mkdir
+    assert "existing_origin_process_ids" not in script_text
+    assert "Origin is already running" not in script_text
+    assert "connect_origin(" in script_text
     assert 'parser.add_argument("--force", action="store_true")' in script_text
     assert "Input CSV and reference OPJU must be outside --output-dir" in script_text
     assert "sha256_before" in script_text
@@ -655,12 +655,14 @@ def test_xrd_no_card_output_preflight_requires_force_for_existing_targets(tmp_pa
     assert not artifact.exists()
 
 
-def test_xrd_no_card_wrapper_blocks_preexisting_origin_without_launching_script(
+def test_xrd_no_card_wrapper_delegates_origin_coexistence_to_script(
     tmp_path: Path,
     monkeypatch,
 ) -> None:
     project_root = tmp_path / "project"
-    project_root.mkdir()
+    script_stub = project_root / "scripts" / "data_types" / "xrd" / "plot_xrd_no_card_overlay_origin.py"
+    script_stub.parent.mkdir(parents=True)
+    script_stub.write_text("# stub\n", encoding="utf-8")
     run_root = tmp_path / "run"
     artifacts = XrdNoCardOverlayArtifacts(
         processed_data=run_root / "processed.csv",
@@ -685,18 +687,13 @@ def test_xrd_no_card_wrapper_blocks_preexisting_origin_without_launching_script(
         "src.core.xrd_no_card_overlay.check_origin_available",
         lambda: (True, "ok"),
     )
-    monkeypatch.setattr(
-        "src.core.xrd_no_card_overlay._origin_process_ids",
-        lambda *_args, **_kwargs: [24740],
-    )
+    launched: list[list[str]] = []
 
-    def fail_launch(*_args, **_kwargs):
-        raise AssertionError("the helper script must not launch while Origin is open")
+    def fake_run(command, **_kwargs):
+        launched.append(list(command))
+        return type("Completed", (), {"returncode": 1, "stdout": "", "stderr": "simulated script stop"})()
 
-    monkeypatch.setattr(
-        "src.core.xrd_no_card_overlay.subprocess.run",
-        fail_launch,
-    )
+    monkeypatch.setattr("src.core.xrd_no_card_overlay.subprocess.run", fake_run)
 
     status = _export_with_existing_script(
         project_root,
@@ -706,31 +703,12 @@ def test_xrd_no_card_wrapper_blocks_preexisting_origin_without_launching_script(
         None,
     )
 
+    assert len(launched) == 1
+    assert "plot_xrd_no_card_overlay_origin.py" in launched[0][1]
     assert status["ok"] is False
-    assert status["pre_existing_origin_pids"] == [24740]
-    assert "already running" in status["message"]
-
-
-def test_xrd_no_card_origin_cleanup_preserves_preexisting_origin_pid(monkeypatch) -> None:
-    calls: list[list[str]] = []
-
-    class Completed:
-        stdout = "24740\n12345\nnot-a-pid\n"
-        stderr = ""
-        returncode = 0
-
-    def fake_run(command, **_kwargs):
-        calls.append(list(command))
-        return Completed()
-
-    monkeypatch.setattr("src.core.xrd_no_card_overlay.subprocess.run", fake_run)
-
-    assert _origin_process_ids({24740}) == [12345]
-    _terminate_task_origin_processes({24740})
-
-    stop_command = calls[-1][-1]
-    assert "12345" in stop_command
-    assert "24740" not in stop_command
+    assert "simulated script stop" in status["message"]
+    wrapper_text = XRD_NO_CARD_WRAPPER.read_text(encoding="utf-8")
+    assert "Origin is already running" not in wrapper_text
 
 
 def _write_raw4(path: Path, rows: list[tuple[float, float]]) -> Path:

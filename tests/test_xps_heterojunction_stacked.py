@@ -437,7 +437,7 @@ def test_xps_preflight_blocks_all_writes_without_force_and_force_overwrites(
     assert json.loads(existing_summary.read_text(encoding="utf-8"))["comparison_count"] == 1
 
 
-def test_xps_force_with_existing_origin_preserves_every_existing_product(
+def test_xps_force_allows_preexisting_origin_session_coexistence(
     tmp_path: Path,
 ) -> None:
     project_root = tmp_path / "project"
@@ -447,40 +447,46 @@ def test_xps_force_with_existing_origin_preserves_every_existing_product(
     _write_xps_workbook(bobc, {"Bi4f Scan": ["Bi4f", "Bi4f Scan A"]})
     _write_xps_workbook(bc, {"Bi4f Scan": ["Bi4f", "Bi4f Scan A"]})
     output = default_output_root(project_root) / "xps_heterojunction_stacked"
-    protected_products = {
-        output / "origin_projects" / "XPS_Bi_BOBC_vs_BC_stacked.opju": b"old opju",
-        output / "figures_tif" / "XPS_Bi_BOBC_vs_BC_stacked.tif": b"old tif",
-        output
-        / "origin_projects"
-        / "origin_jobs"
-        / "XPS_Bi_BOBC_vs_BC_stacked.png": b"old png",
-        output
-        / "processed_tables"
-        / "XPS_Bi_BOBC_vs_BC_stacked.csv": b"old processed table",
-    }
-    for path, content in protected_products.items():
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(content)
+    stale = output / "origin_projects" / "XPS_Bi_BOBC_vs_BC_stacked.opju"
+    stale.parent.mkdir(parents=True, exist_ok=True)
+    stale.write_bytes(b"old opju")
 
-    with patch(
-        "src.core.xps_heterojunction._origin_process_ids",
-        return_value={9001},
+    def fake_export(
+        _project_root: Path,
+        comparison,
+        _plot_csv: Path,
+        output_dirs: dict[str, Path],
+        _peak_details,
+        *,
+        force: bool,
     ):
-        with pytest.raises(RuntimeError, match="before any existing product"):
-            run_xps_heterojunction_stacked(
-                project_root,
-                {"BOBC": [bobc], "CWO": [], "BC": [bc]},
-                XpsHeterojunctionOptions(
-                    output_dir=output,
-                    with_origin=True,
-                    force=True,
-                ),
-            )
+        assert force is True
+        origin = output_dirs["origin_projects"] / f"{comparison.name}.opju"
+        tif = output_dirs["figures_tif"] / f"{comparison.name}.tif"
+        preview = output_dirs["origin_projects"] / "origin_jobs" / f"{comparison.name}.png"
+        for path in (origin, tif, preview):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("artifact", encoding="utf-8")
+        return {
+            "ok": True,
+            "origin_file": origin,
+            "figure_tif": tif,
+            "preview_png": preview,
+            "message": "ok",
+            "tif_resolution": {"requested_dpi": 600, "effective_dpi_x": 600.0, "effective_dpi_y": 600.0},
+        }
 
-    for path, content in protected_products.items():
-        assert path.read_bytes() == content
-    assert not (output / "metadata").exists()
-    assert not (output / "reports").exists()
+    with patch("src.core.xps_heterojunction._origin_process_ids", return_value={9001}):
+        with patch("src.core.xps_heterojunction.check_origin_available", return_value=(True, "ok")):
+            with patch("src.core.xps_heterojunction._export_origin_for_comparison", side_effect=fake_export):
+                result = run_xps_heterojunction_stacked(
+                    project_root,
+                    {"BOBC": [bobc], "CWO": [], "BC": [bc]},
+                    XpsHeterojunctionOptions(output_dir=output, with_origin=True, force=True),
+                )
+
+    assert result["comparison_count"] == 1
+    assert result["figures"][0]["status"] == "success"
 
 
 @pytest.mark.parametrize(
@@ -525,23 +531,19 @@ def test_xps_force_with_unavailable_origin_preserves_existing_package(
         path.write_bytes(content)
 
     with patch(
-        "src.core.xps_heterojunction._origin_process_ids",
-        return_value=set(),
-    ):
-        with patch(
-            "src.core.xps_heterojunction.check_origin_available",
-            return_value=(False, readiness_message),
-        ) as readiness:
-            with pytest.raises(RuntimeError, match="readiness check failed"):
-                run_xps_heterojunction_stacked(
-                    project_root,
-                    {"BOBC": [bobc], "CWO": [], "BC": [bc]},
-                    XpsHeterojunctionOptions(
-                        output_dir=output,
-                        with_origin=True,
-                        force=True,
-                    ),
-                )
+        "src.core.xps_heterojunction.check_origin_available",
+        return_value=(False, readiness_message),
+    ) as readiness:
+        with pytest.raises(RuntimeError, match="readiness check failed"):
+            run_xps_heterojunction_stacked(
+                project_root,
+                {"BOBC": [bobc], "CWO": [], "BC": [bc]},
+                XpsHeterojunctionOptions(
+                    output_dir=output,
+                    with_origin=True,
+                    force=True,
+                ),
+            )
 
     readiness.assert_called_once_with()
     for path, content in protected_products.items():
@@ -656,14 +658,13 @@ def test_run_xps_heterojunction_stacked_with_origin_updates_required_artifact_pa
             },
         }
 
-    with patch("src.core.xps_heterojunction._origin_process_ids", return_value=set()):
-        with patch("src.core.xps_heterojunction.check_origin_available", return_value=(True, "ok")):
-            with patch("src.core.xps_heterojunction._export_origin_for_comparison", side_effect=fake_export) as export:
-                result = run_xps_heterojunction_stacked(
-                    project_root,
-                    {"BOBC": [bobc], "CWO": [], "BC": [bc]},
-                    XpsHeterojunctionOptions(output_dir=default_output_root(project_root) / "xps_heterojunction_stacked", with_origin=True),
-                )
+    with patch("src.core.xps_heterojunction.check_origin_available", return_value=(True, "ok")):
+        with patch("src.core.xps_heterojunction._export_origin_for_comparison", side_effect=fake_export) as export:
+            result = run_xps_heterojunction_stacked(
+                project_root,
+                {"BOBC": [bobc], "CWO": [], "BC": [bc]},
+                XpsHeterojunctionOptions(output_dir=default_output_root(project_root) / "xps_heterojunction_stacked", with_origin=True),
+            )
 
     assert export.call_count == 1
     assert result["will_launch_origin"] is True
@@ -837,16 +838,16 @@ def test_direct_origin_xps_generated_script_compiles(tmp_path: Path) -> None:
     assert '"origin_lifecycle_path"' in script
     assert '"owned_origin_pids"' in script
     assert '"remaining_owned_pids"' in script
+    assert "ExternalOriginLaunch" in script
+    assert "Origin was already running" not in script
     assert "Origin lifecycle finalization failed; product acceptance is blocked" in script
     assert "powershell" not in script.casefold()
 
-    # Exercise the generated startup, including the shared process query,
-    # without importing Origin or permitting a user's open instance to be used.
+    # Pre-launch setup succeeds without touching or refusing pre-existing Origin windows.
     with patch("src.origin.operations.origin_process_ids", return_value={4242}):
-        with pytest.raises(RuntimeError, match="Origin was already running"):
-            exec(script.split("import originpro as op", 1)[0], {})
+        exec(script.split("import originpro as op", 1)[0], {})
     lifecycle = json.loads((tmp_path / "origin_lifecycle.json").read_text(encoding="utf-8"))
-    assert lifecycle["baseline_origin_pids"] == [4242]
+    assert lifecycle["status"] == "pre_launch"
     assert lifecycle["owned_origin_pids"] == []
 
 
@@ -961,7 +962,7 @@ def test_xps_origin_export_reopens_saved_opju_for_native_tif(tmp_path: Path) -> 
         return SimpleNamespace(as_dict=lambda: {"path": str(tif), "requested_dpi": 600})
 
     with patch("src.core.xps_heterojunction.check_origin_available", return_value=(True, "ok")):
-        with patch("src.core.xps_heterojunction._origin_process_ids", return_value=set()):
+        with patch("src.core.xps_heterojunction._origin_process_ids", return_value={9001}):
             with patch("src.core.xps_heterojunction._run_xps_origin_renderer", side_effect=fake_run):
                 with patch(
                     "src.core.xps_heterojunction.reexport_tif_from_reopened_opju",
@@ -982,29 +983,56 @@ def test_xps_origin_export_reopens_saved_opju_for_native_tif(tmp_path: Path) -> 
     assert not lifecycle_file.exists()
 
 
-def test_xps_origin_export_refuses_pre_existing_origin_session(tmp_path: Path) -> None:
+def test_xps_origin_export_succeeds_alongside_pre_existing_origin_session(tmp_path: Path) -> None:
     plot_csv, comparison, output_dirs = _minimal_origin_export_case(tmp_path)
     project_root = tmp_path / "project"
+    origin_file = output_dirs["origin_projects"] / f"{comparison.name}.opju"
+    preview_png = output_dirs["origin_projects"] / "origin_jobs" / f"{comparison.name}.png"
+    lifecycle_file = output_dirs["origin_projects"] / "origin_jobs" / f"{comparison.name}_origin_lifecycle.json"
+    figure_tif = output_dirs["figures_tif"] / f"{comparison.name}.tif"
 
-    with patch(
-        "src.core.xps_heterojunction._origin_process_ids",
-        return_value={9001},
-    ):
-        with patch("src.core.xps_heterojunction.check_origin_available") as available:
-            with patch("src.core.xps_heterojunction._run_xps_origin_renderer") as renderer:
-                result = _export_origin_for_comparison(
-                    project_root,
-                    comparison,
-                    plot_csv,
-                    output_dirs,
-                    [],
-                )
+    def fake_run(_job_script: Path):
+        origin_file.parent.mkdir(parents=True, exist_ok=True)
+        preview_png.parent.mkdir(parents=True, exist_ok=True)
+        origin_file.write_bytes(b"opju")
+        preview_png.write_bytes(b"png")
+        lifecycle_file.write_text(
+            json.dumps(
+                {
+                    "baseline_origin_pids": [9001],
+                    "owned_origin_pids": [4242],
+                    "ownership_ambiguous": False,
+                    "remaining_owned_pids": [],
+                    "exit_ok": True,
+                    "exit_error": "",
+                }
+            ),
+            encoding="utf-8",
+        )
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
 
-    assert result["ok"] is False
-    assert result["pre_existing_origin_pids"] == [9001]
-    assert "already running" in result["message"]
-    available.assert_not_called()
-    renderer.assert_not_called()
+    def fake_reexport(_opju: Path, _graph_page: str, tif: Path, *, dpi: int):
+        assert dpi == 600
+        tif.parent.mkdir(parents=True, exist_ok=True)
+        tif.write_bytes(b"native tif")
+        return SimpleNamespace(as_dict=lambda: {"path": str(tif), "requested_dpi": 600})
+
+    with patch("src.core.xps_heterojunction._origin_process_ids", return_value={9001}):
+        with patch("src.core.xps_heterojunction.check_origin_available", return_value=(True, "ok")):
+            with patch("src.core.xps_heterojunction._run_xps_origin_renderer", side_effect=fake_run) as renderer:
+                with patch("src.core.xps_heterojunction.reexport_tif_from_reopened_opju", side_effect=fake_reexport):
+                    with patch("src.core.xps_heterojunction._terminate_owned_origin_processes") as terminate:
+                        result = _export_origin_for_comparison(
+                            project_root,
+                            comparison,
+                            plot_csv,
+                            output_dirs,
+                            [],
+                        )
+
+    assert result["ok"] is True
+    assert renderer.call_count == 1
+    terminate.assert_not_called()
 
 
 def test_xps_origin_exit_failure_blocks_success_and_tif_reexport(tmp_path: Path) -> None:
@@ -1023,7 +1051,7 @@ def test_xps_origin_exit_failure_blocks_success_and_tif_reexport(tmp_path: Path)
         lifecycle_file.write_text(
             json.dumps(
                 {
-                    "baseline_origin_pids": [],
+                    "baseline_origin_pids": [9001],
                     "owned_origin_pids": [5151],
                     "remaining_owned_pids": [],
                     "exit_ok": False,
@@ -1034,7 +1062,7 @@ def test_xps_origin_exit_failure_blocks_success_and_tif_reexport(tmp_path: Path)
         )
         return SimpleNamespace(returncode=0, stdout="", stderr="")
 
-    with patch("src.core.xps_heterojunction._origin_process_ids", return_value=set()):
+    with patch("src.core.xps_heterojunction._origin_process_ids", return_value={9001}):
         with patch("src.core.xps_heterojunction.check_origin_available", return_value=(True, "ok")):
             with patch(
                 "src.core.xps_heterojunction._run_xps_origin_renderer",
@@ -1074,8 +1102,9 @@ def test_xps_origin_bounded_exit_failure_only_cleans_proven_owned_pid(
         lifecycle_file.write_text(
             json.dumps(
                 {
-                    "baseline_origin_pids": [],
+                    "baseline_origin_pids": [9001],
                     "owned_origin_pids": [5151],
+                    "ownership_ambiguous": False,
                     "remaining_owned_pids": [5151],
                     "exit_ok": False,
                     "exit_error": "",
@@ -1087,7 +1116,7 @@ def test_xps_origin_bounded_exit_failure_only_cleans_proven_owned_pid(
 
     with patch(
         "src.core.xps_heterojunction._origin_process_ids",
-        side_effect=[set(), set(), {5151}],
+        return_value={9001, 5151},
     ):
         with patch("src.core.xps_heterojunction.check_origin_available", return_value=(True, "ok")):
             with patch(
@@ -1119,8 +1148,9 @@ def test_xps_failed_renderer_never_terminates_unowned_origin_pid(tmp_path: Path)
     lifecycle_file.write_text(
         json.dumps(
             {
-                "baseline_origin_pids": [],
+                "baseline_origin_pids": [9001],
                 "owned_origin_pids": [5151],
+                "ownership_ambiguous": False,
                 "remaining_owned_pids": [5151],
                 "exit_ok": False,
             }
@@ -1131,18 +1161,31 @@ def test_xps_failed_renderer_never_terminates_unowned_origin_pid(tmp_path: Path)
 
     with patch(
         "src.core.xps_heterojunction._origin_process_ids",
-        return_value={5151, 6161},
+        return_value={9001, 5151, 6161},
     ):
         with patch(
             "src.core.xps_heterojunction._terminate_owned_origin_processes"
         ) as terminate:
-            error = _cleanup_failed_renderer_origin(
-                payload,
-                expected_baseline=set(),
-            )
+            with patch(
+                "src.core.xps_heterojunction._wait_for_origin_pids_exit",
+                return_value=set(),
+            ):
+                error = _cleanup_failed_renderer_origin(payload)
 
-    assert "unowned Origin PID" in error
-    assert "6161" in error
+    assert error == ""
+    terminate.assert_called_once_with({5151})
+
+    ambiguous_payload = {**payload, "ownership_ambiguous": True}
+    with patch(
+        "src.core.xps_heterojunction._origin_process_ids",
+        return_value={9001, 5151, 6161},
+    ):
+        with patch(
+            "src.core.xps_heterojunction._terminate_owned_origin_processes"
+        ) as terminate:
+            ambiguous_error = _cleanup_failed_renderer_origin(ambiguous_payload)
+
+    assert "more than one Origin PID" in ambiguous_error
     terminate.assert_not_called()
 
 

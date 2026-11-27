@@ -12,7 +12,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from src.core.file_utils import ensure_safe_output_file_target, prepare_safe_output_file_targets
-from src.origin.adapter import build_origin_plot_job, _run_origin_job, _wait_for_no_origin_process
+from src.origin.adapter import build_origin_plot_job, _run_origin_job
 from src.origin.operations import connect_origin, quote_labtalk, to_origin_path
 from src.origin.plot_policy import GRAPH4_FIXED_STYLE
 from src.processors.eis import read_eis_measurements, eis_measured_plot_rows
@@ -176,8 +176,6 @@ def render_chi_with_existing_helper(project_root, root, plots, eis_records, *, s
         (stage / (project.stem + "_helper.log")).write_text(run.stdout + "\n" + run.stderr, encoding="utf-8")
         if run.returncode or not project.is_file():
             raise RuntimeError("Existing Origin helper failed: " + project.name + "\n" + run.stderr[-2500:])
-        if not _wait_for_no_origin_process(timeout_seconds=15):
-            raise RuntimeError("Origin helper did not close its session")
     evidence, installs = [], []
     op = connect_origin(isolated=True, visible=False)
     try:

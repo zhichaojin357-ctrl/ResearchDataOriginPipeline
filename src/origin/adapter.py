@@ -35,7 +35,13 @@ from src.core.powershell_helpers import ps_array as _ps_array
 from src.core.powershell_helpers import ps_int_array as _ps_int_array
 from src.core.powershell_helpers import ps_quote as _ps_quote
 from src.core.runtime_paths import resolve_origin_helper, resolve_origin_reference_pattern
-from src.origin.operations import connect_origin, origin_process_ids, quote_labtalk, to_origin_path
+from src.origin.operations import (
+    ExternalOriginLaunch,
+    connect_origin,
+    quote_labtalk,
+    run_origin_helper_process,
+    to_origin_path,
+)
 from src.origin.plot_policy import Graph4FixedStyle, PlotPolicy, all_plot_policies, get_plot_policy, validate_graph4_style_config
 
 
@@ -1093,21 +1099,9 @@ def build_origin_invocation_script(
         f"& {_ps_quote(job.helper_script)} {reference_args}-ReferenceGraph {_ps_quote(job.reference_graph)} "
         f"-OutputOpju {_ps_quote(job.origin_file)} -ExportDir {_ps_quote(preview_dir)} "
         f"-AllowedOutputRoot {_ps_quote(job.origin_file.parents[1])} "
-        "-Groups $groups -Headless -CloseOrigin" + (" -Force" if job.force else ""),
-        "$originCloseDeadline = (Get-Date).AddSeconds(30)",
-        "do {",
-        "  $runningOrigin = @(Get-Process -Name Origin* -ErrorAction SilentlyContinue | Where-Object {",
-        "    try {",
-        "      $threads = $_.Threads",
-        "      if ($null -eq $threads) { $true } else { @($threads).Count -gt 0 }",
-        "    } catch {",
-        "      $true",
-        "    }",
-        "  })",
-        "  if (-not $runningOrigin) { break }",
-        "  Start-Sleep -Milliseconds 500",
-        "} while ((Get-Date) -lt $originCloseDeadline)",
-        "if ($runningOrigin) { throw 'Origin remained running after OPJU/PNG export. Close it before retrying.' }",
+        # Other Origin windows may stay open: the helper always starts a new
+        # process, and the caller waits for exactly that PID to exit.
+        "-Groups $groups -Headless -CloseOrigin -AllowRunningOrigin" + (" -Force" if job.force else ""),
         f"if (-not (Test-Path -LiteralPath {_ps_quote(job.preview_png)})) {{ throw 'PNG preview was not exported.' }}",
         f"if ((Get-Item -LiteralPath {_ps_quote(job.preview_png)}).Length -le 0) {{ throw 'PNG preview was empty.' }}",
         ]
@@ -1124,27 +1118,20 @@ def _run_origin_job(
     if not job.helper_script.exists():
         raise FileNotFoundError(f"Origin helper script not found: {job.helper_script}")
     job.job_script.write_text(build_origin_invocation_script(job, additional_jobs=additional_jobs), encoding="utf-8-sig")
-    return subprocess.run(
+    run = run_origin_helper_process(
         ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(job.job_script)],
-        text=True,
+        timeout_seconds=600,
         encoding="utf-8",
-        errors="replace",
-        capture_output=True,
-        timeout=600,
     )
-
-
-def _wait_for_no_origin_process(timeout_seconds: float = 5.0) -> bool:
-    deadline = time.monotonic() + max(0.0, timeout_seconds)
-    while True:
-        try:
-            if not origin_process_ids():
-                return True
-        except RuntimeError:
-            return False
-        if time.monotonic() >= deadline:
-            return False
-        time.sleep(0.5)
+    completed = run.completed
+    if not run.origin_exited:
+        return subprocess.CompletedProcess(
+            completed.args,
+            completed.returncode or 1,
+            completed.stdout,
+            "\n".join(part for part in (completed.stderr.strip(), run.leftover_message()) if part),
+        )
+    return completed
 
 
 def _helper_stage_timings(stdout: str) -> dict[str, float]:
@@ -1201,11 +1188,6 @@ def reexport_tif_from_reopened_opju(
         raise RuntimeError(f"Final OPJU is missing or empty before TIFF export: {origin_file}")
     if not graph_page.strip():
         raise ValueError("graph_page must name the graph stored in the final OPJU")
-    if not _wait_for_no_origin_process():
-        raise RuntimeError(
-            "Origin is still running before reopened-OPJU TIFF export; "
-            "aborting to avoid attaching to an unsafe session."
-        )
 
     import originpro as op
 
@@ -1213,8 +1195,17 @@ def reexport_tif_from_reopened_opju(
     with tempfile.TemporaryDirectory(prefix=".origin-reopen-", dir=figure_tif.parent) as temporary_dir:
         reopened_copy = Path(temporary_dir) / origin_file.name
         shutil.copy2(origin_file, reopened_copy)
+        # originpro's OriginExt.Application always starts a new Origin process;
+        # other Origin windows may stay open and are never touched.
+        launch = ExternalOriginLaunch()
         try:
-            op.set_show(False)
+            with launch.window():
+                op.set_show(False)
+            if not launch.owned_pids:
+                raise RuntimeError(
+                    "originpro started Origin but no new Origin process ID could be captured; "
+                    "refusing to continue without a verifiable task-owned process."
+                )
             if not op.open(str(reopened_copy), readonly=False, asksave=False):
                 raise RuntimeError(f"Failed to load isolated final OPJU copy for TIFF export: {origin_file}")
             graph = op.find_graph(graph_page)
@@ -1273,13 +1264,13 @@ def reexport_tif_from_reopened_opju(
                 op.exit()
             except Exception as exc:
                 exit_error = f"{type(exc).__name__}: {exc}"
-            origin_stopped = _wait_for_no_origin_process()
-            if exit_error or not origin_stopped:
+            lifecycle = launch.finish()
+            if exit_error or not lifecycle["exited"]:
                 details = []
                 if exit_error:
                     details.append(f"originpro exit raised {exit_error}")
-                if not origin_stopped:
-                    details.append("Origin process remained after the bounded exit wait")
+                if not lifecycle["exited"]:
+                    details.append("the task-owned Origin process remained after the bounded exit wait")
                 raise RuntimeError(
                     "Origin lifecycle finalization failed after reopened-OPJU TIFF export; "
                     "the export must not be accepted: "
@@ -1322,10 +1313,6 @@ def export_plot(
     if not ok:
         write_origin_error(project_root, f"{dataset_id}: {message}", output_root=output_root)
         return OriginResult(False, None, None, None, f"Origin unavailable: {message}")
-    if not _wait_for_no_origin_process():
-        message = "Origin is still running before starting export; aborting to avoid attaching to an unsafe session."
-        write_origin_error(project_root, f"{dataset_id}: {message}", output_root=output_root)
-        return OriginResult(False, None, None, None, message)
     job: OriginPlotJob | None = None
     try:
         prepare_started = time.perf_counter()
@@ -1416,13 +1403,6 @@ def export_plot(
 def origin_smoke_test(project_root: Path, *, force: bool = False) -> OriginResult:
     ok, message = check_origin_available()
     if not ok:
-        write_origin_error(project_root, message)
-        return OriginResult(False, None, None, None, message)
-    if not _wait_for_no_origin_process():
-        message = (
-            "Origin is still running before the smoke test; refusing to modify "
-            "any existing smoke-test artifact."
-        )
         write_origin_error(project_root, message)
         return OriginResult(False, None, None, None, message)
 

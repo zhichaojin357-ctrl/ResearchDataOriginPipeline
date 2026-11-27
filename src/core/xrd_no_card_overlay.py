@@ -143,13 +143,6 @@ def run_xrd_no_card_overlay(project_root: Path, options: XrdNoCardOverlayOptions
                 "Origin is unavailable before XRD no-card output preflight: "
                 + origin_message
             )
-        pre_existing_pids = _origin_process_ids()
-        if pre_existing_pids:
-            raise RuntimeError(
-                "Origin is already running before XRD no-card output "
-                "preflight; refusing to replace any existing product "
-                f"(PIDs: {', '.join(str(pid) for pid in pre_existing_pids)})."
-            )
     _preflight_run_outputs(
         planned_artifacts,
         force=options.force,
@@ -223,23 +216,6 @@ def _export_with_existing_script(
     if not ok:
         write_origin_error(project_root, f"xrd-no-card-overlay: {message}", output_root=artifacts.origin_file.parents[1])
         return {"ok": False, "message": f"Origin unavailable: {message}"}
-    pre_existing_origin_pids = set(_origin_process_ids())
-    if pre_existing_origin_pids:
-        message = (
-            "Origin is already running; close every Origin session before "
-            "running xrd-no-card-overlay with Origin."
-        )
-        write_origin_error(
-            project_root,
-            f"xrd-no-card-overlay: {message}",
-            output_root=artifacts.origin_file.parents[1],
-        )
-        return {
-            "ok": False,
-            "message": message,
-            "pre_existing_origin_pids": sorted(pre_existing_origin_pids),
-        }
-
     script = project_root / "scripts" / "data_types" / "xrd" / "plot_xrd_no_card_overlay_origin.py"
     if not script.is_file():
         message = f"XRD no-card Origin script is missing: {script}"
@@ -288,22 +264,6 @@ def _export_with_existing_script(
         message = (completed.stderr or completed.stdout or "XRD no-card Origin script failed").strip()
         write_origin_error(project_root, f"xrd-no-card-overlay: {message}", output_root=artifacts.origin_file.parents[1])
         return {"ok": False, "message": scrub_output_text(message, project_root=project_root, output_root=artifacts.origin_file.parents[1])}
-    remaining_origin_pids = _origin_process_ids()
-    if remaining_origin_pids:
-        message = (
-            "The XRD no-card helper returned but Origin is still running; "
-            "the process was not terminated automatically."
-        )
-        write_origin_error(
-            project_root,
-            f"xrd-no-card-overlay: {message}",
-            output_root=artifacts.origin_file.parents[1],
-        )
-        return {
-            "ok": False,
-            "message": message,
-            "remaining_origin_pids": remaining_origin_pids,
-        }
 
     produced = {
         "origin_file": artifacts.script_output_dir / f"{safe_name(options.output_stem)}.opju",
@@ -331,7 +291,6 @@ def _export_with_existing_script(
         "reference_opju_audit": _display_path(artifacts.origin_file.parents[1], reference_opju) if reference_opju else None,
         "reference_opju_loaded": False,
         "style_mode": _xrd_no_card_style_mode(len(table.labels)),
-        "pre_existing_origin_pids": sorted(pre_existing_origin_pids),
         "stdout": scrub_output_text(completed.stdout, project_root=project_root, output_root=artifacts.origin_file.parents[1]).strip(),
     }
 
@@ -668,59 +627,6 @@ def _clear_owned_directory(directory: Path, *, owned_root: Path) -> None:
         path.rmdir()
     _assert_safe_output_target(owned_root, directory)
     directory.rmdir()
-
-
-def _origin_process_ids(exclude: set[int] | None = None) -> list[int]:
-    try:
-        completed = subprocess.run(
-            [
-                "powershell",
-                "-NoProfile",
-                "-Command",
-                "Get-Process -Name Origin* -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Id",
-            ],
-            text=True,
-            capture_output=True,
-            timeout=10,
-        )
-    except Exception as exc:
-        raise RuntimeError(
-            "Could not inspect existing Origin processes safely: "
-            f"{type(exc).__name__}: {exc}"
-        ) from exc
-    if completed.returncode:
-        details = (completed.stderr or completed.stdout or "PowerShell query failed").strip()
-        raise RuntimeError(
-            "Could not inspect existing Origin processes safely: " + details
-        )
-    excluded = exclude or set()
-    pids: list[int] = []
-    for line in completed.stdout.splitlines():
-        try:
-            pid = int(line.strip())
-        except ValueError:
-            continue
-        if pid not in excluded:
-            pids.append(pid)
-    return pids
-
-
-def _terminate_task_origin_processes(pre_existing_pids: set[int] | None = None) -> None:
-    task_pids = _origin_process_ids(pre_existing_pids or set())
-    if not task_pids:
-        return
-    pid_list = ",".join(str(pid) for pid in task_pids)
-    subprocess.run(
-        [
-            "powershell",
-            "-NoProfile",
-            "-Command",
-            f"$ids = @({pid_list}); $p = Get-Process -Id $ids -ErrorAction SilentlyContinue; if ($p) {{ $p | Stop-Process -Force }}",
-        ],
-        text=True,
-        capture_output=True,
-        timeout=30,
-    )
 
 
 def _display_path(root: Path, path: Path | None) -> str:

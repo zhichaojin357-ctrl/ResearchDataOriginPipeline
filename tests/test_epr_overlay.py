@@ -380,7 +380,6 @@ def test_epr_overlay_preflights_origin_targets_and_passes_force_explicitly(tmp_p
             "src.core.epr_overlay.check_origin_available",
             return_value=(True, "ok"),
         ),
-        patch("src.core.epr_overlay.origin_process_ids", return_value=set()),
         patch("src.core.epr_overlay.export_plot") as export,
     ):
         with pytest.raises(FileExistsError, match="force=True"):
@@ -431,7 +430,6 @@ def test_epr_overlay_preflights_origin_targets_and_passes_force_explicitly(tmp_p
             "src.core.epr_overlay.check_origin_available",
             return_value=(True, "ok"),
         ),
-        patch("src.core.epr_overlay.origin_process_ids", return_value=set()),
         patch(
             "src.core.epr_overlay.export_plot",
             side_effect=fake_export,

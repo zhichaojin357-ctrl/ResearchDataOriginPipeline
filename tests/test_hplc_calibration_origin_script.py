@@ -85,7 +85,6 @@ def test_hplc_calibration_script_preflights_source_output_and_origin_before_writ
     transaction_selection = text.index(
         "$transactionOutputDir = Join-Path $projectOutputRoot"
     )
-    origin_guard = text.index("if ($originPidsBefore.Count -gt 0)")
     data_guard = text.index("Assert-HplcCalibrationInputs $points $series")
     isolated_template_copy = text.index(
         "Copy-Item -LiteralPath $templateOpjuPath -Destination $workingTemplate"
@@ -114,7 +113,6 @@ def test_hplc_calibration_script_preflights_source_output_and_origin_before_writ
         < transaction_selection
         < stage_selection
         < planned_target_guard
-        < origin_guard
         < data_guard
         < isolated_template_copy
         < isolated_template_load
@@ -122,7 +120,15 @@ def test_hplc_calibration_script_preflights_source_output_and_origin_before_writ
         < output_write
     )
     assert "TemplateOpju must be outside OutputDir" in text
-    assert "Origin is already running; close every Origin session" in text
+    # Other Origin windows may stay open; the PID baseline and the launch are
+    # taken under the pipeline-wide launch mutex.
+    assert "Origin is already running" not in text
+    mutex_wait = text.index("$launchMutex.WaitOne()")
+    baseline = text.index("$originPidsBefore = Get-OriginProcessIds", mutex_wait)
+    launch = text.index("$app = New-Object -ComObject Origin.Application", baseline)
+    owned = text.index("Get-OriginProcessIdsStartedByScript $originPidsBefore", launch)
+    assert owned < text.index("$launchMutex.ReleaseMutex()", owned)
+    assert "ResearchDataOriginPipeline.OriginLaunch" in text
     assert "function Assert-HplcTemplateStructure" in text
     assert "page.nlayers" in text
     assert "Required HPLC template graph has invalid structure" in text

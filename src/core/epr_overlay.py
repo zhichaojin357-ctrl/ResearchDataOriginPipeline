@@ -31,7 +31,6 @@ from src.origin.adapter import (
     export_plot,
     plan_origin_plot_output_paths,
 )
-from src.origin.operations import origin_process_ids
 
 
 DEFAULT_EPR_GROUPS = {
@@ -146,13 +145,6 @@ def run_epr_overlay(project_root: Path, options: EprOverlayOptions) -> int:
             raise RuntimeError(
                 "Origin is unavailable before EPR output preflight: "
                 + origin_message
-            )
-        pre_existing_pids = origin_process_ids()
-        if pre_existing_pids:
-            raise RuntimeError(
-                "Origin is already running before EPR output preflight; "
-                "refusing to replace any existing product "
-                f"(PIDs: {', '.join(str(pid) for pid in sorted(pre_existing_pids))})."
             )
     _ensure_epr_outputs_separate_from_inputs(
         project_root,
@@ -678,13 +670,6 @@ def _assert_epr_origin_ready_before_output_mutation() -> None:
         raise RuntimeError(
             "Origin is unavailable before EPR output preflight: "
             + origin_message
-        )
-    pre_existing_pids = origin_process_ids()
-    if pre_existing_pids:
-        raise RuntimeError(
-            "Origin is already running before EPR output preflight; "
-            "refusing to replace any existing product "
-            f"(PIDs: {', '.join(str(pid) for pid in sorted(pre_existing_pids))})."
         )
 
 

@@ -527,40 +527,6 @@ def _export_origin_for_comparison(
     job_script = job_dir / f"{comparison.name}_origin_xps_renderer.py"
     lifecycle_file = job_dir / f"{comparison.name}_origin_lifecycle.json"
     error_output_root = origin_file.parents[1]
-    try:
-        pre_existing_origin_pids = _origin_process_ids()
-    except RuntimeError as exc:
-        message = f"Could not establish the pre-launch Origin process baseline: {exc}"
-        write_origin_error(
-            project_root,
-            f"{comparison.name}: {message}",
-            output_root=error_output_root,
-        )
-        return {
-            "ok": False,
-            "origin_file": None,
-            "figure_tif": None,
-            "preview_png": None,
-            "message": message,
-        }
-    if pre_existing_origin_pids:
-        message = (
-            "Origin is already running; close every Origin session before starting "
-            "the isolated XPS renderer."
-        )
-        write_origin_error(
-            project_root,
-            f"{comparison.name}: {message}",
-            output_root=error_output_root,
-        )
-        return {
-            "ok": False,
-            "origin_file": None,
-            "figure_tif": None,
-            "preview_png": None,
-            "message": message,
-            "pre_existing_origin_pids": sorted(pre_existing_origin_pids),
-        }
     ok, message = check_origin_available()
     if not ok:
         write_origin_error(
@@ -591,17 +557,6 @@ def _export_origin_for_comparison(
     renderer_lifecycle: dict[str, Any] | None = None
     try:
         for attempt in range(3):
-            try:
-                attempt_baseline = _origin_process_ids()
-            except RuntimeError as exc:
-                renderer_error = f"Could not verify the Origin process baseline before renderer attempt {attempt + 1}: {exc}"
-                break
-            if attempt_baseline:
-                renderer_error = (
-                    "Origin appeared before the XPS renderer could start; the renderer "
-                    "was not launched to avoid attaching to an unrelated session."
-                )
-                break
             if lifecycle_file.exists():
                 lifecycle_file.unlink()
             try:
@@ -611,15 +566,9 @@ def _export_origin_for_comparison(
                 renderer_error = f"{type(exc).__name__}: {exc}"
             renderer_lifecycle = _read_origin_lifecycle_file(lifecycle_file)
             if completed is not None and completed.returncode == 0:
-                lifecycle_error = _renderer_lifecycle_acceptance_error(
-                    renderer_lifecycle,
-                    expected_baseline=attempt_baseline,
-                )
+                lifecycle_error = _renderer_lifecycle_acceptance_error(renderer_lifecycle)
                 if lifecycle_error:
-                    cleanup_error = _cleanup_failed_renderer_origin(
-                        renderer_lifecycle,
-                        expected_baseline=attempt_baseline,
-                    )
+                    cleanup_error = _cleanup_failed_renderer_origin(renderer_lifecycle)
                     renderer_error = lifecycle_error
                     if cleanup_error:
                         renderer_error += f"; cleanup blocked: {cleanup_error}"
@@ -631,10 +580,7 @@ def _export_origin_for_comparison(
                 details = (completed.stderr or completed.stdout or "").strip()
             if details:
                 renderer_error = details
-            cleanup_error = _cleanup_failed_renderer_origin(
-                renderer_lifecycle,
-                expected_baseline=attempt_baseline,
-            )
+            cleanup_error = _cleanup_failed_renderer_origin(renderer_lifecycle)
             if cleanup_error:
                 renderer_error = (
                     (renderer_error + "; ") if renderer_error else ""
@@ -660,8 +606,9 @@ def _export_origin_for_comparison(
             output_root=error_output_root,
         )
         return {"ok": False, "origin_file": None, "figure_tif": None, "preview_png": None, "message": details}
+    owned_pids = _lifecycle_pid_set(renderer_lifecycle, "owned_origin_pids")
     try:
-        remaining_after_renderer = _origin_process_ids()
+        remaining_after_renderer = _origin_process_ids() & owned_pids if owned_pids else set()
     except RuntimeError as exc:
         message = f"Could not verify Origin termination after XPS rendering: {exc}"
         write_origin_error(
@@ -678,7 +625,7 @@ def _export_origin_for_comparison(
         }
     if remaining_after_renderer:
         message = (
-            "Origin remained running after the renderer reported success; product "
+            "Task-owned Origin remained running after the renderer reported success; product "
             "acceptance is blocked and no unrelated process was terminated."
         )
         write_origin_error(
@@ -704,24 +651,12 @@ def _export_origin_for_comparison(
         )
         return {"ok": False, "origin_file": origin_file if origin_file.exists() else None, "figure_tif": figure_tif if figure_tif.exists() else None, "preview_png": preview_png if preview_png.exists() else None, "message": message}
     try:
-        before_reexport_pids = _origin_process_ids()
-        if before_reexport_pids:
-            raise RuntimeError(
-                "Origin is already running before reopened-OPJU TIFF export; "
-                "the TIFF stage was not launched."
-            )
         resolution = reexport_tif_from_reopened_opju(
             origin_file,
             page_name,
             figure_tif,
             dpi=600,
         )
-        remaining_after_reexport = _origin_process_ids()
-        if remaining_after_reexport:
-            raise RuntimeError(
-                "Origin remained running after reopened-OPJU TIFF export; "
-                "product acceptance is blocked and no unrelated process was terminated."
-            )
     except Exception as exc:
         message = f"Final reopened-OPJU TIFF export failed: {exc}"
         write_origin_error(
@@ -765,31 +700,13 @@ def _run_xps_origin_renderer(job_script: Path) -> subprocess.CompletedProcess[st
     )
 
 
-def _assert_origin_quiescent_before_xps_output_preflight() -> None:
-    try:
-        pre_existing_origin_pids = _origin_process_ids()
-    except RuntimeError as exc:
-        raise RuntimeError(
-            "Could not establish the Origin process baseline before XPS output "
-            f"preflight; no output was changed: {exc}"
-        ) from exc
-    if pre_existing_origin_pids:
-        rendered = ", ".join(str(pid) for pid in sorted(pre_existing_origin_pids))
-        raise RuntimeError(
-            "Origin is already running; XPS output preflight was refused before "
-            f"any existing product could be deleted or overwritten (PID(s): {rendered})."
-        )
-
-
 def _assert_origin_ready_before_xps_output_preflight() -> None:
-    _assert_origin_quiescent_before_xps_output_preflight()
     ok, message = check_origin_available()
     if not ok:
         raise RuntimeError(
             "Origin readiness check failed before XPS output preflight; no output "
             f"was changed: {message}"
         )
-    _assert_origin_quiescent_before_xps_output_preflight()
 
 
 def _origin_process_ids() -> set[int]:
@@ -827,16 +744,12 @@ def _lifecycle_pid_set(payload: dict[str, Any] | None, key: str) -> set[int]:
 
 def _renderer_lifecycle_acceptance_error(
     payload: dict[str, Any] | None,
-    *,
-    expected_baseline: set[int],
 ) -> str:
     if payload is None:
         return "Origin renderer did not produce PID ownership and exit evidence"
     recorded_baseline = _lifecycle_pid_set(payload, "baseline_origin_pids")
-    if recorded_baseline != expected_baseline:
-        return "Origin renderer lifecycle evidence did not match the pre-launch PID baseline"
     owned_pids = _lifecycle_pid_set(payload, "owned_origin_pids")
-    if not owned_pids or owned_pids & expected_baseline:
+    if not owned_pids or owned_pids & recorded_baseline:
         return "Origin renderer did not prove ownership of a newly launched Origin PID"
     remaining = _lifecycle_pid_set(payload, "remaining_owned_pids")
     if remaining:
@@ -852,37 +765,26 @@ def _renderer_lifecycle_acceptance_error(
 
 def _cleanup_failed_renderer_origin(
     payload: dict[str, Any] | None,
-    *,
-    expected_baseline: set[int],
 ) -> str:
+    if payload is None:
+        return ""
+    recorded_baseline = _lifecycle_pid_set(payload, "baseline_origin_pids")
+    owned_pids = _lifecycle_pid_set(payload, "owned_origin_pids")
+    if not owned_pids or owned_pids & recorded_baseline:
+        return ""
     try:
         running = _origin_process_ids()
     except RuntimeError as exc:
         return str(exc)
-    if not running:
-        return ""
-    recorded_baseline = _lifecycle_pid_set(payload, "baseline_origin_pids")
-    owned_pids = _lifecycle_pid_set(payload, "owned_origin_pids")
-    if (
-        payload is None
-        or recorded_baseline != expected_baseline
-        or not owned_pids
-        or owned_pids & expected_baseline
-    ):
-        return (
-            "running Origin PID(s) lacked trustworthy task-ownership evidence: "
-            + ", ".join(str(pid) for pid in sorted(running))
-        )
-    unrelated = running - expected_baseline - owned_pids
-    if unrelated:
-        return (
-            "an unowned Origin PID appeared during renderer cleanup; no process was "
-            "terminated: "
-            + ", ".join(str(pid) for pid in sorted(unrelated))
-        )
     task_pids = running & owned_pids
     if not task_pids:
         return ""
+    if bool(payload.get("ownership_ambiguous")):
+        return (
+            "more than one Origin PID appeared during launch; no process was "
+            "terminated: "
+            + ", ".join(str(pid) for pid in sorted(task_pids))
+        )
     try:
         _terminate_owned_origin_processes(task_pids)
         remaining = _wait_for_origin_pids_exit(task_pids, timeout_seconds=30.0)
@@ -1075,9 +977,8 @@ import csv
 import json
 import re
 import sys
-import time
 
-from src.origin.operations import origin_process_ids
+from src.origin.operations import ExternalOriginLaunch
 
 payload = json.loads({json.dumps(json.dumps(payload, ensure_ascii=False))})
 
@@ -1134,49 +1035,35 @@ def write_origin_lifecycle(lifecycle):
         json.dump(lifecycle, handle, ensure_ascii=False, indent=2)
 
 
-def wait_for_owned_origin_exit(owned_pids, timeout_seconds=30.0):
-    deadline = time.time() + timeout_seconds
-    while True:
-        remaining = origin_process_ids() & set(owned_pids)
-        if not remaining or time.time() >= deadline:
-            return remaining
-        time.sleep(0.5)
-
-
-baseline_origin_pids = origin_process_ids()
 origin_lifecycle = {{
-    "baseline_origin_pids": sorted(baseline_origin_pids),
+    "baseline_origin_pids": [],
     "owned_origin_pids": [],
+    "ownership_ambiguous": False,
     "remaining_owned_pids": [],
     "exit_ok": False,
     "exit_error": "",
     "status": "pre_launch",
 }}
 write_origin_lifecycle(origin_lifecycle)
-if baseline_origin_pids:
-    raise RuntimeError(
-        "Origin was already running before the isolated XPS renderer started"
-    )
+headers, columns = read_columns(payload["plot_csv"])
 
 import originpro as op
 from originpro.utils import ocolor
 
+# originpro always starts a new Origin process; other Origin windows may stay open.
+launch = ExternalOriginLaunch()
 try:
-    op.set_show(False)
-    headers, columns = read_columns(payload["plot_csv"])
-    op.new()
-    ownership_deadline = time.time() + 10.0
-    owned_origin_pids = set()
-    while time.time() < ownership_deadline:
-        owned_origin_pids = origin_process_ids() - baseline_origin_pids
-        if owned_origin_pids:
-            break
-        time.sleep(0.1)
-    if not owned_origin_pids:
+    with launch.window(timeout_seconds=10.0):
+        op.set_show(False)
+        op.new()
+    origin_lifecycle["baseline_origin_pids"] = sorted(launch.baseline_pids)
+    origin_lifecycle["owned_origin_pids"] = sorted(launch.owned_pids)
+    origin_lifecycle["ownership_ambiguous"] = bool(launch.ambiguous)
+    if not launch.owned_pids:
+        write_origin_lifecycle(origin_lifecycle)
         raise RuntimeError(
             "The XPS renderer could not prove ownership of a newly launched Origin PID"
         )
-    origin_lifecycle["owned_origin_pids"] = sorted(owned_origin_pids)
     origin_lifecycle["status"] = "origin_running"
     write_origin_lifecycle(origin_lifecycle)
     wks = op.new_sheet("w", payload["worksheet_name"])
@@ -1303,25 +1190,18 @@ try:
     if not exported_png:
         raise RuntimeError("failed to export PNG")
 finally:
-    if not origin_lifecycle["owned_origin_pids"]:
-        try:
-            origin_lifecycle["owned_origin_pids"] = sorted(
-                origin_process_ids() - baseline_origin_pids
-            )
-        except Exception:
-            pass
     exit_error = ""
     try:
         op.exit()
     except Exception as exc:
         exit_error = type(exc).__name__ + ": " + str(exc)
-    owned_origin_pids = set(origin_lifecycle["owned_origin_pids"])
-    remaining_owned_pids = wait_for_owned_origin_exit(
-        owned_origin_pids,
-        timeout_seconds=30.0,
-    )
-    origin_lifecycle["remaining_owned_pids"] = sorted(remaining_owned_pids)
-    origin_lifecycle["exit_ok"] = not exit_error and not remaining_owned_pids
+    summary = launch.finish(timeout_seconds=30.0)
+    origin_lifecycle["baseline_origin_pids"] = sorted(launch.baseline_pids)
+    origin_lifecycle["owned_origin_pids"] = sorted(launch.owned_pids)
+    origin_lifecycle["ownership_ambiguous"] = bool(launch.ambiguous)
+    remaining_owned_pids = list(summary.get("remaining_pids", []))
+    origin_lifecycle["remaining_owned_pids"] = remaining_owned_pids
+    origin_lifecycle["exit_ok"] = (not exit_error) and bool(summary.get("exited", True))
     origin_lifecycle["exit_error"] = exit_error
     origin_lifecycle["status"] = (
         "closed"
@@ -1329,7 +1209,7 @@ finally:
         else "origin_lifecycle_finalization_failed"
     )
     write_origin_lifecycle(origin_lifecycle)
-    if exit_error or remaining_owned_pids:
+    if not origin_lifecycle["exit_ok"]:
         details = []
         if exit_error:
             details.append("originpro exit raised " + exit_error)
