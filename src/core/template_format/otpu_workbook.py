@@ -1252,6 +1252,80 @@ def _fit_verified_epr_y_axis_to_plotted_traces(
     return {**record, "decision": "widened_to_plotted_traces", "range_changed": True, "y_min": new_from, "y_max": new_to}
 
 
+def _place_verified_epr_labels_over_traces(
+    operations: object,
+    graph_name: str,
+    product: ProductContext,
+) -> dict[str, object]:
+    """Put each DL sample label just above its own plotted trace.
+
+    The reviewed labels sit at fixed axis coordinates that only suit the
+    reviewed stack offsets; with current data a label lands on its trace.
+    Each label keeps its X and moves to clear the highest point of its trace
+    under the label, unless that would reach the trace above (then it keeps
+    its reviewed position and the case is reported).  The top label may raise
+    the Y axis so it stays inside the frame.
+    """
+
+    from src.core import origin_style_assets as _origin_style_assets_mod
+
+    graph = graph_name.replace('"', "")
+
+    def read(expression: str) -> float | None:
+        operations.run_labtalk(f'win -a "{graph}"; __rdop_v={expression};')
+        return _finite_numeric_value(operations.get_labtalk_variable("__rdop_v").payload.get("value"))
+
+    snapshot = _origin_style_assets_mod.read_graph_data_snapshot(
+        operations,
+        graph_name,
+        source_label=product.origin_file.name,
+    )
+    plots = sorted(
+        (plot for plot in snapshot.get("plots", []) if isinstance(plot, dict) and int(plot.get("layer_index") or 1) == 1),
+        key=lambda plot: int(plot.get("plot_index") or 0),
+    )
+    y_to = read("layer.y.to")
+    if y_to is None or len(plots) < 3:
+        return {"applied": False, "reason": "epr_traces_or_axis_unavailable"}
+
+    def values_under(plot: dict[str, object], low: float, high: float) -> list[float]:
+        return [
+            y_value
+            for x_raw, y_raw in zip(plot.get("x_values") or [], plot.get("y_values") or [])
+            if (x_value := _finite_numeric_value(x_raw)) is not None
+            and low <= x_value <= high
+            and (y_value := _finite_numeric_value(y_raw)) is not None
+        ]
+
+    placed: list[dict[str, object]] = []
+    raised = False
+    for index, name in enumerate(("DL1", "DL2", "DL3")):
+        x, y, x1, y1 = (read(f"{name}.{prop}") for prop in ("x", "y", "x1", "y1"))
+        if None in (x, y, x1, y1):
+            return {"applied": False, "reason": f"{name}_geometry_unavailable"}
+        half_width, half_height = abs(x - x1), abs(y1 - y)
+        own = values_under(plots[index], x - half_width, x + half_width)
+        if not own:
+            placed.append({"label": name, "decision": "no_trace_under_label"})
+            continue
+        gap = 0.5 * half_height
+        center = max(own) + half_height + gap
+        if index > 0:
+            upper = values_under(plots[index - 1], x - half_width, x + half_width)
+            if upper and center + half_height + gap > min(upper):
+                placed.append({"label": name, "decision": "kept_reviewed_position_no_clear_space"})
+                continue
+        if center + half_height + gap > y_to:
+            y_to = center + half_height + gap
+            operations.run_labtalk(f'win -a "{graph}"; layer.y.to={y_to:.12g};')
+            raised = True
+        operations.run_labtalk(f'win -a "{graph}"; {name}.y={center:.12g};')
+        placed.append({"label": name, "decision": "above_own_trace", "y": center})
+    if raised:
+        operations.run_labtalk(f'win -a "{graph}"; yl.y=(layer.y.from+layer.y.to)/2; yl.attach=1;')
+    return {"applied": True, "labels": placed, "y_axis_raised": raised, "y_max": y_to}
+
+
 def _style_verified_epr_pl_post_plot(
     operations: object,
     product: ProductContext,
@@ -1336,6 +1410,16 @@ def _style_verified_epr_pl_post_plot(
             "message": "Verified EPR current DL1/DL2/DL3 labels failed.",
             "label_policy": label_policy,
         }
+    placement = _place_verified_epr_labels_over_traces(operations, graph_name, product)
+    if not placement.get("applied"):
+        return {
+            "ok": False,
+            "message": "Verified EPR sample labels could not be placed over their traces.",
+            "label_placement": placement,
+        }
+    label_policy = {**label_policy, "placement": placement}
+    if placement.get("y_axis_raised"):
+        axis_range_policy = {**axis_range_policy, "range_changed": True}
     return {
         "ok": True,
         "method": "otpu_then_oth_then_snapshot_then_current_data_axis_and_dl_labels",

@@ -1241,6 +1241,12 @@ def test_verified_epr_post_plot_order_is_otpu_then_oth_snapshot_axis_and_dl_labe
 
     monkeypatch.setattr("src.core.template_format.otpu_workbook._fit_verified_epr_y_axis_to_plotted_traces", y_axis)
 
+    def place_labels(*_args: object, **_kwargs: object) -> dict[str, object]:
+        events.append("labels_over_traces")
+        return {"applied": True, "y_axis_raised": False}
+
+    monkeypatch.setattr("src.core.template_format.otpu_workbook._place_verified_epr_labels_over_traces", place_labels)
+
     result = _apply_verified_otpu_post_plot_style(
         StyleOps(),
         product,
@@ -1251,7 +1257,7 @@ def test_verified_epr_post_plot_order_is_otpu_then_oth_snapshot_axis_and_dl_labe
     )
 
     assert result["ok"] is True
-    assert events == ["oth", "snapshot", "current_data_axis", "plotted_trace_y_axis", "dl_labels"]
+    assert events == ["oth", "snapshot", "current_data_axis", "plotted_trace_y_axis", "dl_labels", "labels_over_traces"]
 
 
 def test_verified_epr_conformance_allows_only_current_x_range_and_x_title_position() -> None:
