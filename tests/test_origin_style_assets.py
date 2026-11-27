@@ -1298,7 +1298,7 @@ def test_successful_style_asset_export_writes_valid_v2_manifest_and_preserves_me
         lambda *_args, **_kwargs: SimpleNamespace(to_dict=lambda: {"layer_count": 1, "plot_count": 2}),
     )
     monkeypatch.setattr(
-        "src.core.origin_style_assets.read_graph_data_snapshot",
+        "src.core.style_assets.data_snapshot.read_graph_data_snapshot",
         lambda *_args, **_kwargs: {"schema_version": 2, "layers": [{"layer_index": 1}], "plots": []},
     )
 
@@ -2219,11 +2219,11 @@ def test_replay_same_opju_content_is_determinism_evidence_not_style_validation(
         ),
     )
     monkeypatch.setattr(
-        "src.core.origin_style_assets._export_replay_graph",
+        "src.core.style_assets.replay_helpers._export_replay_graph",
         lambda *_args, **_kwargs: {"ok": True, "png": str(tmp_path / "unused.png")},
     )
     monkeypatch.setattr(
-        "src.core.origin_style_assets._compare_replay_pngs",
+        "src.core.style_assets.replay_helpers._compare_replay_pngs",
         lambda *_args, **_kwargs: {"exact_pixel_match": True, "rms": 0.0},
     )
 
@@ -2271,7 +2271,7 @@ def test_replay_dispatches_fresh_graph_template_mode_without_resolving_legacy_as
         return {"status": "fresh_project_same_data_match"}
 
     monkeypatch.setattr(
-        "src.core.origin_style_assets._replay_fresh_graph_template_same_data",
+        "src.core.style_assets.replay._replay_fresh_graph_template_same_data",
         fake_fresh,
     )
     monkeypatch.setattr(
@@ -2428,11 +2428,11 @@ def test_replay_summary_excludes_self_replay_from_compared_count(
         items=[item],
     )
     monkeypatch.setattr(
-        "src.core.origin_style_assets.build_origin_style_asset_replay_plan",
+        "src.core.style_assets.replay.build_origin_style_asset_replay_plan",
         lambda *_args, **_kwargs: plan,
     )
     monkeypatch.setattr(
-        "src.core.origin_style_assets._replay_compare_one_item",
+        "src.core.style_assets.replay._replay_compare_one_item",
         lambda *_args, **_kwargs: {"status": "reference_opju_self_replay"},
     )
     monkeypatch.setattr(
@@ -2479,11 +2479,11 @@ def test_replay_summary_counts_fresh_same_data_match(
         items=[item],
     )
     monkeypatch.setattr(
-        "src.core.origin_style_assets.build_origin_style_asset_replay_plan",
+        "src.core.style_assets.replay.build_origin_style_asset_replay_plan",
         lambda *_args, **_kwargs: plan,
     )
     monkeypatch.setattr(
-        "src.core.origin_style_assets._replay_compare_one_item",
+        "src.core.style_assets.replay._replay_compare_one_item",
         lambda *_args, **_kwargs: {"status": "fresh_project_same_data_match"},
     )
     monkeypatch.setattr(
@@ -2524,11 +2524,11 @@ def test_replay_summary_fails_when_origin_close_is_not_confirmed(
         items=[item],
     )
     monkeypatch.setattr(
-        "src.core.origin_style_assets.build_origin_style_asset_replay_plan",
+        "src.core.style_assets.replay.build_origin_style_asset_replay_plan",
         lambda *_args, **_kwargs: plan,
     )
     monkeypatch.setattr(
-        "src.core.origin_style_assets._replay_compare_one_item",
+        "src.core.style_assets.replay._replay_compare_one_item",
         lambda *_args, **_kwargs: {"status": "matched"},
     )
     monkeypatch.setattr(
