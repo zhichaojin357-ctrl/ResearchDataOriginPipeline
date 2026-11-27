@@ -3071,3 +3071,36 @@ def test_otpu_evidence_blocks_explicit_failures_but_records_unrecorded_checks(mo
     assert "changed-pixel count is not zero" in result["reason"]
     assert "candidate OPJU was not saved and reopened" not in result["reason"]
     assert "axis-title hard gate did not pass" in result["evidence_gaps"]
+
+
+def test_explicit_raman_sources_use_pairing_legend_entries(tmp_path) -> None:
+    paths = []
+    for index, name in enumerate(("bobc.txt", "bobcms9.txt", "mose2_6.txt"), start=1):
+        path = tmp_path / name
+        rows = [f"{100 + step},{index * 10 + step}" for step in range(5)]
+        path.write_text("\n".join(rows) + "\n", encoding="utf-8")
+        paths.append(path)
+    reference = tmp_path / "Raman.opju"
+    reference.write_bytes(b"opju placeholder")
+    pairing = TargetPairing(
+        product_key="Raman",
+        data_type="Raman",
+        xps_subtype="",
+        data_root_label="test",
+        data_paths=paths,
+        opju_root_label="test",
+        reference_opju=reference,
+        raw={"legend_entries": ["BOBC", "BOBC/MS", "MoSe2"]},
+    )
+    template = TemplateCandidate("Raman", reference, "unit", graph_page="Graph2", plot_count=3)
+
+    built = _build_template_xy_multisource_table(pairing, template, origin_style_mode="auto")
+
+    assert built is not None
+    assert built["labels"]["legend_entries"] == ["BOBC", "BOBC/MS", "MoSe2"]
+
+    mismatched = TargetPairing(**{**pairing.__dict__, "raw": {"legend_entries": ["only one"]}})
+    import pytest
+
+    with pytest.raises(ValueError, match="Raman legend_entries"):
+        _build_template_xy_multisource_table(mismatched, template, origin_style_mode="auto")

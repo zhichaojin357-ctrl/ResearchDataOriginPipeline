@@ -2422,7 +2422,9 @@ def _build_template_xy_multisource_table(
             origin_style_mode=origin_style_mode,
         )
     target_series = max(int(template.plot_count or 0), 1)
+    explicit_sources = False
     if pairing.product_key == "Raman":
+        explicit_sources = True
         # Raman products must contain exactly the files selected for the
         # current product.  Scanning adjacent folders can silently mix a
         # different material cohort, and projecting independent spectra onto
@@ -2435,9 +2437,11 @@ def _build_template_xy_multisource_table(
             candidates = _template_photocurrent_candidate_files(pairing, template, target_series)
         else:
             candidates = _template_explicit_photocurrent_files(pairing)
+            explicit_sources = True
             if origin_style_mode == "auto" and len(candidates) == target_series:
                 candidates.sort(key=_template_photocurrent_series_sort_key)
     elif pairing.product_key == "PL":
+        explicit_sources = origin_style_mode != "otpu"
         candidates = (
             _template_pl_candidate_files(pairing, template, target_series)
             if origin_style_mode == "otpu"
@@ -2481,6 +2485,13 @@ def _build_template_xy_multisource_table(
         return None
     x_header, y_suffix, labels = _template_xy_labels(pairing.product_key)
     labels = dict(labels)
+    pairing_labels = (
+        _template_pairing_display_labels(pairing, len(series), pairing.product_key)
+        if explicit_sources and len(used_files) == len(candidates)
+        else None
+    )
+    if pairing_labels is not None:
+        series = [(label, values) for label, (_old, values) in zip(pairing_labels, series, strict=True)]
     if pairing.product_key == "PL":
         labels["legend_entries"] = [
             str(label).strip()
@@ -4486,7 +4497,7 @@ def _build_template_eis_table(
             strict_semicircle_branch_requested=strict_semicircle_branch,
             compact_output=compact_output,
         )
-    display_labels = _template_eis_display_labels(pairing, 1)
+    display_labels = _template_pairing_display_labels(pairing, 1)
     cleaning = clean_eis_file(pairing.data_paths[0])
     measured_points = list(cleaning.raw_points)
     if len(measured_points) < 2:
@@ -4542,8 +4553,12 @@ def _build_template_eis_table(
     )
 
 
-def _template_eis_display_labels(pairing: TargetPairing, source_count: int) -> list[str] | None:
-    """Return validated pairing ``legend_entries`` for the explicit EIS sources.
+def _template_pairing_display_labels(
+    pairing: TargetPairing,
+    source_count: int,
+    product_name: str = "EIS",
+) -> list[str] | None:
+    """Return validated pairing ``legend_entries`` for explicit sources.
 
     Mirrors the explicit UV-vis convention: a pairing's ``legend_entries`` are
     the sample names, one per explicit source in the supplied order.  Without
@@ -4558,10 +4573,10 @@ def _template_eis_display_labels(pairing: TargetPairing, source_count: int) -> l
         or len(raw) != source_count
         or any(not isinstance(label, str) or not label.strip() for label in raw)
     ):
-        raise ValueError("EIS legend_entries must contain one nonempty sample name per explicit source file.")
+        raise ValueError(f"{product_name} legend_entries must contain one nonempty sample name per explicit source file.")
     labels = [label.strip() for label in raw]
     if len({label.casefold() for label in labels}) != len(labels):
-        raise ValueError("EIS legend_entries must be unique sample names.")
+        raise ValueError(f"{product_name} legend_entries must be unique sample names.")
     return labels
 
 
@@ -4575,7 +4590,7 @@ def _build_template_eis_overlay_table(
     compact_output: bool,
 ) -> tuple[list[str], list[list[float | None]], dict[str, str], dict[str, object]]:
     source_files = list(source_files)
-    display_labels = _template_eis_display_labels(pairing, len(source_files))
+    display_labels = _template_pairing_display_labels(pairing, len(source_files))
     cleanings = []
     for path in source_files:
         try:
