@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 import re
+from typing import Callable
 
 from src.core.template_inputs import current_template_inputs
 from src.core.template_inputs import load_template_binding_contracts
@@ -334,6 +335,99 @@ def _binding_failure(message: str, **extra: object) -> dict[str, object]:
     return {"ok": False, "message": message, **extra}
 
 
+def _schema_matches(
+    source_schema: dict[str, object],
+    expected_fields: dict[str, object],
+    *,
+    require_ungrouped: bool = True,
+) -> bool:
+    if require_ungrouped and bool(source_schema.get("group_plots", True)):
+        return False
+    for key, expected in expected_fields.items():
+        actual = source_schema.get(key)
+        if isinstance(expected, str):
+            if str(actual or "") != expected:
+                return False
+        elif actual != expected:
+            return False
+    return True
+
+
+def _bi4f_title_failure(product: ProductContext) -> dict[str, object] | None:
+    if re.search(r"\bBi\s*4f\b", str(product.graph_title), re.IGNORECASE) is None:
+        return _binding_failure(
+            "The reviewed Bi 4f fixed template cannot be used for a non-Bi XPS region."
+        )
+    return None
+
+
+def _validate_exact_paired_headers_and_rows(
+    headers: list[str],
+    rows: list[list[object]],
+    expected_headers: list[str],
+    *,
+    error_message: str,
+) -> dict[str, object] | None:
+    column_count = len(expected_headers)
+    if (
+        len(headers) != column_count
+        or [str(value).strip() for value in headers] != expected_headers
+        or not rows
+        or any(len(row) != column_count for row in rows)
+    ):
+        return _binding_failure(error_message)
+    return None
+
+
+def _build_paired_xy_ranges(
+    rows: list[list[object]],
+    entries: list[tuple[int, int, int, int, int, int | None]],
+    *,
+    bounds_error: Callable[[int], str],
+    unpaired_error: Callable[[int], str] | None = None,
+    book_name: str | None = None,
+    sheet_index: int | None = None,
+) -> tuple[list[dict[str, object]], dict[str, object] | None]:
+    xy_ranges: list[dict[str, object]] = []
+    for series_num, source_x, source_y, x_col, y_col, layer_index in entries:
+        if unpaired_error is not None:
+            unpaired = _check_unpaired_xy_rows(
+                rows,
+                source_x,
+                source_y,
+                error_message=unpaired_error(series_num),
+            )
+            if unpaired is not None:
+                return [], unpaired
+        bounds = _paired_numeric_row_bounds(rows, source_x, source_y)
+        if bounds is None or bounds[0] != 1:
+            return [], _binding_failure(bounds_error(series_num))
+        row_from, row_to = bounds
+        item: dict[str, object] = {}
+        if book_name is not None:
+            item["book_name"] = book_name
+        if sheet_index is not None:
+            item["sheet_index"] = sheet_index
+        if layer_index is not None:
+            item["layer_index"] = layer_index
+        item.update(
+            {
+                "x_col": x_col,
+                "y_col": y_col,
+                "expected_x_col_letter": chr(64 + x_col),
+                "expected_y_col_letter": chr(64 + y_col),
+                "row_from": row_from,
+                "row_to": row_to,
+                "source_x_index": source_x,
+                "source_y_index": source_y,
+                "source_row_from": row_from,
+                "source_row_to": row_to,
+            }
+        )
+        xy_ranges.append(item)
+    return xy_ranges, None
+
+
 def _load_verified_contract(
     product: ProductContext,
     expected_product_keys: set[str] | tuple[str, ...],
@@ -472,38 +566,28 @@ def _prepare_verified_xps_in_situ_otpu_binding(
     if failure is not None:
         return failure
     source_schema = dict(contract.source_schema)
-    expected_indices = list(range(24))
-    if (
-        str(source_schema.get("layout") or "")
-        != "three_sample_independent_x_with_seven_roles"
-        or str(source_schema.get("x_header_suffix") or "") != "_binding_energy_eV"
-        or source_schema.get("source_csv_indices") != expected_indices
-        or str(source_schema.get("worksheet_layout") or "")
-        != "three_workbooks_shared_x_six_destination_columns"
-        or list(source_schema.get("reviewed_vertical_offsets") or [])
-        != list(XPS_IN_SITU_REVIEWED_VERTICAL_OFFSETS)
-        or str(source_schema.get("component_order") or "")
-        != "higher_binding_energy_peak_first"
-        or bool(source_schema.get("group_plots", True))
+    if not _schema_matches(
+        source_schema,
+        {
+            "layout": "three_sample_independent_x_with_seven_roles",
+            "x_header_suffix": "_binding_energy_eV",
+            "source_csv_indices": list(range(24)),
+            "worksheet_layout": "three_workbooks_shared_x_six_destination_columns",
+            "component_order": "higher_binding_energy_peak_first",
+        },
+    ) or list(source_schema.get("reviewed_vertical_offsets") or []) != list(
+        XPS_IN_SITU_REVIEWED_VERTICAL_OFFSETS
     ):
-        return {
-            "ok": False,
-            "message": "XPS in-situ contract must use the reviewed 24-column independent-X, three-workbook layout.",
-        }
+        return _binding_failure(
+            "XPS in-situ contract must use the reviewed 24-column independent-X, three-workbook layout."
+        )
     if len(headers) != 24:
-        return {
-            "ok": False,
-            "message": "XPS in-situ processed CSV must contain three sample-local binding-energy columns plus 21 fitted-role columns.",
-        }
-    if re.search(
-        r"\bBi\s*4f\b",
-        str(product.graph_title),
-        re.IGNORECASE,
-    ) is None:
-        return {
-            "ok": False,
-            "message": "The reviewed Bi 4f fixed template cannot be used for a non-Bi XPS region.",
-        }
+        return _binding_failure(
+            "XPS in-situ processed CSV must contain three sample-local binding-energy columns plus 21 fitted-role columns."
+        )
+    title_failure = _bi4f_title_failure(product)
+    if title_failure is not None:
+        return title_failure
 
     sample_identities: list[str] = []
     for sample_index in range(3):
@@ -731,26 +815,26 @@ def _prepare_verified_xps_non_in_situ_otpu_binding(
         else []
     )
     if (
-        str(source_schema.get("status") or "") != "ready"
-        or str(source_schema.get("layout") or "")
-        != "two_sample_shared_x_with_nine_roles"
-        or str(source_schema.get("x_header") or "") != "binding_energy_eV"
-        or str(source_schema.get("region_scope") or "") != "Bi 4f only"
-        or source_schema.get("source_csv_indices") != list(range(19))
-        or str(source_schema.get("worksheet_layout") or "")
-        != "one_workbook_shared_x_eighteen_destination_columns"
+        not _schema_matches(
+            source_schema,
+            {
+                "status": "ready",
+                "layout": "two_sample_shared_x_with_nine_roles",
+                "x_header": "binding_energy_eV",
+                "region_scope": "Bi 4f only",
+                "source_csv_indices": list(range(19)),
+                "worksheet_layout": "one_workbook_shared_x_eighteen_destination_columns",
+                "component_order": "source_workbook_order",
+                "plot_type": "line",
+            },
+        )
         or list(source_schema.get("reviewed_vertical_offsets") or [])
         != list(VERIFIED_XPS_NON_IN_SITU_VERTICAL_OFFSETS)
-        or str(source_schema.get("component_order") or "")
-        != "source_workbook_order"
-        or str(source_schema.get("plot_type") or "") != "line"
-        or bool(source_schema.get("group_plots", True))
         or len(plot_format_contracts) != 18
     ):
-        return {
-            "ok": False,
-            "message": "XPS non-in-situ contract must use the reviewed shared-X 19-column/18-plot layout.",
-        }
+        return _binding_failure(
+            "XPS non-in-situ contract must use the reviewed shared-X 19-column/18-plot layout."
+        )
     expected_fill_above = [
         30972633,
         1,
@@ -768,24 +852,16 @@ def _prepare_verified_xps_non_in_situ_otpu_binding(
         or int(value.get("fill_above_color", -1)) != expected_fill_above[plot_index - 1]
         for plot_index, value in enumerate(plot_format_contracts, start=1)
     ):
-        return {
-            "ok": False,
-            "message": "XPS non-in-situ contract lacks the reviewed persistent component-fill colour sequence.",
-        }
+        return _binding_failure(
+            "XPS non-in-situ contract lacks the reviewed persistent component-fill colour sequence."
+        )
     if len(headers) != 19:
-        return {
-            "ok": False,
-            "message": "XPS non-in-situ fixed OTPU requires shared X plus two complete nine-role sample groups.",
-        }
-    if re.search(
-        r"\bBi\s*4f\b",
-        str(product.graph_title),
-        re.IGNORECASE,
-    ) is None:
-        return {
-            "ok": False,
-            "message": "The reviewed Bi 4f fixed template cannot be used for a non-Bi XPS region.",
-        }
+        return _binding_failure(
+            "XPS non-in-situ fixed OTPU requires shared X plus two complete nine-role sample groups."
+        )
+    title_failure = _bi4f_title_failure(product)
+    if title_failure is not None:
+        return title_failure
     source_pairs = [(0, source_y_index) for source_y_index in range(1, 19)]
     source_validation = _strict_adaptive_source_validation(
         contract,
@@ -1118,10 +1194,7 @@ def _prepare_verified_epr_otpu_binding(
     if failure is not None:
         return failure
     source_schema = dict(contract.source_schema)
-    if (
-        str(source_schema.get("layout") or "") != "shared_x_y_columns"
-        or bool(source_schema.get("group_plots", True))
-    ):
+    if not _schema_matches(source_schema, {"layout": "shared_x_y_columns"}):
         return _binding_failure(
             "EPR contract must use one shared-X worksheet with ungrouped plots."
         )
@@ -1220,8 +1293,7 @@ def _prepare_verified_pl_otpu_binding(
         return failure
     source_schema = dict(contract.source_schema)
     if (
-        str(source_schema.get("layout") or "") != "shared_x_y_columns"
-        or bool(source_schema.get("group_plots", True))
+        not _schema_matches(source_schema, {"layout": "shared_x_y_columns"})
         or source_schema.get("source_csv_indices", [0, 1, 2, 3]) != [0, 1, 2, 3]
     ):
         return _binding_failure(
@@ -1320,19 +1392,18 @@ def _prepare_verified_raman_otpu_binding(
     if failure is not None:
         return failure
     source_schema = dict(contract.source_schema)
-    if (
-        str(source_schema.get("status") or "") != "ready"
-        or str(source_schema.get("layout") or "") != "paired_xy_columns"
-        or str(source_schema.get("worksheet_layout") or "")
-        != "one_sheet_three_independent_xy_pairs"
-        or source_schema.get("source_csv_indices") != [0, 1, 2, 3, 4, 5]
-        or str(source_schema.get("x_header_suffix") or "")
-        != "_raman_shift_cm-1"
-        or str(source_schema.get("y_header_suffix") or "") != "_intensity"
-        or str(source_schema.get("transform") or "")
-        != "independent_raman_xy_pairs_without_sorting_interpolation_smoothing_normalization_or_added_offsets"
-        or str(source_schema.get("plot_type") or "") != "line"
-        or bool(source_schema.get("group_plots", True))
+    if not _schema_matches(
+        source_schema,
+        {
+            "status": "ready",
+            "layout": "paired_xy_columns",
+            "worksheet_layout": "one_sheet_three_independent_xy_pairs",
+            "source_csv_indices": [0, 1, 2, 3, 4, 5],
+            "x_header_suffix": "_raman_shift_cm-1",
+            "y_header_suffix": "_intensity",
+            "transform": "independent_raman_xy_pairs_without_sorting_interpolation_smoothing_normalization_or_added_offsets",
+            "plot_type": "line",
+        },
     ):
         return _binding_failure(
             "Raman contract must define three independent adjacent X/Y pairs "
@@ -1404,34 +1475,28 @@ def _prepare_verified_raman_otpu_binding(
     )
     if failure is not None:
         return failure
-    xy_ranges: list[dict[str, object]] = []
-    for plot, (x_reference, y_reference) in zip(contracted_plots, refs):
-        source_x_index = (int(plot.source_series_index) - 1) * 2
-        source_y_index = source_x_index + 1
-        bounds = _paired_numeric_row_bounds(rows, source_x_index, source_y_index)
-        if bounds is None or bounds[0] != 1:
-            return _binding_failure(
-                f"Raman source series {plot.source_series_index} must contain one "
-                "contiguous finite X/Y run followed only by a blank tail."
+    xy_ranges, failure = _build_paired_xy_ranges(
+        rows,
+        [
+            (
+                int(plot.source_series_index),
+                (int(plot.source_series_index) - 1) * 2,
+                (int(plot.source_series_index) - 1) * 2 + 1,
+                x_reference.column_index + 1,
+                y_reference.column_index + 1,
+                int(plot.layer_index),
             )
-        row_from, row_to = bounds
-        xy_ranges.append(
-            {
-                "book_name": x_reference.book_name,
-                "sheet_index": x_reference.sheet_index,
-                "layer_index": int(plot.layer_index),
-                "x_col": x_reference.column_index + 1,
-                "y_col": y_reference.column_index + 1,
-                "expected_x_col_letter": chr(65 + x_reference.column_index),
-                "expected_y_col_letter": chr(65 + y_reference.column_index),
-                "row_from": row_from,
-                "row_to": row_to,
-                "source_x_index": source_x_index,
-                "source_y_index": source_y_index,
-                "source_row_from": row_from,
-                "source_row_to": row_to,
-            }
-        )
+            for plot, (x_reference, y_reference) in zip(contracted_plots, refs)
+        ],
+        bounds_error=lambda series_num: (
+            f"Raman source series {series_num} must contain one "
+            "contiguous finite X/Y run followed only by a blank tail."
+        ),
+        book_name="Book2",
+        sheet_index=1,
+    )
+    if failure is not None:
+        return failure
     return {
         "ok": True,
         "message": (
@@ -1464,14 +1529,14 @@ def _prepare_verified_mott_otpu_binding(
     if failure is not None:
         return failure
     source_schema = dict(contract.source_schema)
-    expected_source_indices = [0, 1, 2, 3, 4, 5]
-    if (
-        str(source_schema.get("layout") or "") != "shared_x_y_columns"
-        or str(source_schema.get("x_header") or "") != "potential_v"
-        or str(source_schema.get("y_header_suffix") or "")
-        != "_one_over_c_squared"
-        or source_schema.get("source_csv_indices") != expected_source_indices
-        or bool(source_schema.get("group_plots", True))
+    if not _schema_matches(
+        source_schema,
+        {
+            "layout": "shared_x_y_columns",
+            "x_header": "potential_v",
+            "y_header_suffix": "_one_over_c_squared",
+            "source_csv_indices": [0, 1, 2, 3, 4, 5],
+        },
     ):
         return _binding_failure(
             "Mott-Schottky contract must bind potential_v plus five Y columns "
@@ -1524,30 +1589,16 @@ def _prepare_verified_mott_otpu_binding(
             ),
         }
 
-    reference_books: set[str] = set()
-    reference_sheets: set[int] = set()
-    for plot in contracted_plots:
-        for dataset in (plot.x_dataset, plot.y_dataset):
-            parsed = parse_origin_dataset_reference(dataset)
-            if parsed is None:
-                return {
-                    "ok": False,
-                    "message": (
-                        "Mott-Schottky contract contains an unparseable Origin "
-                        f"dataset reference: {dataset}"
-                    ),
-                }
-            reference_books.add(parsed.book_name)
-            reference_sheets.add(parsed.sheet_index)
-    if len(reference_books) != 1 or reference_sheets != {1}:
-        return {
-            "ok": False,
-            "message": (
-                "Mott-Schottky fixed template requires one reviewed workbook "
-                "and worksheet identity across all plots."
-            ),
-        }
-    reference_book_name = next(iter(reference_books))
+    _refs, reference_book_name, failure = _parse_single_sheet_plot_references(
+        contracted_plots,
+        invalid_mapping_message="Mott-Schottky contract contains an unparseable Origin dataset reference.",
+        single_sheet_message=(
+            "Mott-Schottky fixed template requires one reviewed workbook "
+            "and worksheet identity across all plots."
+        ),
+    )
+    if failure is not None:
+        return failure
 
     xy_ranges: list[dict[str, object]] = []
     for fixed_index, (plot, (x_col, y_col)) in enumerate(zip(
@@ -1640,18 +1691,18 @@ def _prepare_verified_photocurrent_otpu_binding(
     if failure is not None:
         return failure
     source_schema = dict(contract.source_schema)
-    if (
-        str(source_schema.get("status") or "") != "ready"
-        or str(source_schema.get("layout") or "") != "paired_xy_columns"
-        or str(source_schema.get("worksheet_layout") or "")
-        != "one_sheet_three_independent_xy_pairs_at_i_j_m_n_q_r"
-        or source_schema.get("source_csv_indices") != [0, 1, 2, 3, 4, 5]
-        or str(source_schema.get("x_header_suffix") or "") != "_time_s"
-        or str(source_schema.get("y_header_suffix") or "") != "_current_a"
-        or str(source_schema.get("transform") or "")
-        != "independent_photocurrent_xy_pairs_without_interpolation_smoothing_or_normalization"
-        or str(source_schema.get("plot_type") or "") != "line"
-        or bool(source_schema.get("group_plots", True))
+    if not _schema_matches(
+        source_schema,
+        {
+            "status": "ready",
+            "layout": "paired_xy_columns",
+            "worksheet_layout": "one_sheet_three_independent_xy_pairs_at_i_j_m_n_q_r",
+            "source_csv_indices": [0, 1, 2, 3, 4, 5],
+            "x_header_suffix": "_time_s",
+            "y_header_suffix": "_current_a",
+            "transform": "independent_photocurrent_xy_pairs_without_interpolation_smoothing_or_normalization",
+            "plot_type": "line",
+        },
     ):
         return _binding_failure(
             "Photocurrent contract must use six adjacent independent X/Y columns "
@@ -1696,52 +1747,41 @@ def _prepare_verified_photocurrent_otpu_binding(
             f"{label}_current_a",
         )
     ]
-    if (
-        len(headers) != 6
-        or [str(value).strip() for value in headers] != expected_headers
-        or not rows
-        or any(len(row) != 6 for row in rows)
-    ):
-        return {
-            "ok": False,
-            "message": (
-                "Photocurrent processed CSV must contain exactly the six contracted "
-                "current-label X/Y columns."
-            ),
-        }
+    header_failure = _validate_exact_paired_headers_and_rows(
+        headers,
+        rows,
+        expected_headers,
+        error_message=(
+            "Photocurrent processed CSV must contain exactly the six contracted "
+            "current-label X/Y columns."
+        ),
+    )
+    if header_failure is not None:
+        return header_failure
 
-    xy_ranges: list[dict[str, int]] = []
-    for pair_index, (x_index, y_index) in enumerate(((0, 1), (2, 3), (4, 5))):
-        unpaired = _check_unpaired_xy_rows(
-            rows,
-            x_index,
-            y_index,
-            error_message=f"Photocurrent source pair {pair_index + 1} contains an unpaired X or Y value.",
-        )
-        if unpaired is not None:
-            return unpaired
-        bounds = _paired_numeric_row_bounds(rows, x_index, y_index)
-        if bounds is None or bounds[0] != 1:
-            return _binding_failure(
-                f"Photocurrent source pair {pair_index + 1} must contain one "
-                "contiguous finite run followed only by blank tail rows."
+    xy_ranges, failure = _build_paired_xy_ranges(
+        rows,
+        [
+            (
+                pair_index,
+                x_index,
+                y_index,
+                VERIFIED_PHOTOCURRENT_DESTINATION_PAIRS[pair_index - 1][0],
+                VERIFIED_PHOTOCURRENT_DESTINATION_PAIRS[pair_index - 1][1],
+                None,
             )
-        row_from, row_to = bounds
-        x_col, y_col = VERIFIED_PHOTOCURRENT_DESTINATION_PAIRS[pair_index]
-        xy_ranges.append(
-            {
-                "x_col": x_col,
-                "y_col": y_col,
-                "expected_x_col_letter": chr(64 + x_col),
-                "expected_y_col_letter": chr(64 + y_col),
-                "row_from": row_from,
-                "row_to": row_to,
-                "source_x_index": x_index,
-                "source_y_index": y_index,
-                "source_row_from": row_from,
-                "source_row_to": row_to,
-            }
-        )
+            for pair_index, (x_index, y_index) in enumerate(((0, 1), (2, 3), (4, 5)), start=1)
+        ],
+        unpaired_error=lambda pair_index: (
+            f"Photocurrent source pair {pair_index} contains an unpaired X or Y value."
+        ),
+        bounds_error=lambda pair_index: (
+            f"Photocurrent source pair {pair_index} must contain one "
+            "contiguous finite run followed only by blank tail rows."
+        ),
+    )
+    if failure is not None:
+        return failure
     return {
         "ok": True,
         "message": (
@@ -1783,39 +1823,36 @@ def _prepare_verified_ftir_otpu_binding(
         and tuple(raw_offsets) == VERIFIED_FTIR_RAW_TO_PLOTTED_OFFSETS
     )
     if (
-        str(source_schema.get("status") or "") != "ready"
-        or str(source_schema.get("layout") or "") != "paired_xy_columns"
-        or str(source_schema.get("worksheet_layout") or "")
-        != "one_sheet_three_independent_xy_pairs_with_reserved_cd"
-        or source_schema.get("source_csv_indices") != [0, 1, 2, 3, 4, 5]
-        or str(source_schema.get("x_header_suffix") or "") != "_wavenumber_cm-1"
-        or str(source_schema.get("y_header_suffix") or "") != "_transmittance"
-        or str(source_schema.get("transform") or "")
-        != "independent_ftir_xy_pairs_with_explicit_reference_vertical_offsets_without_interpolation_smoothing_or_normalization"
+        not _schema_matches(
+            source_schema,
+            {
+                "status": "ready",
+                "layout": "paired_xy_columns",
+                "worksheet_layout": "one_sheet_three_independent_xy_pairs_with_reserved_cd",
+                "source_csv_indices": [0, 1, 2, 3, 4, 5],
+                "x_header_suffix": "_wavenumber_cm-1",
+                "y_header_suffix": "_transmittance",
+                "transform": "independent_ftir_xy_pairs_with_explicit_reference_vertical_offsets_without_interpolation_smoothing_or_normalization",
+            },
+            require_ungrouped=False,
+        )
         or not raw_offsets_match
     ):
-        return {
-            "ok": False,
-            "message": (
-                "FTIR contract must define the reviewed independent paired-XY layout "
-                "and exact raw-to-plotted net offsets."
-            ),
-        }
+        return _binding_failure(
+            "FTIR contract must define the reviewed independent paired-XY layout "
+            "and exact raw-to-plotted net offsets."
+        )
     if (
         not isinstance(annotation_offsets, list)
         or tuple(annotation_offsets) != VERIFIED_FTIR_LAST_CURVE_TRANSLATE_ANNOTATIONS
         or not isinstance(contract_labels, list)
         or tuple(str(value) for value in contract_labels) != VERIFIED_FTIR_SERIES_LABELS
-        or str(source_schema.get("plot_type") or "") != "line"
-        or bool(source_schema.get("group_plots", True))
+        or not _schema_matches(source_schema, {"plot_type": "line"})
     ):
-        return {
-            "ok": False,
-            "message": (
-                "FTIR contract must preserve the reviewed curve-translate annotations, "
-                "fixed series labels, and ungrouped line policy."
-            ),
-        }
+        return _binding_failure(
+            "FTIR contract must preserve the reviewed curve-translate annotations, "
+            "fixed series labels, and ungrouped line policy."
+        )
 
     contracted_plots = _sorted_contract_plots(contract)
     expected_datasets = [
@@ -1847,52 +1884,35 @@ def _prepare_verified_ftir_otpu_binding(
             f"{safe_name(label)}_transmittance",
         )
     ]
-    if (
-        len(headers) != 6
-        or [str(value).strip() for value in headers] != expected_headers
-        or not rows
-        or any(len(row) != 6 for row in rows)
-    ):
-        return {
-            "ok": False,
-            "message": "FTIR processed CSV must contain exactly the six contracted final plotted X/Y columns.",
-        }
+    header_failure = _validate_exact_paired_headers_and_rows(
+        headers,
+        rows,
+        expected_headers,
+        error_message="FTIR processed CSV must contain exactly the six contracted final plotted X/Y columns.",
+    )
+    if header_failure is not None:
+        return header_failure
 
     destination_pairs = ((1, 2), (5, 6), (7, 8))
-    xy_ranges: list[dict[str, int]] = []
-    for pair_index, ((source_x, source_y), (x_col, y_col)) in enumerate(
-        zip(((0, 1), (2, 3), (4, 5)), destination_pairs),
-        start=1,
-    ):
-        unpaired = _check_unpaired_xy_rows(
-            rows,
-            source_x,
-            source_y,
-            error_message=f"FTIR source pair {pair_index} contains an unpaired X or Y value.",
-        )
-        if unpaired is not None:
-            return unpaired
-        bounds = _paired_numeric_row_bounds(rows, source_x, source_y)
-        if bounds is None or bounds[0] != 1:
-            return _binding_failure(
-                f"FTIR source pair {pair_index} must contain one contiguous finite run "
-                "followed only by blank tail rows."
+    xy_ranges, failure = _build_paired_xy_ranges(
+        rows,
+        [
+            (pair_index, source_x, source_y, x_col, y_col, None)
+            for pair_index, ((source_x, source_y), (x_col, y_col)) in enumerate(
+                zip(((0, 1), (2, 3), (4, 5)), destination_pairs),
+                start=1,
             )
-        row_from, row_to = bounds
-        xy_ranges.append(
-            {
-                "x_col": x_col,
-                "y_col": y_col,
-                "expected_x_col_letter": chr(64 + x_col),
-                "expected_y_col_letter": chr(64 + y_col),
-                "row_from": row_from,
-                "row_to": row_to,
-                "source_x_index": source_x,
-                "source_y_index": source_y,
-                "source_row_from": row_from,
-                "source_row_to": row_to,
-            }
-        )
+        ],
+        unpaired_error=lambda pair_index: (
+            f"FTIR source pair {pair_index} contains an unpaired X or Y value."
+        ),
+        bounds_error=lambda pair_index: (
+            f"FTIR source pair {pair_index} must contain one contiguous finite run "
+            "followed only by blank tail rows."
+        ),
+    )
+    if failure is not None:
+        return failure
     return {
         "ok": True,
         "message": "Processed FTIR final plotted X/Y pairs match the reviewed OTPU binding contract.",
@@ -1933,21 +1953,20 @@ def _prepare_verified_uvvis_otpu_binding(
     source_schema = dict(contract.source_schema)
     expected_x_suffix = "_wavelength_nm" if product.product_key == "UV-vis DRS" else "_photon_energy_eV"
     expected_y_suffix = "_drs_signal" if product.product_key == "UV-vis DRS" else "_tauc_y_direct_candidate"
-    if (
-        str(source_schema.get("status") or "") != "ready"
-        or str(source_schema.get("layout") or "") != "paired_xy_columns"
-        or str(source_schema.get("x_header_suffix") or "") != expected_x_suffix
-        or str(source_schema.get("y_header_suffix") or "") != expected_y_suffix
-        or str(source_schema.get("plot_type") or "") != "line"
-        or bool(source_schema.get("group_plots", True))
+    if not _schema_matches(
+        source_schema,
+        {
+            "status": "ready",
+            "layout": "paired_xy_columns",
+            "x_header_suffix": expected_x_suffix,
+            "y_header_suffix": expected_y_suffix,
+            "plot_type": "line",
+        },
     ):
-        return {
-            "ok": False,
-            "message": (
-                f"{product.product_key} contract must define ungrouped adjacent X/Y pairs "
-                "using the current processor-output header suffixes."
-            ),
-        }
+        return _binding_failure(
+            f"{product.product_key} contract must define ungrouped adjacent X/Y pairs "
+            "using the current processor-output header suffixes."
+        )
     source_pairs = objects_io._adjacent_independent_xy_pairs(
         headers,
         x_suffix=expected_x_suffix,
@@ -2011,35 +2030,28 @@ def _prepare_verified_uvvis_otpu_binding(
     )
     if failure is not None:
         return failure
-    xy_ranges: list[dict[str, object]] = []
-    for plot, (x_reference, y_reference) in zip(contracted_plots, refs):
-        source_x_index, source_y_index = source_pairs[plot.source_series_index - 1]
-        source_x_index -= 1
-        source_y_index -= 1
-        bounds = _paired_numeric_row_bounds(rows, source_x_index, source_y_index)
-        if bounds is None or bounds[0] != 1:
-            return _binding_failure(
-                f"{product.product_key} source series {plot.source_series_index} must contain "
-                "one contiguous finite X/Y run followed only by a blank tail."
+    xy_ranges, failure = _build_paired_xy_ranges(
+        rows,
+        [
+            (
+                int(plot.source_series_index),
+                source_pairs[plot.source_series_index - 1][0] - 1,
+                source_pairs[plot.source_series_index - 1][1] - 1,
+                x_reference.column_index + 1,
+                y_reference.column_index + 1,
+                int(plot.layer_index),
             )
-        row_from, row_to = bounds
-        xy_ranges.append(
-            {
-                "book_name": x_reference.book_name,
-                "sheet_index": x_reference.sheet_index,
-                "layer_index": int(plot.layer_index),
-                "x_col": x_reference.column_index + 1,
-                "y_col": y_reference.column_index + 1,
-                "expected_x_col_letter": chr(65 + x_reference.column_index),
-                "expected_y_col_letter": chr(65 + y_reference.column_index),
-                "row_from": row_from,
-                "row_to": row_to,
-                "source_x_index": source_x_index,
-                "source_y_index": source_y_index,
-                "source_row_from": row_from,
-                "source_row_to": row_to,
-            }
-        )
+            for plot, (x_reference, y_reference) in zip(contracted_plots, refs)
+        ],
+        bounds_error=lambda series_num: (
+            f"{product.product_key} source series {series_num} must contain "
+            "one contiguous finite X/Y run followed only by a blank tail."
+        ),
+        book_name=book_name,
+        sheet_index=1,
+    )
+    if failure is not None:
+        return failure
     return {
         "ok": True,
         "message": f"Processed {product.product_key} X/Y pairs match the reviewed OTPU binding contract.",
