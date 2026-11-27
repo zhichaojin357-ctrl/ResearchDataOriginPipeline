@@ -115,6 +115,13 @@
   - HPLC：27 组 OpenLab 数据、551 次进样，结果除时间戳外完全一致；另有 33 个目录在新旧代码下以同样的错误失败。
   - `run.py process --no-origin`：覆盖 9 类数据的 13 组样例，23 个处理后 CSV 逐字节一致，`metadata.json` 去掉时间戳和路径后一致。
 
+去重：
+- **共享事务模块**：JEOL EPR 导出和 EPR 叠图原来各有一套几乎相同的"暂存→备份→安装→失败回滚"事务代码，现在合并为 `src/core/staged_publish.py`，两边原函数保留为薄包装，测试替身打到的名字照样生效。
+  - 两个模块各减少约 100 行；新增 12 个故障注入测试，覆盖中途失败回滚、回滚本身失败、目标已存在、目标变成目录、删除目标等情况。
+  - 真实 JEOL 数据新旧对比：9 个 xlsx 单元格值完全一致。
+  - HPLC 的发布事务还要处理整目录安装、按文件和目录分别备份，报错顺序和文字也不同，硬合并反而更绕，因此保留原样。
+- **四份 `_to_float` 合并**：四个模块各有一份逐字相同的 `_to_float`，与 `template_numeric._finite_numeric_value` 行为相同，改为导入后者。
+
 ## 5. 修正原本就不正确或不通过的作图
 
 | 问题 | 原因 | 修正与验证 |
@@ -158,7 +165,7 @@
 
 ## 7. 验证记录
 
-- 第二轮全量 `pytest`：1434 passed，3 skipped（77.9 s，静音模式）。
+- 第二轮全量 `pytest`：1446 passed，3 skipped（75.5 s，静音模式）。
 - 第二轮真实 Origin（输出在 `output/claude_fix3_verify/runs`），配对用户自己的数据，共 11 个产品：
   - 主配对（main2）：BET、XPS 原位、XPS 非原位、XRD、EIS、UV-vis DRS、PL、光电流、FTIR 判 accepted。
   - EPR 最初被新门禁拦下，波谷确实被截；修复后（epr3）accepted，曲线全部在框内。
