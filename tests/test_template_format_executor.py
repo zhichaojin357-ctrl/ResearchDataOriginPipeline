@@ -589,6 +589,10 @@ def test_verified_bet_otpu_binding_uses_six_explicit_independent_xy_pairs(
     assert len(result["column_metadata"]) == 12
     assert result["column_metadata"][0]["type"] == 4
     assert result["column_metadata"][1]["type"] == 1
+    # The first material is named too, not left as the instrument's
+    # "Quantity Adsorbed/Desorption" column names.
+    assert result["column_metadata"][1]["long_name"] == "\\b(BOBC (Adsorption))"
+    assert result["column_metadata"][3]["long_name"] == "\\b(BOBC (Desorption))"
     assert result["column_metadata"][5]["long_name"] == "\\b(CWO (Adsorption))"
     assert result["column_metadata"][7]["long_name"] == "\\b(CWO (Desorption))"
     assert result["column_metadata"][9]["long_name"] == "\\b(BiCu (Adsorption))"

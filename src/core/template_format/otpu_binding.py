@@ -1022,25 +1022,23 @@ def _prepare_verified_bet_otpu_binding(
             "comment": "",
             "type": 4,
         }
-        if plot.plot_index == 1:
-            y_long_name = "Quantity Adsorbed"
-        elif plot.plot_index == 2:
-            y_long_name = "Quantity Desorption"
-        else:
-            fallback = str(headers[y_index])
-            if x_suffix and fallback.endswith(str(source_schema.get("y_header_suffix") or "")):
-                fallback = fallback[: -len(str(source_schema.get("y_header_suffix") or ""))]
-            label = (
-                legend_entries[source_index]
-                if source_index < len(legend_entries) and legend_entries[source_index]
-                else fallback.replace("_", " ").strip()
+        # Every branch is named after its sample.  The reviewed reference keeps
+        # the instrument's "Quantity Adsorbed/Desorption" column names for its
+        # first material; with other data that would leave a curve unnamed.
+        fallback = str(headers[y_index])
+        if x_suffix and fallback.endswith(str(source_schema.get("y_header_suffix") or "")):
+            fallback = fallback[: -len(str(source_schema.get("y_header_suffix") or ""))]
+        label = (
+            legend_entries[source_index]
+            if source_index < len(legend_entries) and legend_entries[source_index]
+            else fallback.replace("_", " ").strip()
+        )
+        y_long_name = origin_bold_text(
+            spectroscopy_policies._bet_template_legend_label(
+                label or f"Series {plot.source_series_index}",
+                is_desorption=role_is_desorption,
             )
-            y_long_name = origin_bold_text(
-                spectroscopy_policies._bet_template_legend_label(
-                    label or f"Series {plot.source_series_index}",
-                    is_desorption=role_is_desorption,
-                )
-            )
+        )
         metadata_by_column[y_index + 1] = {
             "column_index": y_index + 1,
             "long_name": y_long_name,
