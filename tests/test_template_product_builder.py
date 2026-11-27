@@ -465,7 +465,7 @@ def test_template_builder_uses_project_style_assets_without_default_external_sca
     def fail_external_scan(_root: Path) -> list[Path]:
         raise AssertionError("default external template scan should not run when project style assets are available")
 
-    monkeypatch.setattr("src.core.template_product_builder.scan_template_f_drive_template_paths", fail_external_scan)
+    monkeypatch.setattr("src.core.template_builder.discovery.scan_template_f_drive_template_paths", fail_external_scan)
 
     result = run_template_product_builder_all_types(
         project_root,
@@ -516,8 +516,8 @@ def test_asset_only_builder_never_scans_external_template_roots(tmp_path: Path, 
     def fail_external_scan(_root: Path | None) -> list[Path]:
         raise AssertionError("asset-only mode must not scan external template roots")
 
-    monkeypatch.setattr("src.core.template_product_builder.scan_template_f_drive_template_paths", fail_external_scan)
-    monkeypatch.setattr("src.core.template_product_builder.scan_template_optional_template_paths", fail_external_scan)
+    monkeypatch.setattr("src.core.template_builder.discovery.scan_template_f_drive_template_paths", fail_external_scan)
+    monkeypatch.setattr("src.core.template_builder.discovery.scan_template_optional_template_paths", fail_external_scan)
     result = run_template_product_builder_all_types(
         project_root,
         TemplateProductBuilderOptions(
@@ -568,8 +568,8 @@ def test_builder_reuses_template_scans_for_external_reference_preview(tmp_path: 
             raise AssertionError(f"unexpected optional template root: {root}")
         return []
 
-    monkeypatch.setattr(template_product_builder, "scan_template_f_drive_template_paths", scan_f_drive)
-    monkeypatch.setattr(template_product_builder, "scan_template_optional_template_paths", scan_optional)
+    monkeypatch.setattr("src.core.template_builder.discovery.scan_template_f_drive_template_paths", scan_f_drive)
+    monkeypatch.setattr("src.core.template_builder.discovery.scan_template_optional_template_paths", scan_optional)
 
     result = run_template_product_builder_all_types(
         project_root,
@@ -1828,7 +1828,7 @@ def test_ordinary_template_origin_export_imports_every_y_column(tmp_path: Path, 
 
     operations = FakeOriginOps()
     monkeypatch.setattr("src.origin.operations.connect_origin", lambda **_kwargs: operations)
-    monkeypatch.setattr(builder, "_extract_template_product_reference_snapshot", lambda *_args: snapshot)
+    monkeypatch.setattr("src.core.template_builder.discovery._extract_template_product_reference_snapshot", lambda *_args: snapshot)
     monkeypatch.setattr("src.origin.style_mimic.apply_style_snapshot", lambda *_args, **_kwargs: True)
     monkeypatch.setattr("src.origin.style_mimic.read_graph_style_snapshot", lambda *_args, **_kwargs: snapshot)
     monkeypatch.setattr("src.origin.conformance.compare_style_snapshots", lambda *_args, **_kwargs: FakeConformance())
@@ -1989,8 +1989,7 @@ def test_explicit_adaptive_route_does_not_require_fixed_otpu_replay_evidence(
     from src.core import template_product_builder as builder
 
     monkeypatch.setattr(
-        builder,
-        "_load_manifest_bound_otpu_replay_evidence",
+        "src.core.template_builder.acceptance._load_manifest_bound_otpu_replay_evidence",
         lambda _root, types: {key.casefold(): {"ok": False, "reason": "stale binding"} for key in types},
     )
     monkeypatch.setattr(
