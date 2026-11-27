@@ -5237,7 +5237,9 @@ def _legend_no_frame_readback(numeric: dict[str, object]) -> bool:
 def _legend_bold_readback(numeric: dict[str, object], strings: dict[str, object]) -> bool:
     if _number_matches(numeric.get("legend.show"), 0):
         return True
-    legend_text = str(strings.get("legend.text$", ""))
+    # A native linked legend renders its plot labels' markup, so judge the
+    # resolved text when the readback captured it.
+    legend_text = str(strings.get("legend.linked_text$") or strings.get("legend.text$", ""))
     rows = [row for row in legend_text.splitlines() if row.strip()]
     return _number_matches(numeric.get("legend.bold"), 1) or bool(rows) and all(
         "\\b(" in row or "/b(" in row for row in rows

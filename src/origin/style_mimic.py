@@ -220,6 +220,12 @@ def read_graph_style_snapshot(
         if field in numeric_values
     }
     audit_string_values = _read_string_fields(operations, STYLE_AUDIT_STRING_FIELDS)
+    linked_legend_text = _read_native_legend_linked_text(
+        operations,
+        audit_string_values.get("legend.text$", ""),
+    )
+    if linked_legend_text:
+        audit_string_values["legend.linked_text$"] = linked_legend_text
     layer_count = int(audit_numeric_values.get("page.nlayers", 0))
     plot_names = _plot_names(operations, graph_page)
     plot_line_widths = _read_plot_properties(operations, plot_names, "-w")
@@ -470,6 +476,38 @@ def _read_string_fields(operations: object, fields: tuple[str, ...]) -> dict[str
         if value is not None and str(value).strip():
             values[field_name] = str(value)
     return values
+
+
+_NATIVE_LEGEND_LINK = re.compile(r"%\((\d+)\)")
+
+
+def _read_native_legend_linked_text(operations: object, legend_text: str) -> str:
+    """Resolve native legend links (``%(n)``) to the linked plot labels.
+
+    Native linked legends carry their typography in the plotted Y column's
+    long name, so ``legend.text$`` alone cannot show what is rendered.  The
+    resolved text lets readback checks see the real label markup.  Returns ""
+    when the legend has no links or a label cannot be read.
+    """
+    references = list(dict.fromkeys(_NATIVE_LEGEND_LINK.findall(str(legend_text or ""))))
+    if not references:
+        return ""
+    labels: dict[str, str] = {}
+    for reference in references:
+        try:
+            assigned = operations.run_labtalk(
+                f"range -wy __rbly=!{reference}; __rbll$=__rbly[L]$;"
+            )
+            if not getattr(assigned, "ok", False):
+                return ""
+            read = operations.get_labtalk_variable("__rbll$")
+        except Exception:
+            return ""
+        value = getattr(read, "payload", {}).get("value")
+        if value is None or not str(value).strip():
+            return ""
+        labels[reference] = str(value)
+    return _NATIVE_LEGEND_LINK.sub(lambda match: labels[match.group(1)], str(legend_text))
 
 
 def _plot_names(operations: object, graph_name: str) -> list[str]:
