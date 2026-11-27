@@ -1850,68 +1850,85 @@ def _reconcile_avantage_fit_columns(
 
     Avantage writes every fitted component as peak + background, so inside the
     fitted region a component never falls below the background and is never
-    exactly zero.  (1) Outside the fitted region the component (and sometimes
-    the background) cells are written as 0 while the spectrum is not: those
-    zeros are missing values, not intensities.  (2) Some exports carry the
-    background summed once per component (an integer multiple k); it is then
-    divided back by k on the rows where it exceeds the components.  A
-    background that exceeds the components by a non-integer factor is only
-    reported.
+    exactly zero.  (1) Outside the fitted region the component cells (and
+    sometimes the background) are written as 0 while the spectrum is not.  The
+    peak contribution there is zero, so each component equals the background;
+    a zeroed background takes the nearest fitted-region value (a Shirley
+    background is constant beyond its end points).  Every curve keeps the same
+    rows.  (2) Some exports carry the background summed once per component (an
+    integer multiple k); inside the fitted region it is divided back by k on
+    the rows where it exceeds the components.  A background that exceeds the
+    components by a non-integer factor is only reported.
     """
 
     corrections: list[dict[str, Any]] = []
     if not component_keys:
         return corrections
-    masked_rows = 0
-    for row in data:
-        raw = row.get("raw_intensity")
-        values = [row.get(key) for key in component_keys]
-        if isinstance(raw, float) and raw > 0 and all(value == 0.0 for value in values):
-            for key in component_keys:
-                row[key] = None
-            if has_background and row.get("background") == 0.0:
-                row["background"] = None
-            masked_rows += 1
-    if masked_rows:
-        corrections.append(
-            {
-                "reason": "avantage_zero_components_outside_fit_region_treated_as_missing",
-                "rows": masked_rows,
-            }
-        )
-    if not has_background:
+    outside = [
+        index
+        for index, row in enumerate(data)
+        if isinstance(row.get("raw_intensity"), float)
+        and float(row["raw_intensity"]) > 0  # type: ignore[arg-type]
+        and all(row.get(key) == 0.0 for key in component_keys)
+    ]
+    outside_set = set(outside)
+    if has_background:
+        ratios: list[tuple[dict[str, float | str | None], float]] = []
+        for index, row in enumerate(data):
+            background = row.get("background")
+            values = [row.get(key) for key in component_keys]
+            if index in outside_set or not isinstance(background, float):
+                continue
+            if any(not isinstance(value, float) or value <= 0 for value in values):
+                continue
+            ratios.append((row, background / min(values)))  # type: ignore[type-var]
+        exceeding = [(row, ratio) for row, ratio in ratios if ratio > 1.05]
+        if exceeding:
+            peak_ratio = max(ratio for _row, ratio in exceeding)
+            factor = round(peak_ratio)
+            if factor >= 2 and abs(peak_ratio - factor) <= 0.02 * factor and len(exceeding) * 2 >= len(ratios):
+                for row, _ratio in exceeding:
+                    row["background"] = float(row["background"]) / factor  # type: ignore[arg-type]
+                corrections.append(
+                    {
+                        "reason": "avantage_background_column_multiple_divided",
+                        "factor": factor,
+                        "rows": len(exceeding),
+                        "fit_region_rows": len(ratios),
+                    }
+                )
+            else:
+                corrections.append(
+                    {
+                        "reason": "background_exceeds_fitted_components_manual_check",
+                        "max_background_to_component_ratio": round(peak_ratio, 4),
+                        "rows": len(exceeding),
+                    }
+                )
+    if not outside:
         return corrections
-    ratios: list[tuple[dict[str, float | str | None], float]] = []
-    for row in data:
-        background = row.get("background")
-        values = [row.get(key) for key in component_keys]
-        if not isinstance(background, float) or any(not isinstance(value, float) or value <= 0 for value in values):
-            continue
-        ratios.append((row, background / min(values)))  # type: ignore[type-var]
-    exceeding = [(row, ratio) for row, ratio in ratios if ratio > 1.05]
-    if not exceeding:
-        return corrections
-    peak_ratio = max(ratio for _row, ratio in exceeding)
-    factor = round(peak_ratio)
-    if factor >= 2 and abs(peak_ratio - factor) <= 0.02 * factor and len(exceeding) * 2 >= len(ratios):
-        for row, _ratio in exceeding:
-            row["background"] = float(row["background"]) / factor  # type: ignore[arg-type]
-        corrections.append(
-            {
-                "reason": "avantage_background_column_multiple_divided",
-                "factor": factor,
-                "rows": len(exceeding),
-                "fit_region_rows": len(ratios),
-            }
-        )
-    else:
-        corrections.append(
-            {
-                "reason": "background_exceeds_fitted_components_manual_check",
-                "max_background_to_component_ratio": round(peak_ratio, 4),
-                "rows": len(exceeding),
-            }
-        )
+    inside_backgrounds = [
+        (index, float(row["background"]))  # type: ignore[arg-type]
+        for index, row in enumerate(data)
+        if index not in outside_set and isinstance(row.get("background"), float) and float(row["background"]) > 0  # type: ignore[arg-type]
+    ]
+    extended = 0
+    for index in outside:
+        row = data[index]
+        background = row.get("background") if has_background else None
+        if has_background and not (isinstance(background, float) and background > 0) and inside_backgrounds:
+            background = min(inside_backgrounds, key=lambda item: abs(item[0] - index))[1]
+            row["background"] = background
+            extended += 1
+        for key in component_keys:
+            row[key] = background if isinstance(background, float) and background > 0 else None
+    corrections.append(
+        {
+            "reason": "avantage_zero_components_outside_fit_region_set_to_background",
+            "rows": len(outside),
+            "background_extended_rows": extended,
+        }
+    )
     return corrections
 
 

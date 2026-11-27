@@ -21,26 +21,38 @@ def _rows(background_factor: float) -> list[dict]:
     return rows
 
 
-def test_edge_zero_components_become_missing() -> None:
+def test_edge_zero_components_take_the_background() -> None:
     rows = _rows(1.0)
     corrections = _reconcile_avantage_fit_columns(rows, ["A", "B"], has_background=True)
-    assert [c["reason"] for c in corrections] == ["avantage_zero_components_outside_fit_region_treated_as_missing"]
-    assert rows[0]["A"] is None and rows[0]["B"] is None and rows[0]["background"] is None
-    assert rows[-1]["A"] is None and rows[-1]["background"] == 12797.3
-    assert rows[1]["background"] == 40000.0
+    assert corrections == [
+        {
+            "reason": "avantage_zero_components_outside_fit_region_set_to_background",
+            "rows": 2,
+            "background_extended_rows": 1,
+        }
+    ]
+    # Zeroed background extends the nearest fitted value; components carry no peak.
+    assert rows[0]["background"] == 40000.0 and rows[0]["A"] == 40000.0 and rows[0]["B"] == 40000.0
+    assert rows[-1]["background"] == 12797.3 and rows[-1]["A"] == 12797.3
+    assert all(row["A"] is not None for row in rows)
 
 
 def test_doubled_background_is_divided_back() -> None:
     rows = _rows(2.0)
     corrections = _reconcile_avantage_fit_columns(rows, ["A", "B"], has_background=True)
-    doubled = [c for c in corrections if c["reason"] == "avantage_background_column_multiple_divided"]
-    assert doubled == [{"reason": "avantage_background_column_multiple_divided", "factor": 2, "rows": 4, "fit_region_rows": 4}]
+    assert corrections[0] == {
+        "reason": "avantage_background_column_multiple_divided",
+        "factor": 2,
+        "rows": 4,
+        "fit_region_rows": 4,
+    }
     assert [rows[index]["background"] for index in range(1, 5)] == [40000.0, 39000.0, 38000.0, 37000.0]
+    assert rows[0]["background"] == 40000.0
 
 
 def test_non_integer_excess_is_only_reported() -> None:
     rows = _rows(1.4)
     before = [row["background"] for row in rows]
     corrections = _reconcile_avantage_fit_columns(rows, ["A", "B"], has_background=True)
-    assert corrections[-1]["reason"] == "background_exceeds_fitted_components_manual_check"
+    assert corrections[0]["reason"] == "background_exceeds_fitted_components_manual_check"
     assert [row["background"] for row in rows][1:5] == before[1:5]

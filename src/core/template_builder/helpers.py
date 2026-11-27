@@ -723,11 +723,14 @@ def _plotted_data_frame_check(
     data_snapshot: object,
     product_style: object,
 ) -> dict[str, object]:
-    """Check that every visible, unmasked point of layer 1 lies inside its axes.
+    """Check that no visible, unmasked layer-1 point is cut off vertically.
 
     Uses the reopened graph's own data snapshot (plotted rows, worksheet masks)
-    and the reopened layer-1 axis range.  Hidden plot slots and plots on other
-    layers (whose axes are not read back) are not judged.
+    and the reopened layer-1 axis range.  Reviewed templates deliberately show
+    an X window of the scan (e.g. FTIR 400-1000 cm-1), so points outside the X
+    window are only counted; a point inside the window but above or below the
+    Y axis is clipped data.  Hidden plot slots and plots on other layers (whose
+    axes are not read back) are not judged.
     """
 
     if not isinstance(data_snapshot, dict) or not isinstance(product_style, dict):
@@ -752,6 +755,7 @@ def _plotted_data_frame_check(
     visibility = product_style.get("plot_visibility")
     visibility = list(visibility) if isinstance(visibility, list) and len(visibility) >= len(plots) else []
     checked = 0
+    outside_x_window = 0
     clipped: list[dict[str, object]] = []
     data_extent = {"x": [math.inf, -math.inf], "y": [math.inf, -math.inf]}
     for position, plot in enumerate(plots):
@@ -767,17 +771,21 @@ def _plotted_data_frame_check(
             y_value = _models_mod._to_float(y_raw)
             if x_value is None or y_value is None or not math.isfinite(x_value) or not math.isfinite(y_value):
                 continue
+            if not bounds["x"][0] <= x_value <= bounds["x"][1]:
+                outside_x_window += 1
+                continue
             checked += 1
             for axis, value in (("x", x_value), ("y", y_value)):
                 data_extent[axis][0] = min(data_extent[axis][0], value)
                 data_extent[axis][1] = max(data_extent[axis][1], value)
-            if not (bounds["x"][0] <= x_value <= bounds["x"][1] and bounds["y"][0] <= y_value <= bounds["y"][1]):
+            if not bounds["y"][0] <= y_value <= bounds["y"][1]:
                 outside += 1
         if outside:
             clipped.append({"plot_index": plot.get("plot_index"), "points_outside": outside})
     result: dict[str, object] = {
         "status": "clipped" if clipped else "inside",
         "checked_points": checked,
+        "points_outside_x_window": outside_x_window,
         "axis_range": {axis: [values[2], values[3]] for axis, values in bounds.items()},
         "data_range": {axis: values for axis, values in data_extent.items() if checked},
         "clipped_plots": clipped,
@@ -785,7 +793,7 @@ def _plotted_data_frame_check(
     if clipped:
         total = sum(int(item["points_outside"]) for item in clipped)
         result["message"] = (
-            f"{total} visible data point(s) in {len(clipped)} plot(s) lie outside the reopened axes "
+            f"{total} visible data point(s) in {len(clipped)} plot(s) are cut off by the reopened Y axis "
             f"(x {bounds['x'][2]:g}..{bounds['x'][3]:g}, y {bounds['y'][2]:g}..{bounds['y'][3]:g})"
         )
     return result

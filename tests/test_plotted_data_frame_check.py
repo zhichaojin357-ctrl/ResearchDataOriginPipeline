@@ -35,6 +35,14 @@ def test_masked_rows_and_hidden_plots_are_not_judged() -> None:
     assert result["checked_points"] == 2
 
 
+def test_points_outside_the_reviewed_x_window_are_not_clipping() -> None:
+    # FTIR-like: the reviewed template shows 400..1000 of a 400..4000 scan.
+    style = {"layout_values": {"layer.x.from": 400.0, "layer.x.to": 1000.0, "layer.y.from": 0.3, "layer.y.to": 2.2}}
+    result = _plotted_data_frame_check(_snapshot(_plot(1, [500.0, 900.0, 3000.0], [1.0, 2.0, 5.0])), style)
+    assert result["status"] == "inside"
+    assert result["points_outside_x_window"] == 1
+
+
 def test_descending_axes_and_other_layers() -> None:
     style = {"layout_values": {"layer.x.from": 170.0, "layer.x.to": 154.0, "layer.y.from": 0.0, "layer.y.to": 3.0}}
     layer_two = {**_plot(2, [100.0], [50.0]), "layer_index": 2}

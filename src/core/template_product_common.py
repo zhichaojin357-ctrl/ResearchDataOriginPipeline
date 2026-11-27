@@ -349,7 +349,10 @@ def _xps_fit_column_correction_note(records: list[XpsFitRecord]) -> str:
             elif reason == "background_exceeds_fitted_components_manual_check":
                 parts.append(f"{record.sample}: background exceeds the fitted components (manual check)")
             elif reason:
-                parts.append(f"{record.sample}: {correction.get('rows')} zero component rows outside the fit region left blank")
+                parts.append(
+                    f"{record.sample}: {correction.get('rows')} zero component rows outside the fit region "
+                    "were set to the background (zero peak contribution)"
+                )
     return ("Fit-workbook repairs: " + "; ".join(parts) + ".") if parts else ""
 
 
