@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import re
+from functools import lru_cache
 from pathlib import Path
 
 
@@ -50,22 +51,37 @@ def render_output_path(
 
 
 def _relative_to_root(text: str, value: Path, root: Path) -> str | None:
-    """Relate a reported path to a known root without needless filesystem I/O.
+    """Relate a reported path to a known root by string comparison.
 
-    The lexical comparison answers the common case.  Link resolution is kept
-    as a fallback for local paths only: resolving a UNC path would contact the
-    network server, which can stall report rendering for seconds.
+    Reports render thousands of paths, so the path itself is never resolved:
+    resolving costs a filesystem round trip per path and, for UNC paths, a
+    network lookup.  The root is compared in both its given and its resolved
+    form (cached), which covers a root reached through a link or short name.
+    A path given through some other alias is rendered as external, which can
+    only hide, never expose, a local location.
     """
-    try:
-        return Path(os.path.abspath(text)).relative_to(os.path.abspath(str(root))).as_posix()
-    except ValueError:
-        pass
-    if text.startswith("//"):
-        return None
-    try:
-        return value.resolve().relative_to(root.resolve()).as_posix()
-    except (OSError, ValueError):
-        return None
+    candidate = os.path.abspath(text)
+    folded = os.path.normcase(candidate)
+    for root_folded in _root_forms(str(root)):
+        if folded == root_folded:
+            return "."
+        prefix = root_folded if root_folded.endswith(os.sep) else root_folded + os.sep
+        if folded.startswith(prefix) and len(folded) == len(candidate):
+            return Path(candidate[len(prefix):]).as_posix()
+    return None
+
+
+@lru_cache(maxsize=64)
+def _root_forms(root: str) -> tuple[str, ...]:
+    forms = [os.path.normcase(os.path.abspath(root))]
+    if not root.replace("\\", "/").startswith("//"):
+        try:
+            resolved = os.path.normcase(str(Path(root).resolve()))
+        except OSError:
+            resolved = forms[0]
+        if resolved not in forms:
+            forms.append(resolved)
+    return tuple(forms)
 
 
 def scrub_output_text(text: object, *, project_root: Path | None = None, output_root: Path | None = None) -> str:

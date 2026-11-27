@@ -117,6 +117,14 @@ def scan_raw_data(project_root: Path, input_path: Path, *, output_root: Path | N
                     if ancestor == input_path:
                         break
 
+    resolved_keys: dict[Path, str] = {}
+
+    def resolved_key(path: Path) -> str:
+        key = resolved_keys.get(path)
+        if key is None:
+            key = resolved_keys[path] = str(path.resolve())
+        return key
+
     classified_paths: set[str] = set()
     matched_folders_by_entry: dict[int, list[Path]] = {}
     file_candidates: dict[str, list[tuple[tuple[int, int, int, int, int], int, Path]]] = {}
@@ -142,9 +150,9 @@ def scan_raw_data(project_root: Path, input_path: Path, *, output_root: Path | N
                     if score[0] <= 0:
                         continue
                     if not allowed or path.suffix.lower() in allowed:
-                        file_candidates.setdefault(str(path.resolve()), []).append((score, entry_index, path))
+                        file_candidates.setdefault(resolved_key(path), []).append((score, entry_index, path))
                     else:
-                        unsupported_candidates.setdefault(str(path.resolve()), []).append(
+                        unsupported_candidates.setdefault(resolved_key(path), []).append(
                             (
                                 score,
                                 entry_index,
@@ -199,7 +207,7 @@ def scan_raw_data(project_root: Path, input_path: Path, *, output_root: Path | N
     unclassified_files = [
         item
         for item in all_files
-        if str(Path(str(item["path"])).resolve()) not in classified_paths
+        if resolved_key(Path(str(item["path"]))) not in classified_paths
     ]
     manifest = {
         "scan_root": str(input_path),
