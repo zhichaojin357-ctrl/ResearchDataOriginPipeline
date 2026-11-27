@@ -507,7 +507,7 @@ class ExternalOriginLaunch:
         self,
         *,
         gave_up: Any = None,
-        timeout_seconds: float = ORIGIN_PROCESS_START_TIMEOUT_SECONDS,
+        timeout_seconds: float | None = None,
     ) -> Iterator["ExternalOriginLaunch"]:
         """Run the body that starts Origin, then capture the PIDs it added.
 
@@ -522,6 +522,8 @@ class ExternalOriginLaunch:
             with _origin_launch_lock():
                 self.baseline_pids = origin_process_ids()
                 yield self
+                if timeout_seconds is None:
+                    timeout_seconds = ORIGIN_PROCESS_START_TIMEOUT_SECONDS
                 deadline = time.monotonic() + max(0.0, float(timeout_seconds))
                 while True:
                     added = origin_process_ids() - self.baseline_pids
@@ -538,9 +540,11 @@ class ExternalOriginLaunch:
     def remaining(self) -> set[int]:
         return origin_process_ids() & self.owned_pids if self.owned_pids else set()
 
-    def finish(self, *, timeout_seconds: float = ORIGIN_HELPER_EXIT_TIMEOUT_SECONDS) -> dict[str, object]:
+    def finish(self, *, timeout_seconds: float | None = None) -> dict[str, object]:
         """Wait for the owned Origin to exit, force-close leftovers we provably own, free the slot."""
 
+        if timeout_seconds is None:
+            timeout_seconds = ORIGIN_HELPER_EXIT_TIMEOUT_SECONDS
         try:
             remaining = _wait_for_owned_origin_exit(self.owned_pids, timeout_seconds=timeout_seconds)
             summary: dict[str, object] = {
