@@ -153,7 +153,7 @@ Origin 运行规则：
 
 - OriginPro 已安装，不得安装、替换或升级 OriginPro。
 - 使用 `Origin.Application`，不得使用 `Origin.ApplicationSI`。
-- 用户已打开的 Origin 可以与任务并存：`connect_origin` 用 `Origin.Application` + `DispatchEx` 新建进程，跨进程锁内比对启动前后 PID，只记录并回收本任务新增的进程；不得复用、强关或抢占用户实例。启动窗口内若出现多个新 PID，一律不强制结束。本项目同时运行的任务进程最多 5 个（`RESEARCH_PIPELINE_MAX_ORIGIN` 只能调低）。
+- 用户已打开的 Origin 可以与任务并存：`connect_origin` 用 `Origin.Application` + `DispatchEx` 新建进程，跨进程锁内比对启动前后 PID，只记录并回收本任务新增的进程；不得复用、强关或抢占用户实例。启动窗口内若出现多个新 PID，一律不强制结束。本项目同时运行的任务进程最多 5 个（`RESEARCH_PIPELINE_MAX_ORIGIN` 只能调低）。不经过 `connect_origin` 的启动（`originpro`、PowerShell 和 Python 辅助脚本）同样通过 `ExternalOriginLaunch` / `run_origin_helper_process` 在同一把锁内识别并回收自己的 PID；任何子命令都不因“已有 Origin 在运行”而拒绝。
 - 同一条命令的多个产品复用本任务的 Origin 会话，每个产品前后都 `NewProject`；`template-format-products` 默认按产品数自动选择并行进程数（1–2 个产品共用一个进程，更多时约 √(1.5n)，上限 5），可用 `--origin-workers N` 指定；其他子命令保持原生命周期。
 - 只操作本次任务自己的临时副本和输出文件。
 - 保存最终 OPJU 后重新打开，读回目标图页和关键属性，再导出 TIF/PNG。

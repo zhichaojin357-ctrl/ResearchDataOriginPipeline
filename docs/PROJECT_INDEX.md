@@ -28,9 +28,13 @@ PowerShell helper for all MT groups and each measured EIS record.
 - `src/core/auto_queue.py`: dry-run AUTO_PROCESS queue builder.
 - `src/core/reviewed_queue.py`: user-reviewed queue template and dry-run planner.
 - `src/core/origin_batch.py`: manifest-backed Origin batch dry-run/execution planner.
-- `src/core/template_format_executor.py`: all-types template-format product command wrapper.
-- `src/core/template_product_builder.py`: template-backed product generation and comparison reports.
-- `src/core/origin_style_assets.py`: style harvest and replay verification; byte-identical reference-OPJU self-replays are explicitly separated from independent asset validation, and external source OPJU access is confined to these workflows.
+- `src/core/template_format_executor.py`: all-types template-format product command; a thin compatibility facade over `src/core/template_format/`:
+  - `dispatch.py` (route selection and command entry), `export_base.py` / `export_otpu.py` / `export_oth_json.py` (the fixed-OTPU and adaptive OTH+JSON export engines);
+  - `otpu_binding.py` / `otpu_workbook.py` (verified binding contracts, workbook population, post-plot styling), `conformance.py` (style conformance references);
+  - `axis_ranges.py`, `legends_styles.py`, `spectroscopy_policies.py`, `xps_policies.py`, `xrd_policies.py`, `objects_io.py`, `constants.py`.
+- `src/core/template_product_builder.py`: template-backed product generation and comparison reports; a thin facade over `src/core/template_builder/` (`runner.py` main loop, `discovery.py`, `plans.py`, `tables*.py` per instrument family, `origin_export.py`, `acceptance.py`, `reports.py`, `models.py`, `helpers.py`).
+- `src/core/origin_style_assets.py`: style harvest and replay verification; byte-identical reference-OPJU self-replays are explicitly separated from independent asset validation, and external source OPJU access is confined to these workflows. A thin facade over `src/core/style_assets/` (`replay.py`, `replay_helpers.py`, `data_snapshot.py`, `export.py`, `models.py`).
+- Tests patch the defining submodule, not the facade; a patch on a facade name does not reach the code that runs.
 - `src/core/template_product_common.py`: shared OPJU-backed product data structures and table helpers.
 - `src/core/remaining_template_products.py`: remaining non-XPS/XRD template-product helpers with manual-review boundaries.
 - `src/core/xps_heterojunction.py`: maintained stacked XPS product workflow with candidate-only peak labels and transactional Origin artifacts.
@@ -67,7 +71,7 @@ PowerShell helper for all MT groups and each measured EIS record.
 ## Origin
 
 - `src/origin/adapter.py`: Origin job construction and plot policy integration.
-- `src/origin/operations.py`: Origin COM operations, project saving, export, and metadata sanitization.
+- `src/origin/operations.py`: Origin process ownership and sessions (`connect_origin`, `shared_origin_session`, `run_origin_jobs`, `ExternalOriginLaunch`, `run_origin_helper_process`) and the `OriginOperations` class, whose COM operations live in `src/origin/ops_mixins/` (`project_io.py`, `plotting.py`, `styling.py`, `graph_objects.py`, `common.py`); native legend placement is in `src/origin/legend_layout.py`.
 - `src/origin/style_registry.py`: schema v1/v2 style-manifest loading, project-local asset resolution, and SHA-256 integrity validation.
 - `scripts/origin/origin_plot_from_template.ps1`: project-local helper used by formal Origin automation.
 
