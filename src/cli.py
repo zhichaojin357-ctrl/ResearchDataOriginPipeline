@@ -131,6 +131,12 @@ def build_parser() -> argparse.ArgumentParser:
     template_format.add_argument("--uvvis-bundle", action="store_true", help="combine DRS and Tauc in one OPJU, using explicit current-data Tauc fit intervals in the pairing plan; requires --with-origin")
     template_format.add_argument("--only-type", help="run template-format generation for one product type first, for example XRD")
     template_format.add_argument(
+        "--origin-workers",
+        type=int,
+        default=0,
+        help="parallel task-owned Origin processes for product export (default: automatic, at most 5)",
+    )
+    template_format.add_argument(
         "--origin-style-mode",
         choices=("auto", "otpu", "oth-json"),
         default="auto",
@@ -568,6 +574,7 @@ def main(argv: list[str] | None = None) -> int:
                 style_replay_report=args.style_replay_report,
                 origin_style_mode=args.origin_style_mode,
                 uvvis_bundle=bool(args.uvvis_bundle),
+                origin_workers=int(args.origin_workers or 0),
             ),
         )
         print(f"run_root={result['run_root']}")

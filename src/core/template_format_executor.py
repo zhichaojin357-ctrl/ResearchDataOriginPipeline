@@ -78,6 +78,7 @@ from src.core.template_product_builder import (
 from src.origin.conformance import compare_style_snapshots
 from src.origin.embedded_template_snapshots import embedded_template_snapshot
 from src.origin.operations import (
+    ORIGIN_MAX_CONCURRENT_INSTANCES,
     avoid_native_legend_overlap,
     connect_origin,
     quote_labtalk,
@@ -224,6 +225,8 @@ class TemplateFormatExecutorOptions:
     style_replay_report: Path | None = None
     origin_style_mode: str = "auto"
     uvvis_bundle: bool = False
+    # 0 = automatic: one task-owned Origin per product, up to the slot limit.
+    origin_workers: int = 0
 
 
 def build_template_product_builder_options(options: TemplateFormatExecutorOptions) -> TemplateProductBuilderOptions:
@@ -254,6 +257,7 @@ def build_template_product_builder_options(options: TemplateFormatExecutorOption
         only_type=options.only_type,
         style_replay_report=options.style_replay_report,
         origin_style_mode=options.origin_style_mode,
+        origin_workers=options.origin_workers if options.origin_workers > 0 else ORIGIN_MAX_CONCURRENT_INSTANCES,
     )
 
 

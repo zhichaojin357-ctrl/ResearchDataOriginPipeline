@@ -98,3 +98,30 @@ def test_visible_or_non_isolated_requests_bypass_the_shared_process(launches) ->
         visible = connect_origin(visible=True)
         assert not isinstance(visible, operations._LeasedOriginOperations)
     assert len(launches["apps"]) == 1
+
+
+def test_origin_slot_limit_blocks_extra_launches(monkeypatch: pytest.MonkeyPatch) -> None:
+    pytest.importorskip("win32event")
+    import uuid
+
+    monkeypatch.setattr(operations, "_SYNC_HANDLES", {})
+    monkeypatch.setattr(operations, "_ORIGIN_SLOT_SEMAPHORE_NAME", rf"Local\rdop-test-{uuid.uuid4().hex}")
+    monkeypatch.setattr(operations, "ORIGIN_SLOT_WAIT_SECONDS", 0.05)
+    monkeypatch.setenv("RESEARCH_PIPELINE_MAX_ORIGIN", "2")
+
+    first = operations._acquire_origin_slot()
+    second = operations._acquire_origin_slot()
+    with pytest.raises(RuntimeError, match="at most 2 task-owned Origin"):
+        operations._acquire_origin_slot()
+    first()
+    first()  # releasing twice is harmless
+    third = operations._acquire_origin_slot()
+    second()
+    third()
+
+
+def test_requested_origin_limit_is_never_raised_above_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("RESEARCH_PIPELINE_MAX_ORIGIN", "12")
+    assert operations._max_concurrent_origin_instances() == operations.ORIGIN_MAX_CONCURRENT_INSTANCES
+    monkeypatch.setenv("RESEARCH_PIPELINE_MAX_ORIGIN", "0")
+    assert operations._max_concurrent_origin_instances() == 1

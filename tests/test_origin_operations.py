@@ -1511,16 +1511,55 @@ class OriginOperationsSmokeTest(unittest.TestCase):
 
         self.assertTrue(app.closed)
 
-    def test_connect_origin_refuses_to_attach_when_origin_is_already_running(self):
-        with mock.patch(
-            "src.origin.operations.origin_process_ids",
-            return_value={8123, 8456},
+    def test_connect_origin_starts_beside_running_origin_and_owns_only_its_new_pid(self):
+        app = FakeOriginApp()
+
+        class FakeClient:
+            def DispatchEx(self, _entrypoint):
+                return app
+
+        fake_client = FakeClient()
+        snapshots = iter([{8123, 8456}, {8123, 8456, 9000}])
+        with (
+            mock.patch(
+                "src.origin.operations.origin_process_ids",
+                side_effect=lambda: next(snapshots),
+            ),
+            mock.patch.dict(
+                "sys.modules",
+                {
+                    "win32com.client": fake_client,
+                    "win32com": type("M", (), {"client": fake_client})(),
+                },
+            ),
         ):
-            with self.assertRaisesRegex(
-                RuntimeError,
-                r"refusing to attach.*8123, 8456",
-            ):
-                connect_origin(isolated=True)
+            ops = connect_origin(isolated=True)
+
+        self.assertIs(ops.app, app)
+        self.assertEqual(ops._owned_process_ids, {9000})
+        self.assertFalse(ops._ownership_ambiguous)
+        with mock.patch("src.origin.operations._wait_for_owned_origin_exit", return_value=set()):
+            self.assertTrue(ops.close().ok)
+
+    def test_ambiguous_launch_never_force_terminates_a_possible_user_origin(self):
+        app = FakeOriginApp()
+        ops = OriginOperations(app, owned_process_ids={9000, 9001}, ownership_ambiguous=True)
+
+        with (
+            mock.patch(
+                "src.origin.operations._wait_for_owned_origin_exit",
+                return_value={9001},
+            ),
+            mock.patch(
+                "src.origin.operations._terminate_owned_origin_processes",
+            ) as terminate,
+        ):
+            result = ops.close()
+
+        terminate.assert_not_called()
+        self.assertTrue(result.ok)
+        self.assertTrue(result.payload["ownership_ambiguous"])
+        self.assertEqual(result.payload["remaining_process_ids"], [9001])
 
     def test_origin_process_ids_fails_closed_when_inspection_fails(self):
         with mock.patch(

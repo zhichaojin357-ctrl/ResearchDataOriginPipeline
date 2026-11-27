@@ -78,7 +78,7 @@ from src.origin.embedded_template_snapshots import (
     embedded_template_path,
     embedded_template_snapshot_dict,
 )
-from src.origin.operations import avoid_native_legend_overlap, connect_origin, quote_labtalk
+from src.origin.operations import avoid_native_legend_overlap, connect_origin, quote_labtalk, run_origin_jobs
 from src.origin.style_registry import (
     load_origin_style_manifest,
     origin_style_asset_read_scope,
@@ -242,6 +242,9 @@ class TemplateProductBuilderOptions:
     only_type: str | None = None
     style_replay_report: Path | None = None
     origin_style_mode: str = "auto"
+    # Parallel task-owned Origin processes for product export; 1 keeps the
+    # historical in-thread sequence.  The machine-wide slot limit still applies.
+    origin_workers: int = 1
 
 
 ORIGIN_STYLE_MODES = frozenset({"auto", "otpu", "oth-json"})
@@ -800,6 +803,11 @@ def run_template_product_builder_all_types(
     if options.exemplar_driven:
         first_pairings, remaining_pairings = _repair_exemplar_driven_pairings(first_pairings, remaining_pairings, roots)
     pairings_by_key = {**remaining_pairings, **first_pairings}
+    if not options.only_type:
+        # Without an explicit type selection the run covers the products the
+        # pairing plan defines; absent types are not reported as blocked
+        # placeholder products.
+        target_types = tuple(product_key for product_key in target_types if product_key in pairings_by_key)
     if options.asset_only:
         # A promoted OTPU is self-describing: the manifest binds the runtime
         # asset to its exact same-data replay evidence.  Only explicitly
@@ -808,15 +816,10 @@ def run_template_product_builder_all_types(
         # another data type.  An explicit adaptive OTH+JSON request never
         # executes the fixed OTPU, so its OTPU replay evidence is not a
         # precondition for that route.
-        checked_types = (
-            target_types
-            if options.only_type
-            else tuple(product_key for product_key in target_types if product_key in pairings_by_key)
-        )
         style_replay_evidence.update(
             _require_asset_only_style_integrity(
                 project_root,
-                checked_types,
+                target_types,
                 require_otpu_replay_evidence=origin_style_mode != "oth-json",
             )
         )
@@ -968,29 +971,29 @@ def run_template_product_builder_all_types(
     failures: list[dict[str, str]] = []
     uvvis_cache: UvvisProcessedCache = {}
 
+    # Phase 1: prepare every product's data in order (shared UV-vis cache).
+    entries: list[dict[str, object]] = []
     for product_key in target_types:
         selection = selections[product_key]
         if selection.status != "selected" or selection.selected is None:
-            record = _blocked_product_record(
+            entries.append({"record": _blocked_product_record(
                 layout.root,
                 product_key,
                 selection,
                 compact=options.compact_output,
                 asset_only=options.asset_only,
-            )
-            products.append(record)
+            )})
             continue
         pairing = first_pairings.get(product_key) or remaining_pairings.get(product_key)
         if pairing is None:
-            record = _blocked_product_record(
+            entries.append({"record": _blocked_product_record(
                 layout.root,
                 product_key,
                 selection,
                 reason="No reviewed real-data pairing found.",
                 compact=options.compact_output,
                 asset_only=options.asset_only,
-            )
-            products.append(record)
+            )})
             continue
         try:
             product, extra = prepare_template_product(
@@ -1033,9 +1036,53 @@ def run_template_product_builder_all_types(
                     "reason": "No validated F-drive/reference OPJU was selected for direct reference preview export.",
                 }
             style = resolve_user_plot_style(product_key, exemplar=active_template.metadata.get("snapshot"), user_config=user_config)
-            export_status: dict[str, object] = {"ok": False, "message": "Origin export skipped"}
-            if options.with_origin:
-                export_status = exporter(product, style)
+        except Exception as exc:
+            entries.append({"product_key": product_key, "selection": selection, "error": str(exc)})
+            continue
+        entries.append({
+            "product_key": product_key,
+            "selection": selection,
+            "product": product,
+            "extra": extra,
+            "active_template": active_template,
+            "style": style,
+        })
+
+    # Phase 2: Origin export.  Products are independent, so they may run on
+    # parallel task-owned Origin processes; results keep the input order.
+    exportable = [entry for entry in entries if "product" in entry]
+    if options.with_origin and exportable:
+        outcomes = run_origin_jobs(
+            [
+                (lambda entry=entry: exporter(entry["product"], entry["style"]))
+                for entry in exportable
+            ],
+            max_workers=options.origin_workers,
+        )
+        for entry, outcome in zip(exportable, outcomes):
+            if isinstance(outcome, Exception):
+                entry["error"] = str(outcome)
+            else:
+                entry["export_status"] = outcome
+
+    # Phase 3: acceptance, metadata and reports in the original product order.
+    for entry in entries:
+        if "record" in entry:
+            products.append(entry["record"])
+            continue
+        product_key = str(entry["product_key"])
+        selection = entry["selection"]
+        try:
+            if "error" in entry:
+                raise RuntimeError(str(entry["error"]))
+            product = entry["product"]
+            extra = entry["extra"]
+            active_template = entry["active_template"]
+            style = entry["style"]
+            export_status: dict[str, object] = entry.get("export_status") or {
+                "ok": False,
+                "message": "Origin export skipped",
+            }
             acceptance = _build_template_acceptance(product, export_status, active_template, extra)
             metadata = _write_template_product_metadata(
                 layout.root,

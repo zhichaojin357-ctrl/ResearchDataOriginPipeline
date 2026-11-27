@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
 
@@ -36,17 +37,35 @@ def render_output_path(
         if WINDOWS_ABSOLUTE_PATTERN.match(text) and not value.is_absolute():
             # A Windows drive path is not relative to the POSIX process cwd.
             break
-        try:
-            relative = value.resolve().relative_to(root.resolve()).as_posix()
-            if relative == ".":
-                return prefix or "."
-            return f"{prefix}/{relative}".strip("/")
-        except (OSError, ValueError):
+        relative = _relative_to_root(text, value, root)
+        if relative is None:
             continue
+        if relative == ".":
+            return prefix or "."
+        return f"{prefix}/{relative}".strip("/")
 
     if WINDOWS_ABSOLUTE_PATTERN.match(text) or text.startswith("/"):
         return f"{external_prefix}/{value.name}"
     return text
+
+
+def _relative_to_root(text: str, value: Path, root: Path) -> str | None:
+    """Relate a reported path to a known root without needless filesystem I/O.
+
+    The lexical comparison answers the common case.  Link resolution is kept
+    as a fallback for local paths only: resolving a UNC path would contact the
+    network server, which can stall report rendering for seconds.
+    """
+    try:
+        return Path(os.path.abspath(text)).relative_to(os.path.abspath(str(root))).as_posix()
+    except ValueError:
+        pass
+    if text.startswith("//"):
+        return None
+    try:
+        return value.resolve().relative_to(root.resolve()).as_posix()
+    except (OSError, ValueError):
+        return None
 
 
 def scrub_output_text(text: object, *, project_root: Path | None = None, output_root: Path | None = None) -> str:

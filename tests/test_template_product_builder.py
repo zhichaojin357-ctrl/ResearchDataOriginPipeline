@@ -480,7 +480,8 @@ def test_template_builder_uses_project_style_assets_without_default_external_sca
     bet = next(product for product in result["products"] if product["type"] == "BET")
     assert bet["status"] == "blocked"
     assert Path(str(bet["processed_data"])).name == "BET_BOBC_exemplar.csv"
-    assert result["summary"]["product_count"] == len(TEMPLATE_TARGET_TYPES)
+    # Only the paired type is tracked; absent types are not placeholder products.
+    assert result["summary"]["product_count"] == 1
 
 
 def test_asset_only_builder_never_scans_external_template_roots(tmp_path: Path, monkeypatch) -> None:

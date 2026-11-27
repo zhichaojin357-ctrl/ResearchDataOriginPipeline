@@ -52,6 +52,13 @@ MAX_EXPORT_DPI = 1200
 ORIGIN_PROCESS_START_TIMEOUT_SECONDS = 3.0
 ORIGIN_PROCESS_EXIT_TIMEOUT_SECONDS = 3.0
 ORIGIN_PROCESS_POLL_SECONDS = 0.1
+# Task-owned Origin processes this project may run at once (all pipeline
+# processes in the Windows session together).  RESEARCH_PIPELINE_MAX_ORIGIN
+# may lower it; it is never raised above the default.
+ORIGIN_MAX_CONCURRENT_INSTANCES = 5
+ORIGIN_SLOT_WAIT_SECONDS = 3600.0
+_ORIGIN_LAUNCH_MUTEX_NAME = r"Local\ResearchDataOriginPipeline.OriginLaunch"
+_ORIGIN_SLOT_SEMAPHORE_NAME = r"Local\ResearchDataOriginPipeline.OriginSlots"
 
 ORIGIN_XML_STYLE_CLIPBOARD_FORMAT = "Origin XML Style"
 THEME_APPLY_PAGE = 2
@@ -246,14 +253,85 @@ def shared_origin_session() -> Iterator[_SharedOriginSession]:
         session.shutdown()
 
 
+def run_origin_jobs(jobs: list, *, max_workers: int = 1) -> list:
+    """Run Origin-bound callables, optionally on parallel task-owned processes.
+
+    Returns one entry per job in input order: the job's return value, or the
+    ``Exception`` it raised.  With ``max_workers <= 1`` the jobs run in the
+    calling thread (inside any active :func:`shared_origin_session`).  With
+    more workers each thread initialises COM, keeps its own shared Origin
+    session for the jobs it takes, and closes that process when the queue is
+    empty; the machine-wide slot limit still applies to every launch.
+    """
+    results: list = [None] * len(jobs)
+    workers = max(1, min(int(max_workers or 1), len(jobs), _max_concurrent_origin_instances()))
+    if workers <= 1:
+        for index, job in enumerate(jobs):
+            try:
+                results[index] = job()
+            except Exception as exc:  # recorded per product, as before
+                results[index] = exc
+        return results
+
+    import queue
+    import threading
+
+    pending: "queue.SimpleQueue[int]" = queue.SimpleQueue()
+    for index in range(len(jobs)):
+        pending.put(index)
+
+    def worker() -> None:
+        try:
+            import pythoncom
+        except ImportError:  # pragma: no cover - non-Windows
+            pythoncom = None
+        if pythoncom is not None:
+            pythoncom.CoInitialize()
+        try:
+            with shared_origin_session():
+                while True:
+                    try:
+                        index = pending.get_nowait()
+                    except queue.Empty:
+                        return
+                    try:
+                        results[index] = jobs[index]()
+                    except Exception as exc:
+                        results[index] = exc
+        finally:
+            if pythoncom is not None:
+                pythoncom.CoUninitialize()
+
+    threads = [threading.Thread(target=worker, name=f"origin-worker-{n}", daemon=True) for n in range(workers)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    return results
+
+
 def _launch_origin(entrypoint: str, *, visible: bool, isolated: bool) -> "OriginOperations":
+    """Launch a new Origin process and record exactly the PIDs it added.
+
+    ``Origin.Application`` with ``DispatchEx`` always creates a new process; it
+    never attaches to a user's Origin.  Other Origin windows may therefore stay
+    open.  Launches are serialized across threads and pipeline processes so the
+    before/after PID difference identifies only this launch, and a machine-wide
+    slot limit caps how many task-owned Origin processes run at once.
+    """
+    release_slot = _acquire_origin_slot()
+    try:
+        with _origin_launch_lock():
+            operations = _launch_origin_unlocked(entrypoint, visible=visible, isolated=isolated)
+    except BaseException:
+        release_slot()
+        raise
+    operations._release_slot = release_slot
+    return operations
+
+
+def _launch_origin_unlocked(entrypoint: str, *, visible: bool, isolated: bool) -> "OriginOperations":
     pre_existing_pids = origin_process_ids()
-    if pre_existing_pids:
-        rendered = ", ".join(str(pid) for pid in sorted(pre_existing_pids))
-        raise RuntimeError(
-            "Origin is already running; refusing to attach to or close an "
-            f"existing session (PIDs: {rendered})."
-        )
 
     import win32com.client
 
@@ -285,7 +363,83 @@ def _launch_origin(entrypoint: str, *, visible: bool, isolated: bool) -> "Origin
             "Origin COM started but no new Origin process ID could be captured; "
             "refusing to continue without a verifiable task-owned process."
         )
-    return OriginOperations(app, owned_process_ids=owned_pids)
+    return OriginOperations(
+        app,
+        owned_process_ids=owned_pids,
+        ownership_ambiguous=len(owned_pids) > 1,
+    )
+
+
+def _max_concurrent_origin_instances() -> int:
+    import os
+
+    raw = str(os.environ.get("RESEARCH_PIPELINE_MAX_ORIGIN") or "").strip()
+    try:
+        requested = int(raw) if raw else ORIGIN_MAX_CONCURRENT_INSTANCES
+    except ValueError:
+        requested = ORIGIN_MAX_CONCURRENT_INSTANCES
+    return max(1, min(ORIGIN_MAX_CONCURRENT_INSTANCES, requested))
+
+
+_SYNC_HANDLES: dict[str, Any] = {}
+
+
+def _named_sync_handle(kind: str, limit: int = 0) -> Any:
+    key = f"{kind}:{limit}"
+    handle = _SYNC_HANDLES.get(key)
+    if handle is None:
+        import win32event
+
+        if kind == "mutex":
+            handle = win32event.CreateMutex(None, False, _ORIGIN_LAUNCH_MUTEX_NAME)
+        else:
+            # One kernel semaphore per limit value: processes sharing a limit
+            # share its slots.
+            handle = win32event.CreateSemaphore(None, limit, limit, f"{_ORIGIN_SLOT_SEMAPHORE_NAME}.{limit}")
+        handle = _SYNC_HANDLES.setdefault(key, handle)
+    return handle
+
+
+@contextmanager
+def _origin_launch_lock() -> Iterator[None]:
+    try:
+        import win32event
+    except ImportError:  # non-Windows test environments: launches are already sequential
+        yield
+        return
+    handle = _named_sync_handle("mutex")
+    result = win32event.WaitForSingleObject(handle, int(ORIGIN_SLOT_WAIT_SECONDS * 1000))
+    if result not in (win32event.WAIT_OBJECT_0, win32event.WAIT_ABANDONED):
+        raise RuntimeError("Timed out waiting for another Origin launch to finish.")
+    try:
+        yield
+    finally:
+        win32event.ReleaseMutex(handle)
+
+
+def _acquire_origin_slot():
+    """Reserve one machine-wide task-owned Origin slot; returns its release."""
+
+    try:
+        import win32event
+    except ImportError:
+        return lambda: None
+    limit = _max_concurrent_origin_instances()
+    handle = _named_sync_handle("semaphore", limit)
+    if win32event.WaitForSingleObject(handle, int(ORIGIN_SLOT_WAIT_SECONDS * 1000)) != win32event.WAIT_OBJECT_0:
+        raise RuntimeError(
+            "Timed out waiting for a free Origin slot; "
+            f"at most {limit} task-owned Origin processes may run at once."
+        )
+    released = False
+
+    def release() -> None:
+        nonlocal released
+        if not released:
+            released = True
+            win32event.ReleaseSemaphore(handle, 1)
+
+    return release
 
 
 def origin_process_ids() -> set[int]:
@@ -502,6 +656,7 @@ class OriginOperations:
         app: Any,
         *,
         owned_process_ids: Iterable[int] | None = None,
+        ownership_ambiguous: bool = False,
     ):
         self.app = app
         self._owned_process_ids = {
@@ -509,8 +664,20 @@ class OriginOperations:
             for process_id in (owned_process_ids or ())
             if int(process_id) > 0
         }
+        # More than one new Origin PID appeared during launch: one of them may
+        # be a window the user opened at that moment, so none is force-killed.
+        self._ownership_ambiguous = bool(ownership_ambiguous)
+        self._release_slot = None
 
     def close(self) -> OperationResult:
+        try:
+            return self._close_process()
+        finally:
+            release_slot, self._release_slot = self._release_slot, None
+            if release_slot is not None:
+                release_slot()
+
+    def _close_process(self) -> OperationResult:
         app = self.app
         self.app = None
         owned_pids = set(self._owned_process_ids)
@@ -547,7 +714,8 @@ class OriginOperations:
             "terminated_pids": [],
             "failures": [],
         }
-        if remaining:
+        ambiguous = self._ownership_ambiguous
+        if remaining and not ambiguous:
             termination = _terminate_owned_origin_processes(remaining)
             try:
                 remaining = _wait_for_owned_origin_exit(
@@ -557,7 +725,12 @@ class OriginOperations:
             except Exception as exc:
                 inspection_error = str(exc)
         ownership_unverifiable = bool(exit_error and not owned_pids)
-        ok = not remaining and not inspection_error and not ownership_unverifiable
+        if ambiguous:
+            # Our process is the one that exited after COM Exit; any other
+            # candidate is left running untouched.
+            ok = bool(owned_pids - remaining) and not inspection_error
+        else:
+            ok = not remaining and not inspection_error and not ownership_unverifiable
         forced = bool(termination.get("requested_pids"))
         message = (
             "Origin closed and COM proxy released"
@@ -580,6 +753,7 @@ class OriginOperations:
                 "remaining_process_ids": sorted(remaining),
                 "inspection_error": inspection_error,
                 "ownership_unverifiable": ownership_unverifiable,
+                "ownership_ambiguous": ambiguous,
             },
         )
 
