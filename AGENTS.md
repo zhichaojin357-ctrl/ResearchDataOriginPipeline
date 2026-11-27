@@ -58,7 +58,7 @@ run.py -> src/cli.py -> src/core / src/processors / src/origin
 
 1. 从 `config/processor_registry.yaml` 读取该类型的 `supported_in_pipeline`、`selected_processor`、`special_handling` 和方法卡。
 2. 从 `src/processors/profiles.py` 核对 processor、manual check 和 forbidden claims。
-3. 普通表格类型使用现有 `src.processors.base.process_table_dataset`；它通过 `src/core/table_reader.py`、`src/processors/calculations.py`、`src/processors/eis.py` 和 `src/adapters/` 完成当前类型的读取与计算。
+3. 普通表格类型使用现有 `src.processors.base.process_table_dataset`；它通过 `src/core/table_reader.py`、`src/processors/calculations/`、`src/processors/eis.py` 和 `src/adapters/` 完成当前类型的读取与计算。
 4. `special_handling` 指向 dedicated workflow，或用户要求专用多文件产品时，直接使用当前 `src/cli.py` / `docs/PROJECT_INDEX.md` 登记的既有专用 core API 或正式子命令。
 5. `src/origin/type_mimic/` 只定义作图风格与人工检查策略，不是数据 reader 或 processor，不得用于代替数据分析模块。
 

@@ -131,7 +131,7 @@ Without those inputs, the processor may preserve the table and emit candidate me
 
 - Registry entry: `HPLC/LC exported data`
 - Selected processor: `lc_exported_data_processor`
-- Candidate helper location: `src/processors/calculations.py`
+- Candidate helper location: `src/processors/calculations/hplc_lc.py`
 - Processor integration: `src/processors/base.py`
 - Contract tests: `tests/test_hplc_lc_contracts.py`
 - Process integration tests: `tests/test_hplc_lc_process_integration.py`

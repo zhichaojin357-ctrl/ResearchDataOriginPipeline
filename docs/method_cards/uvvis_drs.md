@@ -50,7 +50,7 @@
 ## Current Implementation and Entrypoints
 
 - Registered table processor: `uvvis_drs_processor`, using `src/core/table_reader.py`
-  and `src/processors/calculations.py`.
+  and `src/processors/calculations/uvvis.py`.
 - Hitachi U-3900 wavelength-scan TXT is supported: only the `Data Points` block
   is read; the preceding peak table is not spectrum data. `nm / Abs` is absorbance,
   not reflectance. UDS companions are retained as instrument originals and are
