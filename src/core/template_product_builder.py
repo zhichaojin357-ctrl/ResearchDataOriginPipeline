@@ -45,7 +45,9 @@ from src.core.template_product_common import (
     build_default_root_map,
     load_target_pairings,
 )
+from src.core import epr_jeol as _epr_jeol_mod
 from src.core.epr_jeol import read_verified_jeol_export_series
+from src.core import epr_overlay as _epr_overlay_mod
 from src.core.epr_overlay import DEFAULT_EPR_GROUPS
 from src.core.remaining_template_products import (
     _build_remaining_processed_plot_table,
@@ -54,6 +56,7 @@ from src.core.remaining_template_products import (
 )
 from src.core.project import ensure_output_path_separate_from_inputs
 from src.core.runtime_paths import create_run_output_layout, resolve_output_root
+from src.core import table_reader as _table_reader_mod
 from src.core.table_reader import coerce_numeric_rows, read_table
 from src.core.template_product_tables import interpolate_sorted_grid
 from src.core.template_product_previews import (
@@ -64,7 +67,9 @@ from src.core.template_product_previews import (
     make_template_preview_comparison,
 )
 from src.core.xrd_no_card_overlay import xrd_no_card_offset_for_index
+from src.core import xrd_jade as _xrd_jade_mod
 from src.core.xrd_jade import DEFAULT_DATABASE_STEM, JadeIndex
+from src.core import xps_heterojunction as _xps_heterojunction_mod
 from src.core.xps_heterojunction import (
     XpsFitRecord,
     XpsHeterojunctionOptions,
@@ -73,12 +78,15 @@ from src.core.xps_heterojunction import (
     build_comparison_plan,
     load_xps_fit_workbooks,
 )
+from src.origin import conformance as _origin_conformance_mod
 from src.origin.conformance import compare_style_snapshots
 from src.origin.embedded_template_snapshots import (
     embedded_template_path,
     embedded_template_snapshot_dict,
 )
+from src.origin import operations as _origin_operations_mod
 from src.origin.operations import avoid_native_legend_overlap, auto_origin_workers, connect_origin, quote_labtalk, run_origin_jobs
+from src.origin import style_registry as _style_registry_mod
 from src.origin.style_registry import (
     load_origin_style_manifest,
     origin_style_asset_read_scope,
@@ -88,11 +96,13 @@ from src.origin.style_registry import (
     resolve_origin_style_asset,
     resolve_origin_runtime_style_asset,
 )
+from src.origin import style_mimic as _style_mimic_mod
 from src.origin.style_mimic import OpjuStyleSnapshot, apply_style_snapshot, extract_style_snapshot, read_graph_style_snapshot
 from src.origin.text_format import origin_bold_text
 from src.origin.user_style import ResolvedPlotStyle, apply_resolved_style_overrides, load_user_plot_style, resolve_user_plot_style
 from src.processors.base import safe_name
 from src.processors.calculations import bet_processed_table, mott_schottky_numeric, uvvis_processed_table, uvvis_transmittance_percent_processed_table
+from src.processors import eis as _eis_mod
 from src.processors.eis import (
     EisPoint,
     clean_eis_file,
@@ -418,8 +428,8 @@ def classify_template_project_style_asset_candidates(
     *,
     target_types: tuple[str, ...] = TEMPLATE_TARGET_TYPES,
 ) -> list[TemplateCandidate]:
-    manifest_path = origin_style_manifest_path(project_root)
-    manifest = load_origin_style_manifest(project_root, manifest_path)
+    manifest_path = _style_registry_mod.origin_style_manifest_path(project_root)
+    manifest = _style_registry_mod.load_origin_style_manifest(project_root, manifest_path)
     candidates: list[TemplateCandidate] = []
     for raw in manifest.get("assets", []):
         if not isinstance(raw, dict):
@@ -427,7 +437,7 @@ def classify_template_project_style_asset_candidates(
         product_key = str(raw.get("product_key") or raw.get("data_type") or "")
         if product_key not in target_types:
             continue
-        asset = resolve_origin_runtime_style_asset(
+        asset = _style_registry_mod.resolve_origin_runtime_style_asset(
             project_root,
             product_key,
             manifest_path,
@@ -1175,7 +1185,7 @@ def _require_asset_only_style_integrity(
     *,
     require_otpu_replay_evidence: bool = True,
 ) -> dict[str, dict[str, object]]:
-    manifest = load_origin_style_manifest(project_root)
+    manifest = _style_registry_mod.load_origin_style_manifest(project_root)
     failures: list[str] = []
     if int(manifest.get("schema_version", 0) or 0) < 2:
         failures.append("Origin style manifest schema v2 is required for asset-only generation")
@@ -1195,7 +1205,7 @@ def _require_asset_only_style_integrity(
         ):
             failures.append(f"{product_key}: independent fresh-project validation is missing")
             continue
-        asset = resolve_origin_runtime_style_asset(project_root, product_key)
+        asset = _style_registry_mod.resolve_origin_runtime_style_asset(project_root, product_key)
         if asset is None:
             failures.append(f"{product_key}: accepted runtime style asset is unavailable")
             continue
@@ -1724,7 +1734,7 @@ def _build_template_bet_multisource_table(
     parsed: list[tuple[Path, str, list[list[float | str | None]], list[list[float | str | None]]]] = []
     for path in candidates:
         try:
-            source_rows = read_table(path)
+            source_rows = _table_reader_mod.read_table(path)
             headers, rows = bet_processed_table(source_rows)
             if headers[:2] != ["relative_pressure_p_p0", "adsorbed_volume"]:
                 rows = _template_bet_generic_isotherm_rows(source_rows)
@@ -1835,7 +1845,7 @@ def _build_template_uvvis_table(
         cache_key = (path.resolve(), conversion)
         cached = processed_cache.get(cache_key) if processed_cache is not None else None
         if cached is None:
-            source_rows = read_table(path)
+            source_rows = _table_reader_mod.read_table(path)
             numeric = coerce_numeric_rows(source_rows)
             if len(numeric) < 2:
                 raise ValueError(f"UV-vis source contains fewer than two numeric rows: {path}")
@@ -2314,7 +2324,7 @@ def _template_xrd_explicit_jade_reference_stick_series(
     assert isinstance(database_stem, str)
     assert isinstance(card_id, str)
     assert isinstance(wavelength, float)
-    with JadeIndex(database_dir, database_stem) as database:
+    with _xrd_jade_mod.JadeIndex(database_dir, database_stem) as database:
         index = database.index_for_pdf(card_id)
         metadata = database.metadata(index)
         jade_peaks = database.peaks(
@@ -2567,7 +2577,7 @@ def _build_template_xy_multisource_table(
 
 def _project_ftir_binding_contract_path() -> Path:
     project_root = Path(__file__).resolve().parents[2]
-    return origin_style_manifest_path(project_root).parent / "binding_contracts" / "FTIR.json"
+    return _style_registry_mod.origin_style_manifest_path(project_root).parent / "binding_contracts" / "FTIR.json"
 
 
 def _load_ftir_verified_binding_contract() -> dict[str, object]:
@@ -3182,7 +3192,7 @@ def _template_mott_candidate_files(
 
 
 def _template_mott_schottky_rows(path: Path) -> list[list[float | str | None]]:
-    numeric = mott_schottky_numeric(read_table(path), [])
+    numeric = mott_schottky_numeric(_table_reader_mod.read_table(path), [])
     if len(numeric) < 2:
         raise ValueError(f"Mott-Schottky source does not contain a validated potential/1-C-squared pair: {path}")
     return [[potential, one_over_c2] for potential, one_over_c2 in numeric]
@@ -3702,7 +3712,7 @@ def _xps_raw_component_peak_binding_energy(
 def _select_template_xps_records_for_origin_processing(pairing: TargetPairing) -> list[XpsFitRecord]:
     if pairing.product_key == "XPS_in_situ":
         sample_files = _xps_in_situ_sample_files(pairing.data_paths)
-        records, manual_review = load_xps_fit_workbooks(sample_files)
+        records, manual_review = _xps_heterojunction_mod.load_xps_fit_workbooks(sample_files)
         selected = _select_best_records(records)
         wanted_samples = ("BOBC", "BC Dark", "BC Light")
         common_elements = sorted(set.intersection(*(set(key[1] for key in selected if key[0] == sample) for sample in wanted_samples)))
@@ -3712,7 +3722,7 @@ def _select_template_xps_records_for_origin_processing(pairing: TargetPairing) -
         return [selected[(sample, element)] for sample in wanted_samples]
     if pairing.product_key == "XPS_non_in_situ":
         sample_files = _xps_non_in_situ_sample_files(pairing.data_paths)
-        records, manual_review = load_xps_fit_workbooks(sample_files)
+        records, manual_review = _xps_heterojunction_mod.load_xps_fit_workbooks(sample_files)
         plan = build_comparison_plan(records, manual_review, XpsHeterojunctionOptions(output_dir=Path("_unused"), with_origin=False))
         if not plan.comparisons:
             raise ValueError(f"No non-in-situ XPS comparison was planned for Origin processing; manual_review={plan.manual_review}")
@@ -3838,7 +3848,7 @@ def _export_template_product_with_origin_connected(
     product: ProductContext,
     style: ResolvedPlotStyle,
 ) -> dict[str, object]:
-    operations = connect_origin(entrypoint="Origin.Application", isolated=True, visible=False)
+    operations = _origin_operations_mod.connect_origin(entrypoint="Origin.Application", isolated=True, visible=False)
     try:
         exemplar_snapshot = _extract_template_product_reference_snapshot(operations, product)
         exemplar_style = exemplar_snapshot.to_dict()
@@ -3898,7 +3908,7 @@ def _export_template_product_with_origin_connected(
                     }
                 if added.ok and product.product_key.startswith("XPS") and is_template_xps_component_curve_header(header):
                     xps_fill_intent["component_plot_count"] = int(xps_fill_intent["component_plot_count"]) + 1
-        if not apply_style_snapshot(operations, graph_name, exemplar_snapshot):
+        if not _style_mimic_mod.apply_style_snapshot(operations, graph_name, exemplar_snapshot):
             operations.apply_graph4_fixed_style(graph_name)
         _apply_template_plot_style(operations, graph_name, exemplar_snapshot, style)
         operations.set_axis_labels(graph_name, product.x_label, product.y_label, "")
@@ -3943,7 +3953,7 @@ def _export_template_product_with_origin_connected(
                 style=style,
             )
         product.origin_file.parent.mkdir(parents=True, exist_ok=True)
-        legend_layout = avoid_native_legend_overlap(operations, graph_name)
+        legend_layout = _origin_operations_mod.avoid_native_legend_overlap(operations, graph_name)
         if not getattr(legend_layout, "ok", False):
             return {
                 "ok": False,
@@ -3961,14 +3971,14 @@ def _export_template_product_with_origin_connected(
         pages = operations.list_worksheets().payload.get("pages", [])
         graph_pages = [str(item["name"]) for item in pages if item.get("type") == "graph"]
         reopened_graph = graph_name if graph_name in graph_pages else (graph_pages[0] if graph_pages else graph_name)
-        product_snapshot = read_graph_style_snapshot(
+        product_snapshot = _style_mimic_mod.read_graph_style_snapshot(
             operations,
             reopened_graph,
             source_label=product.origin_file.name,
             graph_pages=graph_pages,
             prefer_custom_rgb=product.product_key == "Mott-Schottky",
         )
-        conformance = compare_style_snapshots(exemplar_snapshot, product_snapshot, required_line_width_pt=style.line_width_pt)
+        conformance = _origin_conformance_mod.compare_style_snapshots(exemplar_snapshot, product_snapshot, required_line_width_pt=style.line_width_pt)
         strict_readback = _strict_style_readback(product_snapshot.to_dict())
         png = operations.export_graph(reopened_graph, product.preview_png, "png", dpi=style.export_dpi)
         tif = _export_native_tif_with_physical_validation(
@@ -4466,7 +4476,7 @@ def _extract_template_product_reference_snapshot(operations: object, product: Pr
     if not graph_pages:
         return OpjuStyleSnapshot(str(product.reference_opju_copy), "no_graph_pages", warnings=["No graph pages were available in the copied exemplar."])
     graph_page = _preferred_template_xps_graph_name(product.graph_title, graph_pages) or graph_pages[0]
-    return read_graph_style_snapshot(
+    return _style_mimic_mod.read_graph_style_snapshot(
         operations,
         graph_page,
         source_label=product.reference_opju_copy.name,
@@ -4503,7 +4513,7 @@ def _build_template_eis_table(
             compact_output=compact_output,
         )
     display_labels = _template_pairing_display_labels(pairing, 1)
-    cleaning = clean_eis_file(pairing.data_paths[0])
+    cleaning = _eis_mod.clean_eis_file(pairing.data_paths[0])
     measured_points = list(cleaning.raw_points)
     if len(measured_points) < 2:
         raise ValueError("EIS template product requires at least two measured Nyquist points")
@@ -4599,7 +4609,7 @@ def _build_template_eis_overlay_table(
     cleanings = []
     for path in source_files:
         try:
-            cleanings.append((path, clean_eis_file(path)))
+            cleanings.append((path, _eis_mod.clean_eis_file(path)))
         except Exception as exc:
             raise ValueError(f"EIS overlay contains an unreadable source file: {path}: {exc}") from exc
     if any(len(cleaning.raw_points) < 2 for _path, cleaning in cleanings):
@@ -4819,13 +4829,13 @@ def _build_template_epr_table(
         source_selection_mode = "explicit_pairing_adaptive_oth_json"
     else:
         reference_dir = _infer_template_epr_reference_dir(pairing.data_paths, group_name)
-        entries = DEFAULT_EPR_GROUPS[group_name]
+        entries = _epr_overlay_mod.DEFAULT_EPR_GROUPS[group_name]
         traces = []
         for label, file_name in entries:
             path = reference_dir / file_name
             if not path.is_file():
                 raise FileNotFoundError(f"EPR overlay input missing for {group_name}: {path}")
-            export = read_verified_jeol_export_series(path)
+            export = _epr_jeol_mod.read_verified_jeol_export_series(path)
             traces.append(
                 {
                     "label": label,
@@ -4944,7 +4954,7 @@ def _template_explicit_epr_traces(pairing: TargetPairing) -> list[dict[str, obje
         if not path.is_file():
             raise ValueError(f"EPR adaptive oth-json pairing contains a missing source file: {path}")
         try:
-            export = read_verified_jeol_export_series(path)
+            export = _epr_jeol_mod.read_verified_jeol_export_series(path)
         except Exception as exc:
             raise ValueError(f"EPR adaptive oth-json pairing contains an unreadable EPR export: {path}") from exc
         label = _template_epr_explicit_label(path, used_labels, index)
@@ -5017,7 +5027,7 @@ def _infer_template_epr_reference_dir(data_paths: list[Path], group_name: str) -
                     if export_root.is_dir():
                         candidate_dirs.extend(item for item in export_root.rglob("*") if item.is_dir())
                 break
-    required = [file_name for _label, file_name in DEFAULT_EPR_GROUPS[group_name]]
+    required = [file_name for _label, file_name in _epr_overlay_mod.DEFAULT_EPR_GROUPS[group_name]]
     seen: set[str] = set()
     for candidate in candidate_dirs:
         key = str(candidate)
@@ -7205,7 +7215,7 @@ def _load_manifest_bound_otpu_replay_evidence(
     OTPU must be resolved through the current manifest and validate the exact
     evidence file that the manifest binds to that runtime asset.
     """
-    manifest = load_origin_style_manifest(project_root)
+    manifest = _style_registry_mod.load_origin_style_manifest(project_root)
     records = {
         _style_replay_key(str(item.get("product_key") or item.get("data_type") or "")): item
         for item in manifest.get("assets", [])
@@ -7219,7 +7229,7 @@ def _load_manifest_bound_otpu_replay_evidence(
             continue
         if str(record.get("asset_kind") or "oth").casefold().lstrip(".") != "otpu":
             continue
-        asset = resolve_origin_runtime_style_asset(project_root, product_key)
+        asset = _style_registry_mod.resolve_origin_runtime_style_asset(project_root, product_key)
         if asset is None or asset.runtime_asset_kind != "otpu":
             validations[key] = {
                 "ok": False,
@@ -7317,7 +7327,7 @@ def _validate_independent_style_replay_item(
     if source_hash and generated_hash and source_hash == generated_hash:
         reasons.append("source and generated OPJU hashes are identical")
 
-    asset = resolve_origin_style_asset(project_root, product_key)
+    asset = _style_registry_mod.resolve_origin_style_asset(project_root, product_key)
     if asset is None:
         reasons.append("current project style asset is missing")
     else:
@@ -7448,7 +7458,7 @@ def _validate_manifest_bound_graph_template_evidence(
     if tif.get("requested_dpi") is not None and _to_float(tif.get("requested_dpi")) != 600:
         reasons.append("native 600 dpi TIFF validation failed")
 
-    asset = resolve_origin_style_asset(
+    asset = _style_registry_mod.resolve_origin_style_asset(
         project_root,
         product_key,
         require_runtime_validation=True,

@@ -160,13 +160,15 @@ def test_uvvis_drs_and_tauc_preserve_each_explicit_source_grid(tmp_path: Path, m
     )
     tauc_pairing = replace(drs_pairing, product_key="Tauc", data_type="Tauc")
     read_paths = []
-    read_table = template_product_builder.read_table
+    import src.core.table_reader as table_reader
+
+    read_table = table_reader.read_table
 
     def counted_read(path):
         read_paths.append(path)
         return read_table(path)
 
-    monkeypatch.setattr(template_product_builder, "read_table", counted_read)
+    monkeypatch.setattr(table_reader, "read_table", counted_read)
     processed_cache = {}
 
     drs = _build_template_uvvis_table(
@@ -345,14 +347,13 @@ def test_classify_template_project_style_asset_candidates_use_saved_format_theme
         encoding="utf-8",
     )
     manifest_loads = 0
-    original_loader = template_product_builder.load_origin_style_manifest
+    original_loader = style_registry.load_origin_style_manifest
 
     def counted_loader(*args, **kwargs):
         nonlocal manifest_loads
         manifest_loads += 1
         return original_loader(*args, **kwargs)
 
-    monkeypatch.setattr(template_product_builder, "load_origin_style_manifest", counted_loader)
     monkeypatch.setattr(style_registry, "load_origin_style_manifest", counted_loader)
 
     candidates = classify_template_project_style_asset_candidates(project_root)
@@ -381,7 +382,7 @@ def test_classify_template_project_style_asset_candidate_reports_verified_otpu_r
     runtime_template.write_bytes(b"verified")
     legacy_theme.write_bytes(b"legacy")
     monkeypatch.setattr(
-        "src.core.template_product_builder.load_origin_style_manifest",
+        "src.origin.style_registry.load_origin_style_manifest",
         lambda *_args, **_kwargs: {
             "assets": [
                 {
@@ -395,7 +396,7 @@ def test_classify_template_project_style_asset_candidate_reports_verified_otpu_r
         },
     )
     monkeypatch.setattr(
-        "src.core.template_product_builder.resolve_origin_runtime_style_asset",
+        "src.origin.style_registry.resolve_origin_runtime_style_asset",
         lambda *_args, **_kwargs: SimpleNamespace(
             runtime_asset_path=runtime_template,
             runtime_asset_kind="otpu",
@@ -1498,7 +1499,7 @@ def test_prepare_template_product_compact_eis_keeps_all_measured_points_without_
         EisPoint(3, 10.0, 30.0, 2.0),
     ]
     monkeypatch.setattr(
-        "src.core.template_product_builder.clean_eis_file",
+        "src.processors.eis.clean_eis_file",
         lambda _path: EisCleaningResult(
             points,
             points[:2],
@@ -1586,7 +1587,7 @@ def test_template_eis_overlay_uses_only_explicit_files_in_order_with_pairing_leg
         ]
         return EisCleaningResult(points, points, [], {"z_real_ohm": "Zreal", "minus_z_imag_ohm": "Zimag"})
 
-    monkeypatch.setattr("src.core.template_product_builder.clean_eis_file", fake_clean)
+    monkeypatch.setattr("src.processors.eis.clean_eis_file", fake_clean)
     pairing = TargetPairing(
         product_key="EIS",
         data_type="EIS",
@@ -1645,7 +1646,7 @@ def test_template_eis_overlay_rejects_legend_entries_that_do_not_match_sources(t
         path.write_text("measured", encoding="utf-8")
     points = [EisPoint(1, 1000.0, 10.0, 1.0), EisPoint(2, 100.0, 20.0, 5.0)]
     monkeypatch.setattr(
-        "src.core.template_product_builder.clean_eis_file",
+        "src.processors.eis.clean_eis_file",
         lambda _path: EisCleaningResult(points, points, [], {"z_real_ohm": "Zreal", "minus_z_imag_ohm": "Zimag"}),
     )
     template = TemplateCandidate("EIS", tmp_path / "EIS.otpu", "unit", graph_page="Graph1", plot_count=8)
@@ -1664,7 +1665,7 @@ def test_prepare_template_product_compact_epr_uses_debug_plan_without_input_copi
     reference.write_bytes(b"opju")
 
     monkeypatch.setattr(
-        "src.core.template_product_builder.DEFAULT_EPR_GROUPS",
+        "src.core.epr_overlay.DEFAULT_EPR_GROUPS",
         {"OH": [("BC", "bc.xlsx"), ("CWO", "cwo.xlsx"), ("BOBC", "bobc.xlsx")]},
     )
 
@@ -1679,7 +1680,7 @@ def test_prepare_template_product_compact_epr_uses_debug_plan_without_input_copi
         )
 
     monkeypatch.setattr(
-        "src.core.template_product_builder.read_verified_jeol_export_series",
+        "src.core.epr_jeol.read_verified_jeol_export_series",
         fake_read_verified_jeol_export_series,
     )
     pairing = TargetPairing(
@@ -1826,16 +1827,16 @@ def test_ordinary_template_origin_export_imports_every_y_column(tmp_path: Path, 
             return OperationResult(True, "closed")
 
     operations = FakeOriginOps()
-    monkeypatch.setattr(builder, "connect_origin", lambda **_kwargs: operations)
+    monkeypatch.setattr("src.origin.operations.connect_origin", lambda **_kwargs: operations)
     monkeypatch.setattr(builder, "_extract_template_product_reference_snapshot", lambda *_args: snapshot)
-    monkeypatch.setattr(builder, "apply_style_snapshot", lambda *_args, **_kwargs: True)
-    monkeypatch.setattr(builder, "read_graph_style_snapshot", lambda *_args, **_kwargs: snapshot)
-    monkeypatch.setattr(builder, "compare_style_snapshots", lambda *_args, **_kwargs: FakeConformance())
+    monkeypatch.setattr("src.origin.style_mimic.apply_style_snapshot", lambda *_args, **_kwargs: True)
+    monkeypatch.setattr("src.origin.style_mimic.read_graph_style_snapshot", lambda *_args, **_kwargs: snapshot)
+    monkeypatch.setattr("src.origin.conformance.compare_style_snapshots", lambda *_args, **_kwargs: FakeConformance())
     def layout(_operations, graph_name: str) -> OperationResult:
         operations.finalization_calls.append(f"layout:{graph_name}")
         return OperationResult(True, "layout verified")
 
-    monkeypatch.setattr(builder, "avoid_native_legend_overlap", layout)
+    monkeypatch.setattr("src.origin.operations.avoid_native_legend_overlap", layout)
 
     result = builder.export_template_product_with_origin(product, ResolvedPlotStyle())
 
@@ -1854,8 +1855,7 @@ def test_ordinary_template_origin_export_imports_every_y_column(tmp_path: Path, 
     save_count = operations.finalization_calls.count("save")
     operations.close = lambda: OperationResult(True, "closed")
     monkeypatch.setattr(
-        builder,
-        "avoid_native_legend_overlap",
+        "src.origin.operations.avoid_native_legend_overlap",
         lambda *_args, **_kwargs: OperationResult(False, "legend overlap"),
     )
     layout_failure = builder.export_template_product_with_origin(product, ResolvedPlotStyle())
@@ -1994,8 +1994,7 @@ def test_explicit_adaptive_route_does_not_require_fixed_otpu_replay_evidence(
         lambda _root, types: {key.casefold(): {"ok": False, "reason": "stale binding"} for key in types},
     )
     monkeypatch.setattr(
-        builder,
-        "load_origin_style_manifest",
+        "src.origin.style_registry.load_origin_style_manifest",
         lambda _root: {"schema_version": 2, "assets": [{"product_key": "PL", "asset_kind": "oth"}]},
     )
 
@@ -2005,7 +2004,7 @@ def test_explicit_adaptive_route_does_not_require_fixed_otpu_replay_evidence(
 
     Asset.runtime_asset_path.write_bytes(b"theme")
     Asset.runtime_asset_sha256 = builder.file_sha256(Asset.runtime_asset_path)
-    monkeypatch.setattr(builder, "resolve_origin_runtime_style_asset", lambda _root, _key: Asset())
+    monkeypatch.setattr("src.origin.style_registry.resolve_origin_runtime_style_asset", lambda _root, _key: Asset())
 
     with pytest.raises(ValueError, match="stale binding"):
         builder._require_asset_only_style_integrity(tmp_path, ("PL",))

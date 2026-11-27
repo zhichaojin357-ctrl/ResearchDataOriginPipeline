@@ -111,6 +111,7 @@ def test_template_xps_preparation_reuses_selected_workbook_records(
 
     import src.core.template_product_builder as builder
     import src.core.template_product_common as common
+    import src.core.xps_heterojunction as xps_heterojunction
 
     names = ["BOBCfit.xlsx", "BC Dark.xlsx", "BC Light.xlsx"] if product_key == "XPS_in_situ" else ["BOBCfit.xlsx", "BCfit.xlsx"]
     paths = [tmp_path / name for name in names]
@@ -121,13 +122,13 @@ def test_template_xps_preparation_reuses_selected_workbook_records(
         pairing, xps_component_fill_mode="template_line_fill"
     )
     loads = []
-    load_workbooks = builder.load_xps_fit_workbooks
+    load_workbooks = xps_heterojunction.load_xps_fit_workbooks
 
     def counted_load(sample_files):
         loads.append(sample_files)
         return load_workbooks(sample_files)
 
-    monkeypatch.setattr(builder, "load_xps_fit_workbooks", counted_load)
+    monkeypatch.setattr(xps_heterojunction, "load_xps_fit_workbooks", counted_load)
     monkeypatch.setattr(common, "load_xps_fit_workbooks", lambda *args: pytest.fail("table and Origin plan must share selected XPS records"))
     product, extra = builder.prepare_template_product(
         tmp_path / "run",

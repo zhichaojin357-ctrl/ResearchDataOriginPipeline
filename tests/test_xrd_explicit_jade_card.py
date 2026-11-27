@@ -78,7 +78,7 @@ def test_explicit_jade_card_uses_only_the_configured_card_without_sibling_scan(t
         {"card_id": "97-000-0001", "label": "Graphite"},
     )
     _FakeJadeIndex.calls = []
-    monkeypatch.setattr(builder, "JadeIndex", _FakeJadeIndex)
+    monkeypatch.setattr("src.core.xrd_jade.JadeIndex", _FakeJadeIndex)
     monkeypatch.setattr(
         builder,
         "_template_xrd_reference_card_files",
@@ -107,7 +107,7 @@ def test_explicit_jade_card_uses_only_the_configured_card_without_sibling_scan(t
 
 def test_explicit_jade_card_failure_does_not_fall_back_to_text_cards(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     pairing, template, _current, _database_dir = _pairing(tmp_path, {"card_id": "missing"})
-    monkeypatch.setattr(builder, "JadeIndex", _FakeJadeIndex)
+    monkeypatch.setattr("src.core.xrd_jade.JadeIndex", _FakeJadeIndex)
     monkeypatch.setattr(
         builder,
         "_template_xrd_reference_card_files",
@@ -135,7 +135,7 @@ def test_explicit_jade_card_requires_an_absolute_database_directory(tmp_path: Pa
 
 def test_explicit_jade_card_without_scan_range_peaks_is_rejected(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     pairing, template, _current, _database_dir = _pairing(tmp_path, {"card_id": "97-000-0001"})
-    monkeypatch.setattr(builder, "JadeIndex", _FakeJadeIndex)
+    monkeypatch.setattr("src.core.xrd_jade.JadeIndex", _FakeJadeIndex)
     monkeypatch.setattr(_FakeJadeIndex, "peaks", lambda *args, **kwargs: [])
     with pytest.raises(ValueError, match="no positive peaks"):
         builder._build_template_xrd_multisource_table(pairing, template)

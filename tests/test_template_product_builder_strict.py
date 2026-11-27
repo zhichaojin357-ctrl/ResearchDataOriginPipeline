@@ -2261,7 +2261,7 @@ def test_template_ftir_rejects_missing_reviewed_binding_contract(tmp_path: Path,
     pairing = TargetPairing("FTIR", "FTIR", "", "root", paths, "root", tmp_path / "FTIR.opju")
     template = TemplateCandidate("FTIR", tmp_path / "FTIR.opju", "unit", graph_page="Graph3", plot_count=3)
     monkeypatch.setattr(
-        "src.core.template_product_builder.origin_style_manifest_path",
+        "src.origin.style_registry.origin_style_manifest_path",
         lambda _project_root: tmp_path / "styles" / "manifest.json",
     )
 
@@ -3045,7 +3045,7 @@ def _write_epr_xlsx(path: Path, ys: list[float]) -> None:
 def test_otpu_evidence_blocks_explicit_failures_but_records_unrecorded_checks(monkeypatch, tmp_path) -> None:
     from src.core import template_product_builder as builder
 
-    monkeypatch.setattr(builder, "resolve_origin_style_asset", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr("src.origin.style_registry.resolve_origin_style_asset", lambda *_args, **_kwargs: None)
     item = {
         "schema_version": 1,
         "status": "accepted",
