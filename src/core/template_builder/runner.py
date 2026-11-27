@@ -442,6 +442,18 @@ def _repair_mott_pairings(
     if mott is not None and _mott_pairing_needs_repair(mott):
         repaired = _select_mott_exemplar_pairing(mott, roots)
         if repaired is not None:
+            if mott.data_paths and all(path.is_file() for path in mott.data_paths):
+                # Explicitly paired measurements are never swapped for the
+                # files next to another OPJU; only the reference is repaired.
+                raw = dict(repaired.raw)
+                raw["selected_data_root_label"] = mott.raw.get("selected_data_root_label", "")
+                raw["selected_data_relative_paths"] = mott.raw.get("selected_data_relative_paths", [])
+                repaired = replace(
+                    repaired,
+                    data_root_label=mott.data_root_label,
+                    data_paths=list(mott.data_paths),
+                    raw=raw,
+                )
             repaired_remaining["Mott-Schottky"] = repaired
     return repaired_remaining
 
@@ -491,6 +503,9 @@ def _preferred_epr_exemplar_score(path: Path) -> tuple[int, str]:
 
 
 def _mott_pairing_needs_repair(pairing: TargetPairing) -> bool:
+    if pairing.opju_root_label == "origin_manual_save" and pairing.reference_opju.name.casefold().startswith("mott_schottky"):
+        # The project's reviewed Mott-Schottky reference needs no repair.
+        return False
     text = str(pairing.reference_opju).replace("\\", "/").casefold()
     if "xrd/" in text or "没有明显峰" in text or "標準" in text or "标准卡片" in text:
         return True
