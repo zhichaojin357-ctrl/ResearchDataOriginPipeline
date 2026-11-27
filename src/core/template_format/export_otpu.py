@@ -316,6 +316,16 @@ def _export_verified_graph_template_product_with_origin(
                 "tauc_guide_cleanup_validation": tauc_guide_cleanup_validation,
             }
     product_axis_titles: dict[str, object] | None = None
+    if product.product_key == "BET":
+        expected_y_title = str(post_plot_style.get("y_title") or "")
+        actual_y_title = str((product_style.get("audit_string_values") or {}).get("yl.text$") or "")
+        if not expected_y_title or actual_y_title != expected_y_title:
+            return {
+                "ok": False,
+                "message": f"Verified BET Y-axis title after reopen is {actual_y_title!r}, expected {expected_y_title!r}.",
+                "template_format_plan": plan_payload,
+                "product_style": product_style,
+            }
     if product.product_key == "photocurrent":
         product_axis_titles = spectroscopy_policies._validate_photocurrent_axis_titles(
             product_style,

@@ -118,6 +118,9 @@ def _verified_otpu_conformance_reference(
         string_fields = (
             ("legend.text$", "xb.text$", "yl.text$")
             if product_key in {"UV-vis DRS", "Tauc"}
+            # BET writes the reviewed Y title as text (checked separately).
+            else ("legend.text$", "yl.text$")
+            if product_key == "BET"
             else ("legend.text$",)
         )
         return _copy_conformance_fields(

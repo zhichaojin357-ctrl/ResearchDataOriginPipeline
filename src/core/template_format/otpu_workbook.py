@@ -10,6 +10,7 @@ from src.core.template_format import objects_io
 from src.core.template_format import spectroscopy_policies
 from src.core.template_format import xps_policies
 from src.core.template_format.constants import (
+    VERIFIED_BET_Y_TITLE,
     VERIFIED_MOTT_DESTINATION_PAIRS,
     VERIFIED_PHOTOCURRENT_DESTINATION_PAIRS,
     VERIFIED_RAMAN_DESTINATION_PAIRS,
@@ -17,6 +18,7 @@ from src.core.template_format.constants import (
     VERIFIED_XPS_NON_IN_SITU_VERTICAL_OFFSETS,
 )
 from src.core.template_numeric import _finite_numeric_value
+from src.origin.text_format import origin_bold_text
 from src.core.template_product_common import ProductContext
 from src.core.template_product_common import XPS_IN_SITU_REVIEWED_VERTICAL_OFFSETS
 from src.origin import style_mimic as _origin_style_mimic_mod
@@ -1429,7 +1431,13 @@ def _apply_verified_otpu_post_plot_style(
     reference_data: dict[str, object] | None = None,
 ) -> dict[str, object]:
     if product.product_key == "BET":
-        return {"ok": True, "method": "otpu_native_style_only"}
+        # The reviewed Y title is linked to the first Y column (%(?Y)), whose
+        # long name now names the first sample for the legend; write the text
+        # the link resolved to in the reviewed graph instead.
+        y_title = origin_bold_text(VERIFIED_BET_Y_TITLE)
+        if not objects_io._set_origin_graph_object_text(operations, graph_name, "YL", y_title):
+            return {"ok": False, "message": "Verified BET Y-axis title could not be written."}
+        return {"ok": True, "method": "otpu_native_style_with_reviewed_static_y_title", "y_title": y_title}
     handlers = {
         "XPS_in_situ": _style_verified_xps_post_plot,
         "XPS_non_in_situ": _style_verified_xps_post_plot,
