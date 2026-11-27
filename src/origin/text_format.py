@@ -57,10 +57,6 @@ def _looks_like_formula_token(token: str) -> bool:
     return element_count > 1 or token in _SINGLE_ELEMENT_MOLECULES
 
 
-def _can_parse_formula_letters(value: str) -> bool:
-    return _formula_element_count(value) is not None
-
-
 def _formula_element_count(value: str) -> int | None:
     """Number of element symbols spelling ``value``, or None if it is not a formula."""
 
