@@ -217,7 +217,10 @@ def _write_template_origin_processing_plan(
     if not compact_output:
         plan_path = type_root / "metadata" / "origin_processing_plan.json"
         plan_path.parent.mkdir(parents=True, exist_ok=True)
-        plan_path.write_text(json.dumps(plan, ensure_ascii=False, indent=2), encoding="utf-8")
+        plan_path.write_text(
+            json.dumps(_helpers_mod._safe_metadata_payload(plan), ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
     return plan
 
 
@@ -255,7 +258,10 @@ def _write_template_identity_origin_processing_plan(
     }
     if not compact_output and write_plan:
         plan_path.parent.mkdir(parents=True, exist_ok=True)
-        plan_path.write_text(json.dumps(plan, ensure_ascii=False, indent=2), encoding="utf-8")
+        plan_path.write_text(
+            json.dumps(_helpers_mod._safe_metadata_payload(plan), ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
     return plan
 
 
@@ -361,7 +367,10 @@ def _write_template_xrd_origin_processing_plan(
     }
     if not compact_output and write_plan:
         plan_path.parent.mkdir(parents=True, exist_ok=True)
-        plan_path.write_text(json.dumps(plan, ensure_ascii=False, indent=2), encoding="utf-8")
+        plan_path.write_text(
+            json.dumps(_helpers_mod._safe_metadata_payload(plan), ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
     return plan
 
 
@@ -545,7 +554,10 @@ def _write_template_xps_origin_processing_plan(
     }
     if not compact_output and write_plan:
         plan_path.parent.mkdir(parents=True, exist_ok=True)
-        plan_path.write_text(json.dumps(plan, ensure_ascii=False, indent=2), encoding="utf-8")
+        plan_path.write_text(
+            json.dumps(_helpers_mod._safe_metadata_payload(plan), ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
     return plan
 
 
