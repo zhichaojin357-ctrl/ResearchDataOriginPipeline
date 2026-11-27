@@ -12,61 +12,128 @@ from src.core.template_style_validation import REVIEWED_TEMPLATE_VISIBLE_PLOTS
 from src.core.template_style_validation import _adaptive_eis_style_cycle_snapshot
 from src.origin.user_style import ResolvedPlotStyle
 
-def _verified_otpu_conformance_reference(
-    product_key: str,
+_DATA_DEPENDENT_LAYOUT_FIELDS = (
+    "layer.x.from",
+    "layer.x.to",
+    "layer.y.from",
+    "layer.y.to",
+    "xb.x",
+    "xb.y",
+    "yl.x",
+    "yl.y",
+    "legend.x",
+    "legend.y",
+)
+
+_DATA_STYLE_FIELDS = {
+    "plot_colors": "color",
+    "plot_line_colors": "line_color",
+    "plot_line_widths": "line_width_origin_units",
+    "marker_shapes": "symbol_shape",
+    "marker_sizes": "symbol_size",
+}
+
+
+def _copy_conformance_fields(
     reference_style: dict[str, object],
     product_style: dict[str, object],
+    *,
+    numeric_fields: tuple[str, ...] | set[str] = (),
+    string_fields: tuple[str, ...] | set[str] = (),
 ) -> dict[str, object]:
-    if product_key in {"BET", "photocurrent", "UV-vis DRS", "Tauc"}:
-        adjusted = dict(reference_style)
-        data_dependent_fields = {
-            "layer.x.from",
-            "layer.x.to",
-            "layer.y.from",
-            "layer.y.to",
-            "xb.x",
-            "xb.y",
-            "yl.x",
-            "yl.y",
-            "legend.x",
-            "legend.y",
-        }
+    adjusted = dict(reference_style)
+    if numeric_fields:
         for section in ("layout_values", "audit_numeric_values"):
             expected = dict(reference_style.get(section) or {})
             actual = dict(product_style.get(section) or {})
             expected.update(
                 {
                     field: actual[field]
-                    for field in data_dependent_fields
+                    for field in numeric_fields
                     if field in actual
                 }
             )
             adjusted[section] = expected
+    if string_fields:
         expected_strings = dict(reference_style.get("audit_string_values") or {})
         actual_strings = dict(product_style.get("audit_string_values") or {})
+        for field in string_fields:
+            if field in actual_strings:
+                expected_strings[field] = actual_strings[field]
+        adjusted["audit_string_values"] = expected_strings
+    return adjusted
+
+
+def _cycle_plot_styles(
+    result: dict[str, object],
+    plots: list[dict[str, object]],
+    series_count: int,
+) -> dict[str, object]:
+    for field, data_style_field in _DATA_STYLE_FIELDS.items():
+        values = [
+            (plot.get("style") or {}).get(data_style_field)
+            if isinstance(plot.get("style"), dict)
+            else None
+            for plot in plots
+        ]
+        if any(value is None for value in values):
+            continue
+        result[field] = [values[index % len(values)] for index in range(series_count)]
+    return result
+
+
+def _adaptive_single_layer_structure(
+    product_style: dict[str, object],
+    actual: int,
+    expected: int,
+) -> tuple[dict[str, object], int]:
+    try:
+        layer_count = int(product_style.get("layer_count") or 0)
+    except (TypeError, ValueError):
+        layer_count = 0
+    matched = layer_count == 1 and actual == expected
+    return (
+        {
+            "ok": matched,
+            "status": "matched" if matched else "mismatch",
+            "expected_layer_count": 1,
+            "actual_layer_count": layer_count,
+            "expected_plot_count": expected,
+            "actual_plot_count": actual,
+        },
+        layer_count,
+    )
+
+
+def _verified_otpu_conformance_reference(
+    product_key: str,
+    reference_style: dict[str, object],
+    product_style: dict[str, object],
+) -> dict[str, object]:
+    if product_key in {"BET", "photocurrent", "UV-vis DRS", "Tauc"}:
         # Axis titles remain fixed reviewed content.  Axis ranges/coordinates
         # and the legend text are current-data dependent for adaptive products.
-        if "legend.text$" in actual_strings:
-            expected_strings["legend.text$"] = actual_strings["legend.text$"]
-        if product_key in {"UV-vis DRS", "Tauc"}:
-            for field in ("xb.text$", "yl.text$"):
-                if field in actual_strings:
-                    expected_strings[field] = actual_strings[field]
-        adjusted["audit_string_values"] = expected_strings
-        return adjusted
+        string_fields = (
+            ("legend.text$", "xb.text$", "yl.text$")
+            if product_key in {"UV-vis DRS", "Tauc"}
+            else ("legend.text$",)
+        )
+        return _copy_conformance_fields(
+            reference_style,
+            product_style,
+            numeric_fields=_DATA_DEPENDENT_LAYOUT_FIELDS,
+            string_fields=string_fields,
+        )
     if product_key in {"PL", "Raman", "Mott-Schottky"}:
-        adjusted = dict(reference_style)
-        expected_strings = dict(reference_style.get("audit_string_values") or {})
-        actual_strings = dict(product_style.get("audit_string_values") or {})
-        if "legend.text$" in actual_strings:
-            expected_strings["legend.text$"] = actual_strings["legend.text$"]
-        adjusted["audit_string_values"] = expected_strings
-        return adjusted
+        return _copy_conformance_fields(
+            reference_style,
+            product_style,
+            string_fields=("legend.text$",),
+        )
     if product_key not in {"EIS", "EPR"}:
         return reference_style
-    adjusted = dict(reference_style)
     if product_key == "EIS":
-        fields = {
+        fields = (
             "layer.x.from", "layer.x.to", "layer.y.from", "layer.y.to",
             "legend.x", "legend.y", "legend.show",
             # Origin automatically moves titles away from tick-label extents when
@@ -74,17 +141,12 @@ def _verified_otpu_conformance_reference(
             # centered/template text styling, then audit visibility and overlap
             # separately instead of treating these perpendicular offsets as fixed.
             "xb.y", "yl.x",
-        }
+        )
     else:
         # EPR only permits the current magnetic-field range and the resulting
         # horizontal-axis title coordinate to differ from its exact template.
-        fields = {"layer.x.from", "layer.x.to", "xb.x", "xb.y"}
-    for section in ("layout_values", "audit_numeric_values"):
-        expected = dict(reference_style.get(section) or {})
-        actual = dict(product_style.get(section) or {})
-        expected.update({field: actual[field] for field in fields if field in actual})
-        adjusted[section] = expected
-    return adjusted
+        fields = ("layer.x.from", "layer.x.to", "xb.x", "xb.y")
+    return _copy_conformance_fields(reference_style, product_style, numeric_fields=fields)
 
 
 def _verified_otpu_style_contract(product_key: str) -> str:
@@ -186,52 +248,19 @@ def _adaptive_oth_json_readback_validation(
         failures.append("reopened graph X/Y values do not match the current processed CSV")
     xrd_structure: dict[str, object] = {"ok": True, "status": "not_required"}
     if product.product_key == "XRD":
-        try:
-            layer_count = int(product_style.get("layer_count") or 0)
-        except (TypeError, ValueError):
-            layer_count = 0
-        xrd_structure = {
-            "ok": layer_count == 1 and actual == expected,
-            "status": "matched" if layer_count == 1 and actual == expected else "mismatch",
-            "expected_layer_count": 1,
-            "actual_layer_count": layer_count,
-            "expected_plot_count": expected,
-            "actual_plot_count": actual,
-        }
+        xrd_structure, layer_count = _adaptive_single_layer_structure(product_style, actual, expected)
         if layer_count != 1:
             failures.append(
                 f"adaptive XRD must reopen as one layer; found {layer_count}"
             )
     epr_structure: dict[str, object] = {"ok": True, "status": "not_required"}
     if product.product_key == "EPR":
-        try:
-            layer_count = int(product_style.get("layer_count") or 0)
-        except (TypeError, ValueError):
-            layer_count = 0
-        epr_structure = {
-            "ok": layer_count == 1 and actual == expected,
-            "status": "matched" if layer_count == 1 and actual == expected else "mismatch",
-            "expected_layer_count": 1,
-            "actual_layer_count": layer_count,
-            "expected_plot_count": expected,
-            "actual_plot_count": actual,
-        }
+        epr_structure, layer_count = _adaptive_single_layer_structure(product_style, actual, expected)
         if layer_count != 1:
             failures.append(f"adaptive EPR must reopen as one layer; found {layer_count}")
     eis_structure: dict[str, object] = {"ok": True, "status": "not_required"}
     if product.product_key == "EIS":
-        try:
-            layer_count = int(product_style.get("layer_count") or 0)
-        except (TypeError, ValueError):
-            layer_count = 0
-        eis_structure = {
-            "ok": layer_count == 1 and actual == expected,
-            "status": "matched" if layer_count == 1 and actual == expected else "mismatch",
-            "expected_layer_count": 1,
-            "actual_layer_count": layer_count,
-            "expected_plot_count": expected,
-            "actual_plot_count": actual,
-        }
+        eis_structure, layer_count = _adaptive_single_layer_structure(product_style, actual, expected)
         if layer_count != 1:
             failures.append(f"adaptive EIS must reopen as one layer; found {layer_count}")
     return {
@@ -389,24 +418,7 @@ def _adaptive_uvvis_conformance_reference(
     visible_plots = plots[visible_start : visible_start + visible_count]
     if not visible_plots:
         return dict(style_snapshot)
-    result = dict(style_snapshot)
-    data_style_fields = {
-        "plot_colors": "color",
-        "plot_line_colors": "line_color",
-        "plot_line_widths": "line_width_origin_units",
-        "marker_shapes": "symbol_shape",
-        "marker_sizes": "symbol_size",
-    }
-    for field, data_style_field in data_style_fields.items():
-        values = [
-            (plot.get("style") or {}).get(data_style_field)
-            if isinstance(plot.get("style"), dict)
-            else None
-            for plot in visible_plots
-        ]
-        if any(value is None for value in values):
-            continue
-        result[field] = [values[index % len(values)] for index in range(series_count)]
+    result = _cycle_plot_styles(dict(style_snapshot), visible_plots, series_count)
     result["plot_visibility"] = [1.0] * series_count
     result["plot_count"] = series_count
     return result
@@ -430,24 +442,7 @@ def _adaptive_epr_conformance_reference(
             int(value.get("plot_index") or 0),
         )
     )
-    result = dict(style_snapshot)
-    style_fields = {
-        "plot_colors": "color",
-        "plot_line_colors": "line_color",
-        "plot_line_widths": "line_width_origin_units",
-        "marker_shapes": "symbol_shape",
-        "marker_sizes": "symbol_size",
-    }
-    for field, style_field in style_fields.items():
-        values = [
-            (plot.get("style") or {}).get(style_field)
-            if isinstance(plot.get("style"), dict)
-            else None
-            for plot in plots
-        ]
-        if any(value is None for value in values):
-            continue
-        result[field] = [values[index % 3] for index in range(series_count)]
+    result = _cycle_plot_styles(dict(style_snapshot), plots, series_count)
     result["plot_count"] = series_count
     result["layer_count"] = 1
     result["plot_visibility"] = [1.0] * series_count
@@ -455,16 +450,7 @@ def _adaptive_epr_conformance_reference(
     current_layout = dict(product_style.get("layout_values") or {})
     layout = dict(result.get("layout_values") or {})
     for field in (
-        "layer.x.from",
-        "layer.x.to",
-        "layer.y.from",
-        "layer.y.to",
-        "xb.x",
-        "xb.y",
-        "yl.x",
-        "yl.y",
-        "legend.x",
-        "legend.y",
+        *_DATA_DEPENDENT_LAYOUT_FIELDS,
         "legend.fsize",
     ):
         if field in current_layout:
@@ -502,32 +488,11 @@ def _adaptive_eis_conformance_reference(
     ]
     if len(plots) != len(REVIEWED_TEMPLATE_VISIBLE_PLOTS["EIS"]) or series_count <= 0:
         return result
-    style_fields = {
-        "plot_colors": "color",
-        "plot_line_colors": "line_color",
-        "plot_line_widths": "line_width_origin_units",
-        "marker_shapes": "symbol_shape",
-        "marker_sizes": "symbol_size",
-    }
-    for field, style_field in style_fields.items():
-        values = [
-            (plot.get("style") or {}).get(style_field)
-            if isinstance(plot.get("style"), dict)
-            else None
-            for plot in plots
-        ]
-        if any(value is None for value in values):
-            continue
-        result[field] = [values[index % len(values)] for index in range(series_count)]
+    result = _cycle_plot_styles(result, plots, series_count)
     result["plot_count"] = series_count
     result["layer_count"] = 1
     result["plot_visibility"] = [1.0] * series_count
-    expected_strings = dict(result.get("audit_string_values") or {})
-    actual_strings = dict(product_style.get("audit_string_values") or {})
-    if "legend.text$" in actual_strings:
-        expected_strings["legend.text$"] = actual_strings["legend.text$"]
-    result["audit_string_values"] = expected_strings
-    return result
+    return _copy_conformance_fields(result, product_style, string_fields=("legend.text$",))
 
 
 def _adaptive_pl_conformance_reference(
@@ -536,36 +501,12 @@ def _adaptive_pl_conformance_reference(
 ) -> dict[str, object]:
     """Keep PL formatting invariant while allowing current-data geometry/text."""
 
-    result = dict(style_snapshot)
-    data_dependent_fields = {
-        "layer.x.from",
-        "layer.x.to",
-        "layer.y.from",
-        "layer.y.to",
-        "xb.x",
-        "xb.y",
-        "yl.x",
-        "yl.y",
-        "legend.x",
-        "legend.y",
-    }
-    for section in ("layout_values", "audit_numeric_values"):
-        expected = dict(style_snapshot.get(section) or {})
-        actual = dict(product_style.get(section) or {})
-        expected.update(
-            {
-                field: actual[field]
-                for field in data_dependent_fields
-                if field in actual
-            }
-        )
-        result[section] = expected
-    expected_strings = dict(style_snapshot.get("audit_string_values") or {})
-    actual_strings = dict(product_style.get("audit_string_values") or {})
-    if "legend.text$" in actual_strings:
-        expected_strings["legend.text$"] = actual_strings["legend.text$"]
-    result["audit_string_values"] = expected_strings
-    return result
+    return _copy_conformance_fields(
+        style_snapshot,
+        product_style,
+        numeric_fields=_DATA_DEPENDENT_LAYOUT_FIELDS,
+        string_fields=("legend.text$",),
+    )
 
 
 def _adaptive_raman_conformance_reference(
@@ -596,27 +537,7 @@ def _adaptive_raman_conformance_reference(
             ),
         )
     ]
-    result = dict(style_snapshot)
-    data_style_fields = {
-        "plot_colors": "color",
-        "plot_line_colors": "line_color",
-        "plot_line_widths": "line_width_origin_units",
-        "marker_shapes": "symbol_shape",
-        "marker_sizes": "symbol_size",
-    }
-    for field, data_style_field in data_style_fields.items():
-        natural_values = [
-            (plot.get("style") or {}).get(data_style_field)
-            if isinstance(plot.get("style"), dict)
-            else None
-            for plot in natural_plots
-        ]
-        if any(value is None for value in natural_values):
-            continue
-        result[field] = [
-            natural_values[index % len(natural_values)]
-            for index in range(series_count)
-        ]
+    result = _cycle_plot_styles(dict(style_snapshot), natural_plots, series_count)
     visibility = style_snapshot.get("plot_visibility")
     if isinstance(visibility, list) and visibility:
         result["plot_visibility"] = [1.0] * series_count

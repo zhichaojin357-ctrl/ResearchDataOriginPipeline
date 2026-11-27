@@ -330,6 +330,130 @@ def _prepare_verified_otpu_binding(
     return result
 
 
+def _binding_failure(message: str, **extra: object) -> dict[str, object]:
+    return {"ok": False, "message": message, **extra}
+
+
+def _load_verified_contract(
+    product: ProductContext,
+    expected_product_keys: set[str] | tuple[str, ...],
+    contract_key: str,
+    contract_path: str | Path | None,
+    *,
+    wrong_product_message: str,
+    unavailable_message: str,
+) -> tuple[object | None, dict[str, object] | None]:
+    if product.product_key not in expected_product_keys:
+        return None, _binding_failure(wrong_product_message)
+    contracts = load_template_binding_contracts(contract_path)
+    contract = contracts.get(contract_key)
+    if contract is None or not contract.ready:
+        return None, _binding_failure(unavailable_message)
+    return contract, None
+
+
+def _sorted_contract_plots(contract: object) -> list[object]:
+    return sorted(
+        contract.plots,
+        key=lambda plot: (plot.layer_index, plot.plot_index),
+    )
+
+
+def _validate_layer1_sequential_plots(
+    contract: object,
+    contracted_plots: list[object],
+    expected_count: int,
+    *,
+    expected_datasets: list[tuple[str, str]] | None = None,
+    column_letters_only: bool = False,
+) -> bool:
+    if (
+        len(contracted_plots) != expected_count
+        or contract.source_series_count != expected_count
+        or any(plot.layer_index != 1 for plot in contracted_plots)
+        or [plot.plot_index for plot in contracted_plots] != list(range(1, expected_count + 1))
+        or [plot.source_series_index for plot in contracted_plots] != list(range(1, expected_count + 1))
+    ):
+        return False
+    if expected_datasets is None:
+        return True
+    if column_letters_only:
+        actual = [
+            (
+                str(plot.x_dataset).rsplit("_", 1)[-1].upper(),
+                str(plot.y_dataset).rsplit("_", 1)[-1].upper(),
+            )
+            for plot in contracted_plots
+        ]
+    else:
+        actual = [(str(plot.x_dataset), str(plot.y_dataset)) for plot in contracted_plots]
+    return actual == expected_datasets
+
+
+def _validated_unique_legend_entries(
+    product: ProductContext,
+    expected_count: int,
+    *,
+    error_message: str,
+) -> tuple[list[str] | None, dict[str, object] | None]:
+    legend_entries = [str(value).strip() for value in product.legend_entries]
+    if (
+        len(legend_entries) != expected_count
+        or any(not value for value in legend_entries)
+        or len({value.casefold() for value in legend_entries}) != expected_count
+    ):
+        return None, _binding_failure(error_message)
+    return legend_entries, None
+
+
+def _check_unpaired_xy_rows(
+    rows: list[list[object]],
+    source_x: int,
+    source_y: int,
+    *,
+    error_message: str,
+) -> dict[str, object] | None:
+    for row in rows:
+        x_value = _finite_numeric_value(row[source_x])
+        y_value = _finite_numeric_value(row[source_y])
+        if (x_value is None) != (y_value is None):
+            return _binding_failure(error_message)
+    return None
+
+
+def _parse_single_sheet_plot_references(
+    contracted_plots: list[object],
+    *,
+    invalid_mapping_message: str,
+    single_sheet_message: str,
+    expected_book: str | None = None,
+) -> tuple[list[tuple[object, object]], str, dict[str, object] | None]:
+    refs: list[tuple[object, object]] = []
+    reference_books: set[str] = set()
+    reference_sheets: set[int] = set()
+    for plot in contracted_plots:
+        x_reference = parse_origin_dataset_reference(str(plot.x_dataset))
+        y_reference = parse_origin_dataset_reference(str(plot.y_dataset))
+        if (
+            x_reference is None
+            or y_reference is None
+            or x_reference.book_name != y_reference.book_name
+            or x_reference.sheet_index != y_reference.sheet_index
+        ):
+            return [], "", _binding_failure(invalid_mapping_message)
+        reference_books.add(x_reference.book_name)
+        reference_sheets.add(x_reference.sheet_index)
+        refs.append((x_reference, y_reference))
+    expected_books = {expected_book} if expected_book is not None else None
+    if (
+        (expected_books is not None and reference_books != expected_books)
+        or len(reference_books) != 1
+        or reference_sheets != {1}
+    ):
+        return [], "", _binding_failure(single_sheet_message)
+    return refs, next(iter(reference_books)), None
+
+
 def _prepare_verified_xps_in_situ_otpu_binding(
     product: ProductContext,
     headers: list[str],
@@ -337,18 +461,16 @@ def _prepare_verified_xps_in_situ_otpu_binding(
     *,
     contract_path: str | Path | None = None,
 ) -> dict[str, object]:
-    if product.product_key != "XPS_in_situ":
-        return {
-            "ok": False,
-            "message": "Verified XPS in-situ binding received a different product type.",
-        }
-    contracts = load_template_binding_contracts(contract_path)
-    contract = contracts.get("xps_in_situ")
-    if contract is None or not contract.ready:
-        return {
-            "ok": False,
-            "message": "The reviewed XPS in-situ template binding contract is unavailable.",
-        }
+    contract, failure = _load_verified_contract(
+        product,
+        {"XPS_in_situ"},
+        "xps_in_situ",
+        contract_path,
+        wrong_product_message="Verified XPS in-situ binding received a different product type.",
+        unavailable_message="The reviewed XPS in-situ template binding contract is unavailable.",
+    )
+    if failure is not None:
+        return failure
     source_schema = dict(contract.source_schema)
     expected_indices = list(range(24))
     if (
@@ -426,30 +548,21 @@ def _prepare_verified_xps_in_situ_otpu_binding(
             "message": "XPS in-situ requires three nonempty unique current sample identities.",
         }
 
-    contracted_plots = sorted(
-        contract.plots,
-        key=lambda plot: (plot.layer_index, plot.plot_index),
-    )
+    contracted_plots = _sorted_contract_plots(contract)
     expected_datasets = [
         (f"{book_name}_A", f"{book_name}_{chr(64 + y_col)}")
         for book_name in VERIFIED_XPS_IN_SITU_BOOKS
         for y_col in VERIFIED_XPS_IN_SITU_DESTINATION_Y_COLUMNS
     ]
-    actual_datasets = [
-        (str(plot.x_dataset), str(plot.y_dataset)) for plot in contracted_plots
-    ]
-    if (
-        len(contracted_plots) != 21
-        or contract.source_series_count != 21
-        or any(plot.layer_index != 1 for plot in contracted_plots)
-        or [plot.plot_index for plot in contracted_plots] != list(range(1, 22))
-        or [plot.source_series_index for plot in contracted_plots] != list(range(1, 22))
-        or actual_datasets != expected_datasets
+    if not _validate_layer1_sequential_plots(
+        contract,
+        contracted_plots,
+        21,
+        expected_datasets=expected_datasets,
     ):
-        return {
-            "ok": False,
-            "message": "XPS in-situ contract must contain the reviewed ordered Book2/Book3/Book4 21-plot topology.",
-        }
+        return _binding_failure(
+            "XPS in-situ contract must contain the reviewed ordered Book2/Book3/Book4 21-plot topology."
+        )
 
     bounds_by_sample: list[tuple[int, int]] = []
     for sample_index in range(3):
@@ -600,18 +713,16 @@ def _prepare_verified_xps_non_in_situ_otpu_binding(
     *,
     contract_path: str | Path | None = None,
 ) -> dict[str, object]:
-    if product.product_key != "XPS_non_in_situ":
-        return {
-            "ok": False,
-            "message": "Verified XPS non-in-situ binding received a different product type.",
-        }
-    contracts = load_template_binding_contracts(contract_path)
-    contract = contracts.get("xps_non_in_situ")
-    if contract is None or not contract.ready:
-        return {
-            "ok": False,
-            "message": "The reviewed XPS non-in-situ template binding contract is unavailable.",
-        }
+    contract, failure = _load_verified_contract(
+        product,
+        {"XPS_non_in_situ"},
+        "xps_non_in_situ",
+        contract_path,
+        wrong_product_message="Verified XPS non-in-situ binding received a different product type.",
+        unavailable_message="The reviewed XPS non-in-situ template binding contract is unavailable.",
+    )
+    if failure is not None:
+        return failure
     source_schema = dict(contract.source_schema)
     raw_plot_formats = source_schema.get("plot_format_contracts")
     plot_format_contracts = (
@@ -697,31 +808,20 @@ def _prepare_verified_xps_non_in_situ_otpu_binding(
         ]
         for sample_index in range(2)
     ]
-    contracted_plots = sorted(
-        contract.plots,
-        key=lambda plot: (plot.layer_index, plot.plot_index),
-    )
+    contracted_plots = _sorted_contract_plots(contract)
     expected_datasets = [
         ("Book2_A", f"Book2_{chr(64 + y_col)}")
         for y_col in VERIFIED_XPS_NON_IN_SITU_DESTINATION_Y_COLUMNS
     ]
-    if (
-        len(contracted_plots) != 18
-        or contract.source_series_count != 18
-        or any(plot.layer_index != 1 for plot in contracted_plots)
-        or [plot.plot_index for plot in contracted_plots] != list(range(1, 19))
-        or [plot.source_series_index for plot in contracted_plots]
-        != list(range(1, 19))
-        or [
-            (str(plot.x_dataset), str(plot.y_dataset))
-            for plot in contracted_plots
-        ]
-        != expected_datasets
+    if not _validate_layer1_sequential_plots(
+        contract,
+        contracted_plots,
+        18,
+        expected_datasets=expected_datasets,
     ):
-        return {
-            "ok": False,
-            "message": "XPS non-in-situ contract must contain the reviewed ordered Book2 A/S 18-plot topology.",
-        }
+        return _binding_failure(
+            "XPS non-in-situ contract must contain the reviewed ordered Book2 A/S 18-plot topology."
+        )
     bounds = [
         _paired_numeric_row_bounds(rows, 0, source_y_index)
         for source_y_index in range(1, 19)
@@ -772,18 +872,16 @@ def _prepare_verified_bet_otpu_binding(
     *,
     contract_path: str | Path | None = None,
 ) -> dict[str, object]:
-    if product.product_key != "BET":
-        return {
-            "ok": False,
-            "message": "Verified OTPU runtime dispatch is currently enabled only for BET.",
-        }
-    contracts = load_template_binding_contracts(contract_path)
-    contract = contracts.get("bet")
-    if contract is None or not contract.ready:
-        return {
-            "ok": False,
-            "message": "The reviewed BET template binding contract is unavailable.",
-        }
+    contract, failure = _load_verified_contract(
+        product,
+        {"BET"},
+        "bet",
+        contract_path,
+        wrong_product_message="Verified OTPU runtime dispatch is currently enabled only for BET.",
+        unavailable_message="The reviewed BET template binding contract is unavailable.",
+    )
+    if failure is not None:
+        return failure
     source_pairs = objects_io._processed_csv_template_source_pairs(product, headers)
     source_validation = validate_template_source_bindings(
         contract,
@@ -800,10 +898,7 @@ def _prepare_verified_bet_otpu_binding(
             "source_binding": source_validation,
             "contract": contract.to_dict(),
         }
-    contracted_plots = sorted(
-        contract.plots,
-        key=lambda plot: (plot.layer_index, plot.plot_index),
-    )
+    contracted_plots = _sorted_contract_plots(contract)
     if any(plot.layer_index != 1 for plot in contracted_plots):
         return {
             "ok": False,
@@ -901,12 +996,16 @@ def _prepare_verified_eis_otpu_binding(
     *,
     contract_path: str | Path | None = None,
 ) -> dict[str, object]:
-    if product.product_key != "EIS":
-        return {"ok": False, "message": "Verified EIS binding received a non-EIS product."}
-    contracts = load_template_binding_contracts(contract_path)
-    contract = contracts.get("eis")
-    if contract is None or not contract.ready:
-        return {"ok": False, "message": "The reviewed EIS binding contract is unavailable."}
+    contract, failure = _load_verified_contract(
+        product,
+        {"EIS"},
+        "eis",
+        contract_path,
+        wrong_product_message="Verified EIS binding received a non-EIS product.",
+        unavailable_message="The reviewed EIS binding contract is unavailable.",
+    )
+    if failure is not None:
+        return failure
     source_pairs = objects_io._processed_csv_template_source_pairs(product, headers)
     source_validation = validate_template_source_bindings(
         contract,
@@ -922,17 +1021,9 @@ def _prepare_verified_eis_otpu_binding(
             ),
             "source_binding": source_validation,
         }
-    contracted_plots = sorted(
-        contract.plots,
-        key=lambda plot: (plot.layer_index, plot.plot_index),
-    )
-    if (
-        len(contracted_plots) != 8
-        or any(plot.layer_index != 1 for plot in contracted_plots)
-        or [plot.plot_index for plot in contracted_plots] != list(range(1, 9))
-        or [plot.source_series_index for plot in contracted_plots] != list(range(1, 9))
-    ):
-        return {"ok": False, "message": "EIS contract must contain eight ordered layer-1 plots."}
+    contracted_plots = _sorted_contract_plots(contract)
+    if not _validate_layer1_sequential_plots(contract, contracted_plots, 8):
+        return _binding_failure("EIS contract must contain eight ordered layer-1 plots.")
     source_schema = dict(contract.source_schema)
     if (
         str(source_schema.get("worksheet_layout") or "")
@@ -1016,54 +1107,44 @@ def _prepare_verified_epr_otpu_binding(
     *,
     contract_path: str | Path | None = None,
 ) -> dict[str, object]:
-    if product.product_key != "EPR":
-        return {"ok": False, "message": "Verified EPR binding received a non-EPR product."}
-    contracts = load_template_binding_contracts(contract_path)
-    contract = contracts.get("epr")
-    if contract is None or not contract.ready:
-        return {"ok": False, "message": "The reviewed EPR template binding contract is unavailable."}
+    contract, failure = _load_verified_contract(
+        product,
+        {"EPR"},
+        "epr",
+        contract_path,
+        wrong_product_message="Verified EPR binding received a non-EPR product.",
+        unavailable_message="The reviewed EPR template binding contract is unavailable.",
+    )
+    if failure is not None:
+        return failure
     source_schema = dict(contract.source_schema)
     if (
         str(source_schema.get("layout") or "") != "shared_x_y_columns"
         or bool(source_schema.get("group_plots", True))
     ):
-        return {
-            "ok": False,
-            "message": "EPR contract must use one shared-X worksheet with ungrouped plots.",
-        }
+        return _binding_failure(
+            "EPR contract must use one shared-X worksheet with ungrouped plots."
+        )
     expected_indices = [0, 1, 2, 3]
     contract_indices = source_schema.get("source_csv_indices", expected_indices)
     if not isinstance(contract_indices, list) or contract_indices != expected_indices:
-        return {
-            "ok": False,
-            "message": "EPR contract must bind processed CSV columns 0/1,2,3.",
-        }
-    contracted_plots = sorted(
-        contract.plots,
-        key=lambda plot: (plot.layer_index, plot.plot_index),
-    )
-    if (
-        len(contracted_plots) != 3
-        or contract.source_series_count != 3
-        or any(plot.layer_index != 1 for plot in contracted_plots)
-        or [plot.plot_index for plot in contracted_plots] != [1, 2, 3]
-        or [plot.source_series_index for plot in contracted_plots] != [1, 2, 3]
-    ):
-        return {"ok": False, "message": "EPR contract must contain three ordered layer-1 plots."}
+        return _binding_failure("EPR contract must bind processed CSV columns 0/1,2,3.")
+    contracted_plots = _sorted_contract_plots(contract)
+    if not _validate_layer1_sequential_plots(contract, contracted_plots, 3):
+        return _binding_failure("EPR contract must contain three ordered layer-1 plots.")
     if len(headers) != 4 or any(not str(value).strip() for value in headers):
-        return {
-            "ok": False,
-            "message": "EPR processed CSV must contain exactly one X column and three Y columns.",
-        }
+        return _binding_failure(
+            "EPR processed CSV must contain exactly one X column and three Y columns."
+        )
     if str(headers[0]).strip().casefold() != "magnetic_field":
-        return {"ok": False, "message": "EPR shared X column must be magnetic_field."}
-    legend_entries = [str(value).strip() for value in product.legend_entries]
-    if (
-        len(legend_entries) != 3
-        or any(not value for value in legend_entries)
-        or len({value.casefold() for value in legend_entries}) != 3
-    ):
-        return {"ok": False, "message": "EPR requires three nonempty unique current labels."}
+        return _binding_failure("EPR shared X column must be magnetic_field.")
+    _legend_entries, failure = _validated_unique_legend_entries(
+        product,
+        3,
+        error_message="EPR requires three nonempty unique current labels.",
+    )
+    if failure is not None:
+        return failure
 
     xy_ranges: list[dict[str, int]] = []
     source_bindings: list[dict[str, object]] = []
@@ -1127,62 +1208,51 @@ def _prepare_verified_pl_otpu_binding(
     *,
     contract_path: str | Path | None = None,
 ) -> dict[str, object]:
-    if product.product_key != "PL":
-        return {"ok": False, "message": "Verified PL binding received a non-PL product."}
-    contracts = load_template_binding_contracts(contract_path)
-    contract = contracts.get("pl")
-    if contract is None or not contract.ready:
-        return {"ok": False, "message": "The reviewed PL template binding contract is unavailable."}
+    contract, failure = _load_verified_contract(
+        product,
+        {"PL"},
+        "pl",
+        contract_path,
+        wrong_product_message="Verified PL binding received a non-PL product.",
+        unavailable_message="The reviewed PL template binding contract is unavailable.",
+    )
+    if failure is not None:
+        return failure
     source_schema = dict(contract.source_schema)
     if (
         str(source_schema.get("layout") or "") != "shared_x_y_columns"
         or bool(source_schema.get("group_plots", True))
         or source_schema.get("source_csv_indices", [0, 1, 2, 3]) != [0, 1, 2, 3]
     ):
-        return {
-            "ok": False,
-            "message": "PL contract must use CSV columns 0/1,2,3 on one ungrouped shared-X worksheet.",
-        }
-    contracted_plots = sorted(
-        contract.plots,
-        key=lambda plot: (plot.layer_index, plot.plot_index),
-    )
-    expected_datasets = [("A", "B"), ("A", "D"), ("A", "F")]
-    actual_datasets = [
-        (
-            str(plot.x_dataset).rsplit("_", 1)[-1].upper(),
-            str(plot.y_dataset).rsplit("_", 1)[-1].upper(),
+        return _binding_failure(
+            "PL contract must use CSV columns 0/1,2,3 on one ungrouped shared-X worksheet."
         )
-        for plot in contracted_plots
-    ]
-    if (
-        len(contracted_plots) != 3
-        or contract.source_series_count != 3
-        or any(plot.layer_index != 1 for plot in contracted_plots)
-        or [plot.plot_index for plot in contracted_plots] != [1, 2, 3]
-        or [plot.source_series_index for plot in contracted_plots] != [1, 2, 3]
-        or actual_datasets != expected_datasets
+    contracted_plots = _sorted_contract_plots(contract)
+    if not _validate_layer1_sequential_plots(
+        contract,
+        contracted_plots,
+        3,
+        expected_datasets=[("A", "B"), ("A", "D"), ("A", "F")],
+        column_letters_only=True,
     ):
-        return {
-            "ok": False,
-            "message": "PL contract must contain ordered A-B, A-D, and A-F layer-1 plots.",
-        }
+        return _binding_failure(
+            "PL contract must contain ordered A-B, A-D, and A-F layer-1 plots."
+        )
     if (
         len(headers) != 4
         or str(headers[0]).strip().casefold() != "wavelength_nm"
         or not rows
     ):
-        return {
-            "ok": False,
-            "message": "PL processed CSV must contain wavelength_nm and exactly three Y columns.",
-        }
-    legend_entries = [str(value).strip() for value in product.legend_entries]
-    if (
-        len(legend_entries) != 3
-        or any(not value for value in legend_entries)
-        or len({value.casefold() for value in legend_entries}) != 3
-    ):
-        return {"ok": False, "message": "PL requires three nonempty unique current labels."}
+        return _binding_failure(
+            "PL processed CSV must contain wavelength_nm and exactly three Y columns."
+        )
+    legend_entries, failure = _validated_unique_legend_entries(
+        product,
+        3,
+        error_message="PL requires three nonempty unique current labels.",
+    )
+    if failure is not None:
+        return failure
     expected_y_headers = [
         f"{safe_name(label)}_counts".casefold()
         for label in legend_entries
@@ -1239,15 +1309,16 @@ def _prepare_verified_raman_otpu_binding(
 ) -> dict[str, object]:
     """Bind three independent Raman X/Y pairs to the reviewed two-layer OTPU."""
 
-    if product.product_key != "Raman":
-        return {"ok": False, "message": "Verified Raman binding received a non-Raman product."}
-    contracts = load_template_binding_contracts(contract_path)
-    contract = contracts.get("raman")
-    if contract is None or not contract.ready:
-        return {
-            "ok": False,
-            "message": "The reviewed Raman template binding contract is unavailable.",
-        }
+    contract, failure = _load_verified_contract(
+        product,
+        {"Raman"},
+        "raman",
+        contract_path,
+        wrong_product_message="Verified Raman binding received a non-Raman product.",
+        unavailable_message="The reviewed Raman template binding contract is unavailable.",
+    )
+    if failure is not None:
+        return failure
     source_schema = dict(contract.source_schema)
     if (
         str(source_schema.get("status") or "") != "ready"
@@ -1263,18 +1334,12 @@ def _prepare_verified_raman_otpu_binding(
         or str(source_schema.get("plot_type") or "") != "line"
         or bool(source_schema.get("group_plots", True))
     ):
-        return {
-            "ok": False,
-            "message": (
-                "Raman contract must define three independent adjacent X/Y pairs "
-                "without interpolation or other numeric transformation."
-            ),
-        }
+        return _binding_failure(
+            "Raman contract must define three independent adjacent X/Y pairs "
+            "without interpolation or other numeric transformation."
+        )
 
-    contracted_plots = sorted(
-        contract.plots,
-        key=lambda plot: (plot.layer_index, plot.plot_index),
-    )
+    contracted_plots = _sorted_contract_plots(contract)
     expected_datasets = [
         ("Book2_A", "Book2_B"),
         ("Book2_E", "Book2_F"),
@@ -1331,35 +1396,24 @@ def _prepare_verified_raman_otpu_binding(
             "message": "Raman current labels must match the three processed paired-spectrum identities.",
         }
 
+    refs, _book_name, failure = _parse_single_sheet_plot_references(
+        contracted_plots,
+        invalid_mapping_message="Raman contract contains an invalid same-sheet Origin X/Y mapping.",
+        single_sheet_message="Raman fixed template requires reviewed workbook Book2 sheet 1.",
+        expected_book="Book2",
+    )
+    if failure is not None:
+        return failure
     xy_ranges: list[dict[str, object]] = []
-    reference_books: set[str] = set()
-    reference_sheets: set[int] = set()
-    for plot in contracted_plots:
-        x_reference = parse_origin_dataset_reference(str(plot.x_dataset))
-        y_reference = parse_origin_dataset_reference(str(plot.y_dataset))
-        if (
-            x_reference is None
-            or y_reference is None
-            or x_reference.book_name != y_reference.book_name
-            or x_reference.sheet_index != y_reference.sheet_index
-        ):
-            return {
-                "ok": False,
-                "message": "Raman contract contains an invalid same-sheet Origin X/Y mapping.",
-            }
-        reference_books.add(x_reference.book_name)
-        reference_sheets.add(x_reference.sheet_index)
+    for plot, (x_reference, y_reference) in zip(contracted_plots, refs):
         source_x_index = (int(plot.source_series_index) - 1) * 2
         source_y_index = source_x_index + 1
         bounds = _paired_numeric_row_bounds(rows, source_x_index, source_y_index)
         if bounds is None or bounds[0] != 1:
-            return {
-                "ok": False,
-                "message": (
-                    f"Raman source series {plot.source_series_index} must contain one "
-                    "contiguous finite X/Y run followed only by a blank tail."
-                ),
-            }
+            return _binding_failure(
+                f"Raman source series {plot.source_series_index} must contain one "
+                "contiguous finite X/Y run followed only by a blank tail."
+            )
         row_from, row_to = bounds
         xy_ranges.append(
             {
@@ -1378,11 +1432,6 @@ def _prepare_verified_raman_otpu_binding(
                 "source_row_to": row_to,
             }
         )
-    if reference_books != {"Book2"} or reference_sheets != {1}:
-        return {
-            "ok": False,
-            "message": "Raman fixed template requires reviewed workbook Book2 sheet 1.",
-        }
     return {
         "ok": True,
         "message": (
@@ -1404,18 +1453,16 @@ def _prepare_verified_mott_otpu_binding(
     *,
     contract_path: str | Path | None = None,
 ) -> dict[str, object]:
-    if product.product_key != "Mott-Schottky":
-        return {
-            "ok": False,
-            "message": "Verified Mott-Schottky binding received a different product.",
-        }
-    contracts = load_template_binding_contracts(contract_path)
-    contract = contracts.get("mott_schottky")
-    if contract is None or not contract.ready:
-        return {
-            "ok": False,
-            "message": "The reviewed Mott-Schottky template binding contract is unavailable.",
-        }
+    contract, failure = _load_verified_contract(
+        product,
+        {"Mott-Schottky"},
+        "mott_schottky",
+        contract_path,
+        wrong_product_message="Verified Mott-Schottky binding received a different product.",
+        unavailable_message="The reviewed Mott-Schottky template binding contract is unavailable.",
+    )
+    if failure is not None:
+        return failure
     source_schema = dict(contract.source_schema)
     expected_source_indices = [0, 1, 2, 3, 4, 5]
     if (
@@ -1426,41 +1473,23 @@ def _prepare_verified_mott_otpu_binding(
         or source_schema.get("source_csv_indices") != expected_source_indices
         or bool(source_schema.get("group_plots", True))
     ):
-        return {
-            "ok": False,
-            "message": (
-                "Mott-Schottky contract must bind potential_v plus five Y columns "
-                "as one ungrouped shared-X source table."
-            ),
-        }
-
-    contracted_plots = sorted(
-        contract.plots,
-        key=lambda plot: (plot.layer_index, plot.plot_index),
-    )
-    expected_datasets = [("E", "D"), ("E", "F"), ("G", "H"), ("I", "J"), ("K", "L")]
-    actual_datasets = [
-        (
-            str(plot.x_dataset).rsplit("_", 1)[-1].upper(),
-            str(plot.y_dataset).rsplit("_", 1)[-1].upper(),
+        return _binding_failure(
+            "Mott-Schottky contract must bind potential_v plus five Y columns "
+            "as one ungrouped shared-X source table."
         )
-        for plot in contracted_plots
-    ]
-    if (
-        len(contracted_plots) != 5
-        or contract.source_series_count != 5
-        or any(plot.layer_index != 1 for plot in contracted_plots)
-        or [plot.plot_index for plot in contracted_plots] != [1, 2, 3, 4, 5]
-        or [plot.source_series_index for plot in contracted_plots] != [1, 2, 3, 4, 5]
-        or actual_datasets != expected_datasets
+
+    contracted_plots = _sorted_contract_plots(contract)
+    if not _validate_layer1_sequential_plots(
+        contract,
+        contracted_plots,
+        5,
+        expected_datasets=[("E", "D"), ("E", "F"), ("G", "H"), ("I", "J"), ("K", "L")],
+        column_letters_only=True,
     ):
-        return {
-            "ok": False,
-            "message": (
-                "Mott-Schottky contract must contain ordered layer-1 E-D, E-F, "
-                "G-H, I-J, and K-L plots."
-            ),
-        }
+        return _binding_failure(
+            "Mott-Schottky contract must contain ordered layer-1 E-D, E-F, "
+            "G-H, I-J, and K-L plots."
+        )
     if len(headers) != 6 or not rows or str(headers[0]).strip() != "potential_v":
         return {
             "ok": False,
@@ -1600,18 +1629,16 @@ def _prepare_verified_photocurrent_otpu_binding(
     *,
     contract_path: str | Path | None = None,
 ) -> dict[str, object]:
-    if product.product_key != "photocurrent":
-        return {
-            "ok": False,
-            "message": "Verified photocurrent binding received a non-photocurrent product.",
-        }
-    contracts = load_template_binding_contracts(contract_path)
-    contract = contracts.get("photocurrent")
-    if contract is None or not contract.ready:
-        return {
-            "ok": False,
-            "message": "The reviewed photocurrent template binding contract is unavailable.",
-        }
+    contract, failure = _load_verified_contract(
+        product,
+        {"photocurrent"},
+        "photocurrent",
+        contract_path,
+        wrong_product_message="Verified photocurrent binding received a non-photocurrent product.",
+        unavailable_message="The reviewed photocurrent template binding contract is unavailable.",
+    )
+    if failure is not None:
+        return failure
     source_schema = dict(contract.source_schema)
     if (
         str(source_schema.get("status") or "") != "ready"
@@ -1626,53 +1653,30 @@ def _prepare_verified_photocurrent_otpu_binding(
         or str(source_schema.get("plot_type") or "") != "line"
         or bool(source_schema.get("group_plots", True))
     ):
-        return {
-            "ok": False,
-            "message": (
-                "Photocurrent contract must use six adjacent independent X/Y columns "
-                "as three ungrouped plots sourced from I/J, M/N, and Q/R."
-            ),
-        }
+        return _binding_failure(
+            "Photocurrent contract must use six adjacent independent X/Y columns "
+            "as three ungrouped plots sourced from I/J, M/N, and Q/R."
+        )
 
-    contracted_plots = sorted(
-        contract.plots,
-        key=lambda plot: (plot.layer_index, plot.plot_index),
+    contracted_plots = _sorted_contract_plots(contract)
+    if not _validate_layer1_sequential_plots(
+        contract,
+        contracted_plots,
+        3,
+        expected_datasets=[("Book1_I", "Book1_J"), ("Book1_M", "Book1_N"), ("Book1_Q", "Book1_R")],
+    ):
+        return _binding_failure(
+            "Photocurrent contract must contain ordered Book1 I/J, M/N, and Q/R "
+            "layer-1 plots."
+        )
+
+    legend_entries, failure = _validated_unique_legend_entries(
+        product,
+        3,
+        error_message="Photocurrent requires three nonempty unique current labels.",
     )
-    expected_datasets = [
-        ("Book1_I", "Book1_J"),
-        ("Book1_M", "Book1_N"),
-        ("Book1_Q", "Book1_R"),
-    ]
-    actual_datasets = [
-        (str(plot.x_dataset), str(plot.y_dataset))
-        for plot in contracted_plots
-    ]
-    if (
-        len(contracted_plots) != 3
-        or contract.source_series_count != 3
-        or any(plot.layer_index != 1 for plot in contracted_plots)
-        or [plot.plot_index for plot in contracted_plots] != [1, 2, 3]
-        or [plot.source_series_index for plot in contracted_plots] != [1, 2, 3]
-        or actual_datasets != expected_datasets
-    ):
-        return {
-            "ok": False,
-            "message": (
-                "Photocurrent contract must contain ordered Book1 I/J, M/N, and Q/R "
-                "layer-1 plots."
-            ),
-        }
-
-    legend_entries = [str(value).strip() for value in product.legend_entries]
-    if (
-        len(legend_entries) != 3
-        or any(not value for value in legend_entries)
-        or len({value.casefold() for value in legend_entries}) != 3
-    ):
-        return {
-            "ok": False,
-            "message": "Photocurrent requires three nonempty unique current labels.",
-        }
+    if failure is not None:
+        return failure
     safe_labels = [safe_name(label) for label in legend_entries]
     if any(not value for value in safe_labels) or len(
         {value.casefold() for value in safe_labels}
@@ -1708,26 +1712,20 @@ def _prepare_verified_photocurrent_otpu_binding(
 
     xy_ranges: list[dict[str, int]] = []
     for pair_index, (x_index, y_index) in enumerate(((0, 1), (2, 3), (4, 5))):
-        for row in rows:
-            x_value = _finite_numeric_value(row[x_index])
-            y_value = _finite_numeric_value(row[y_index])
-            if (x_value is None) != (y_value is None):
-                return {
-                    "ok": False,
-                    "message": (
-                        f"Photocurrent source pair {pair_index + 1} contains an "
-                        "unpaired X or Y value."
-                    ),
-                }
+        unpaired = _check_unpaired_xy_rows(
+            rows,
+            x_index,
+            y_index,
+            error_message=f"Photocurrent source pair {pair_index + 1} contains an unpaired X or Y value.",
+        )
+        if unpaired is not None:
+            return unpaired
         bounds = _paired_numeric_row_bounds(rows, x_index, y_index)
         if bounds is None or bounds[0] != 1:
-            return {
-                "ok": False,
-                "message": (
-                    f"Photocurrent source pair {pair_index + 1} must contain one "
-                    "contiguous finite run followed only by blank tail rows."
-                ),
-            }
+            return _binding_failure(
+                f"Photocurrent source pair {pair_index + 1} must contain one "
+                "contiguous finite run followed only by blank tail rows."
+            )
         row_from, row_to = bounds
         x_col, y_col = VERIFIED_PHOTOCURRENT_DESTINATION_PAIRS[pair_index]
         xy_ranges.append(
@@ -1766,15 +1764,16 @@ def _prepare_verified_ftir_otpu_binding(
     *,
     contract_path: str | Path | None = None,
 ) -> dict[str, object]:
-    if product.product_key != "FTIR":
-        return {"ok": False, "message": "Verified FTIR binding received a non-FTIR product."}
-    contracts = load_template_binding_contracts(contract_path)
-    contract = contracts.get("ftir")
-    if contract is None or not contract.ready:
-        return {
-            "ok": False,
-            "message": "The reviewed FTIR template binding contract is unavailable.",
-        }
+    contract, failure = _load_verified_contract(
+        product,
+        {"FTIR"},
+        "ftir",
+        contract_path,
+        wrong_product_message="Verified FTIR binding received a non-FTIR product.",
+        unavailable_message="The reviewed FTIR template binding contract is unavailable.",
+    )
+    if failure is not None:
+        return failure
     source_schema = dict(contract.source_schema)
     raw_offsets = source_schema.get("raw_to_plotted_vertical_offsets")
     annotation_offsets = source_schema.get("last_origin_curve_translate_annotations")
@@ -1818,32 +1817,21 @@ def _prepare_verified_ftir_otpu_binding(
             ),
         }
 
-    contracted_plots = sorted(
-        contract.plots,
-        key=lambda plot: (plot.layer_index, plot.plot_index),
-    )
+    contracted_plots = _sorted_contract_plots(contract)
     expected_datasets = [
         ("Book2_A", "Book2_B"),
         ("Book2_E", "Book2_F"),
         ("Book2_G", "Book2_H"),
     ]
-    actual_datasets = [
-        (str(plot.x_dataset), str(plot.y_dataset))
-        for plot in contracted_plots
-    ]
-    if (
-        len(contracted_plots) != 3
-        or contract.source_series_count != 3
-        or contract.graph_page != "Graph3"
-        or any(plot.layer_index != 1 for plot in contracted_plots)
-        or [plot.plot_index for plot in contracted_plots] != [1, 2, 3]
-        or [plot.source_series_index for plot in contracted_plots] != [1, 2, 3]
-        or actual_datasets != expected_datasets
+    if contract.graph_page != "Graph3" or not _validate_layer1_sequential_plots(
+        contract,
+        contracted_plots,
+        3,
+        expected_datasets=expected_datasets,
     ):
-        return {
-            "ok": False,
-            "message": "FTIR contract must contain ordered Book2 A/B, E/F, and G/H Graph3 plots.",
-        }
+        return _binding_failure(
+            "FTIR contract must contain ordered Book2 A/B, E/F, and G/H Graph3 plots."
+        )
 
     labels = tuple(str(value).strip() for value in product.legend_entries)
     if labels != VERIFIED_FTIR_SERIES_LABELS:
@@ -1876,23 +1864,20 @@ def _prepare_verified_ftir_otpu_binding(
         zip(((0, 1), (2, 3), (4, 5)), destination_pairs),
         start=1,
     ):
-        for row in rows:
-            x_value = _finite_numeric_value(row[source_x])
-            y_value = _finite_numeric_value(row[source_y])
-            if (x_value is None) != (y_value is None):
-                return {
-                    "ok": False,
-                    "message": f"FTIR source pair {pair_index} contains an unpaired X or Y value.",
-                }
+        unpaired = _check_unpaired_xy_rows(
+            rows,
+            source_x,
+            source_y,
+            error_message=f"FTIR source pair {pair_index} contains an unpaired X or Y value.",
+        )
+        if unpaired is not None:
+            return unpaired
         bounds = _paired_numeric_row_bounds(rows, source_x, source_y)
         if bounds is None or bounds[0] != 1:
-            return {
-                "ok": False,
-                "message": (
-                    f"FTIR source pair {pair_index} must contain one contiguous finite run "
-                    "followed only by blank tail rows."
-                ),
-            }
+            return _binding_failure(
+                f"FTIR source pair {pair_index} must contain one contiguous finite run "
+                "followed only by blank tail rows."
+            )
         row_from, row_to = bounds
         xy_ranges.append(
             {
@@ -1934,16 +1919,17 @@ def _prepare_verified_uvvis_otpu_binding(
 ) -> dict[str, object]:
     """Bind explicit DRS or Tauc pairs to the reviewed detached graph page."""
 
-    if product.product_key not in {"UV-vis DRS", "Tauc"}:
-        return {"ok": False, "message": "UV-vis OTPU binding received a different product."}
-    contracts = load_template_binding_contracts(contract_path)
     contract_key = "uv_vis_drs" if product.product_key == "UV-vis DRS" else "tauc"
-    contract = contracts.get(contract_key)
-    if contract is None or not contract.ready:
-        return {
-            "ok": False,
-            "message": f"The reviewed {product.product_key} template binding contract is unavailable.",
-        }
+    contract, failure = _load_verified_contract(
+        product,
+        {"UV-vis DRS", "Tauc"},
+        contract_key,
+        contract_path,
+        wrong_product_message="UV-vis OTPU binding received a different product.",
+        unavailable_message=f"The reviewed {product.product_key} template binding contract is unavailable.",
+    )
+    if failure is not None:
+        return failure
     source_schema = dict(contract.source_schema)
     expected_x_suffix = "_wavelength_nm" if product.product_key == "UV-vis DRS" else "_photon_energy_eV"
     expected_y_suffix = "_drs_signal" if product.product_key == "UV-vis DRS" else "_tauc_y_direct_candidate"
@@ -2018,36 +2004,24 @@ def _prepare_verified_uvvis_otpu_binding(
             ),
         }
 
-    reference_books: set[str] = set()
-    reference_sheets: set[int] = set()
+    refs, book_name, failure = _parse_single_sheet_plot_references(
+        contracted_plots,
+        invalid_mapping_message=f"{product.product_key} contract contains an invalid same-sheet X/Y mapping.",
+        single_sheet_message=f"{product.product_key} fixed template requires one reviewed workbook and worksheet.",
+    )
+    if failure is not None:
+        return failure
     xy_ranges: list[dict[str, object]] = []
-    for plot in contracted_plots:
-        x_reference = parse_origin_dataset_reference(str(plot.x_dataset))
-        y_reference = parse_origin_dataset_reference(str(plot.y_dataset))
-        if (
-            x_reference is None
-            or y_reference is None
-            or x_reference.book_name != y_reference.book_name
-            or x_reference.sheet_index != y_reference.sheet_index
-        ):
-            return {
-                "ok": False,
-                "message": f"{product.product_key} contract contains an invalid same-sheet X/Y mapping.",
-            }
-        reference_books.add(x_reference.book_name)
-        reference_sheets.add(x_reference.sheet_index)
+    for plot, (x_reference, y_reference) in zip(contracted_plots, refs):
         source_x_index, source_y_index = source_pairs[plot.source_series_index - 1]
         source_x_index -= 1
         source_y_index -= 1
         bounds = _paired_numeric_row_bounds(rows, source_x_index, source_y_index)
         if bounds is None or bounds[0] != 1:
-            return {
-                "ok": False,
-                "message": (
-                    f"{product.product_key} source series {plot.source_series_index} must contain "
-                    "one contiguous finite X/Y run followed only by a blank tail."
-                ),
-            }
+            return _binding_failure(
+                f"{product.product_key} source series {plot.source_series_index} must contain "
+                "one contiguous finite X/Y run followed only by a blank tail."
+            )
         row_from, row_to = bounds
         xy_ranges.append(
             {
@@ -2066,16 +2040,11 @@ def _prepare_verified_uvvis_otpu_binding(
                 "source_row_to": row_to,
             }
         )
-    if len(reference_books) != 1 or reference_sheets != {1}:
-        return {
-            "ok": False,
-            "message": f"{product.product_key} fixed template requires one reviewed workbook and worksheet.",
-        }
     return {
         "ok": True,
         "message": f"Processed {product.product_key} X/Y pairs match the reviewed OTPU binding contract.",
         "graph_page": contract.graph_page,
-        "book_name": next(iter(reference_books)),
+        "book_name": book_name,
         "plot_type": "line",
         "group_plots": False,
         "xy_ranges": xy_ranges,
