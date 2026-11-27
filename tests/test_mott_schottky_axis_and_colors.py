@@ -87,3 +87,10 @@ def test_series_past_the_reference_get_new_colours() -> None:
     assert len(set(colours)) == 7
     assert all(plot["style"]["symbol_shape"] == 20.0 for plot in extended["plots"])
     assert _with_distinct_extra_series_colors(reference, 5) is reference
+
+
+def test_mott_legend_position_follows_the_native_layout() -> None:
+    reference = {"layout_values": {"legend.x": -0.60, "legend.y": 17.8e8, "layer.y.to": 2.7e9}}
+    product = {"layout_values": {"legend.x": -0.90, "legend.y": 22.5e8, "layer.y.to": 2.7e9}}
+    adjusted = conformance._verified_otpu_conformance_reference("Mott-Schottky", reference, product)
+    assert adjusted["layout_values"] == {"legend.x": -0.90, "legend.y": 22.5e8, "layer.y.to": 2.7e9}

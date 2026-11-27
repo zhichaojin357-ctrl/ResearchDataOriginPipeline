@@ -1065,9 +1065,13 @@ def _save_reopen_and_audit_saved_graph(
         else _conformance_mod._copy_conformance_fields(
             reference_style_snapshot,
             product_style,
-            numeric_fields=_conformance_mod._DATA_DEPENDENT_LAYOUT_FIELDS,
+            numeric_fields=(
+                _conformance_mod._DATA_DEPENDENT_LAYOUT_FIELDS
+                if data_axis_policy.get("range_changed")
+                else ("legend.x", "legend.y")
+            ),
         )
-        if product.product_key == "Mott-Schottky" and data_axis_policy.get("range_changed")
+        if product.product_key == "Mott-Schottky"
         else reference_style_snapshot
     )
     conformance = _origin_conformance_mod.compare_style_snapshots(

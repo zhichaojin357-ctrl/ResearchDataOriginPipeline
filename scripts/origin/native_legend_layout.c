@@ -168,6 +168,26 @@ static int rdop_legend_box_clear(GraphPage& page, GraphLayer& owner,
             }
             if (deferred) continue;
             double show=0;
+            // Candidate fit guides drawn by the pipeline are straight lines;
+            // test the stroke itself, since a diagonal line's bounding box
+            // covers empty plot area the legend may legitimately occupy.
+            // Origin reports object names in upper case.
+            string folded_name=other_name;
+            folded_name.MakeLower();
+            if (folded_name.Find("rdop_mott_fit_")==0)
+            {
+                double lx0=NANUM, ly0=NANUM, lx1=NANUM, ly1=NANUM;
+                int gx0, gy0, gx1, gy1;
+                if (layer.LT_get_var(other_name+".show",&show) && show>0.5 &&
+                    layer.LT_get_var(other_name+".x1",&lx0) && layer.LT_get_var(other_name+".y1",&ly0) &&
+                    layer.LT_get_var(other_name+".x2",&lx1) && layer.LT_get_var(other_name+".y2",&ly1) &&
+                    lx0!=NANUM && ly0!=NANUM && lx1!=NANUM && ly1!=NANUM &&
+                    layer.WorldToPage(gx0,gy0,lx0,ly0) && layer.WorldToPage(gx1,gy1,lx1,ly1))
+                {
+                    if (rdop_legend_segment_hit(gx0,gy0,gx1,gy1,padded)) return 0;
+                    continue;
+                }
+            }
             // Existing annotations/axis titles are obstacles too, never moved.
             if (layer.IsShow(LAYER_CHECK_SHOW_LABELS) &&
                 layer.LT_get_var(other.GetName()+".show",&show) && show>0.5 &&

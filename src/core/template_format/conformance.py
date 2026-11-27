@@ -144,7 +144,15 @@ def _verified_otpu_conformance_reference(
             product_style,
             # Raman's Y range is fitted to the current spectra (reference bands);
             # the legend keeps its page position, so its axis-unit Y follows.
-            numeric_fields=("layer.y.from", "layer.y.to", "legend.y") if product_key == "Raman" else (),
+            # Mott-Schottky candidate guides follow the current data, and the
+            # native layout moves the legend off them when they cross it.
+            numeric_fields=(
+                ("layer.y.from", "layer.y.to", "legend.y")
+                if product_key == "Raman"
+                else ("legend.x", "legend.y")
+                if product_key == "Mott-Schottky"
+                else ()
+            ),
             string_fields=("legend.text$",),
         )
     if product_key not in {"EIS", "EPR"}:
