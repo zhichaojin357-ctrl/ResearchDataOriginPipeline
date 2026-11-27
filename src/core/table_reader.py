@@ -3,6 +3,7 @@ from __future__ import annotations
 import csv
 import re
 from dataclasses import dataclass
+from functools import lru_cache
 from math import isfinite
 from pathlib import Path
 
@@ -168,10 +169,18 @@ def _pick_column(columns: list[str], needles: list[str]) -> str | None:
 def _header_contains_needle(normalized_header: str, normalized_needle: str) -> bool:
     if not normalized_needle:
         return False
-    if re.fullmatch(r"[a-z0-9]", normalized_needle):
-        pattern = rf"(?<![a-z0-9]){re.escape(normalized_needle)}(?![a-z0-9])"
-        return re.search(pattern, normalized_header) is not None
+    if len(normalized_needle) == 1 and normalized_needle in _SINGLE_TOKEN_CHARS:
+        # A one-character needle must be a whole token, not a substring.
+        return _single_token_pattern(normalized_needle).search(normalized_header) is not None
     return normalized_needle in normalized_header
+
+
+_SINGLE_TOKEN_CHARS = frozenset("abcdefghijklmnopqrstuvwxyz0123456789")
+
+
+@lru_cache(maxsize=64)
+def _single_token_pattern(needle: str) -> "re.Pattern[str]":
+    return re.compile(rf"(?<![a-z0-9]){re.escape(needle)}(?![a-z0-9])")
 
 
 def _best_excel_frame(frames: dict[str, object]):
@@ -384,7 +393,12 @@ def _header_penalty(columns: list[str]) -> int:
 
 
 def _normalize_header(value: object) -> str:
-    text = str(value).casefold()
+    return _normalize_header_text(str(value))
+
+
+@lru_cache(maxsize=65536)
+def _normalize_header_text(value: str) -> str:
+    text = value.casefold()
     text = text.replace("μ", "u").replace("µ", "u").replace("θ", "theta")
     text = re.sub(r"[\[\]\(\),;:/\\_-]+", " ", text)
     return re.sub(r"\s+", " ", text).strip()
