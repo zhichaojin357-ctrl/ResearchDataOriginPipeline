@@ -44,7 +44,7 @@ PowerShell helper for all MT groups and each measured EIS record.
 - `src/core/xrd_jade.py`: memory-mapped Jade J7 XID/SID/RID reader, candidate peak matching, and bounded Top-K full-library screening.
 - `src/core/epr_jeol.py`: verified JEOL `cAcqu` decoder, data-only XLSX/metadata export, hash validation, and package transaction.
 - `src/core/epr_overlay.py`: verified EPR condition overlays, explicit output-root routing, package transaction, and optional Origin export.
-- `src/core/hplc_openlab.py`: Agilent OpenLab `.rslt/.dx/.rx` raw-data decode and verified Excel export workflow.
+- `src/core/hplc_openlab.py`: Agilent OpenLab `.rslt/.dx/.rx` raw-data decode and verified Excel export workflow (orchestration, extraction and the package commit); `src/core/hplc_analysis.py`: injection analysis pipeline. Their helpers live in `src/core/hplc/` (`sample_names.py`, `peak_matching.py`, `repeats.py`, `report_rows.py`, `openlab_xml.py`, `openlab_workbook.py`, `openlab_publish.py`).
 - `src/core/origin_governance.py`: Origin plotting governance and journal-ready report generation.
 - `src/core/readiness.py`: project readiness checks.
 - `src/core/validate.py`: configuration, dependency, output, safety, and Origin contract validation.
