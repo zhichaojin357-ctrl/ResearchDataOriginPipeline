@@ -98,19 +98,29 @@
 | XPS 原位回放的填充是灰黑渐变，参考是蓝/粉渐变 | 应用样式快照时，`set -c` 把 OTPU 自带的填充颜色重置成了自动色 | 回放前读取模板的填充色，只恢复被冲掉的那几项；结果与参考逐像素一致 |
 | XRD 回放图例线段两端是圆头，参考是平头 | 参考工程首行图例是一条单独画出的平头线段加文字；正式产品已按要求改用原生图例 | 只在回放中按绑定合同复原这组对象；结果与参考逐像素一致。正式产品继续使用原生图例，线段仍为圆头 |
 | XPS 异质结叠图的样品名显示成 `BiOBr□.□Cl□.□`，字体也不是 Arial | 标签用了 Unicode 下标字符，字体里没有这些字形；字体写死为编号 67，不同电脑上对应不同字体 | 下标改用 Origin 富文本 `\-(0.5)`，字体按名称取 Arial（与已审核的 XPS 模板一致）；PNG 与 600 dpi TIFF 均已实际查看 |
+| XPS 异质结叠图的线条、坐标轴和填充与已审核模板不同 | 旧渲染器每个组分画 16 层渐白色带；`set -lw` 和坐标轴 LabTalk 没有生效，线条和坐标轴都很细，也没有刻度 | 按同一组数据的已审核 XPS_non_in_situ 图对齐：3 pt 线、3 号粗细坐标轴（有主次刻度、无刻度值）、粗体富文本标签、不显示纵轴标题；填充改为与参考一致的"峰顶为组分原色、往基线逐渐加深"的渐变（从参考 600 dpi 图实测：色相不变、亮度降低约 0.23，16 层逼近，实测色差在几个 RGB 单位内） |
+| 真实数据的 BET 被拦下（`legend_bold_matches_exemplar`），图本身正确 | 上一轮为修 PL/FTIR/EIS，产品一侧改读解析后的图例文字；而 BET 参考图例的第 3–6 行是没有标记的链接 `%(3)`，粗体写在列名里，快照读不到，参考一侧因此被判为"非粗体" | 参考图例中无法从快照判断的链接行不再参与比较，只按明确标记的行判断；真实数据 BET（BOBC/CWO/BiCu）恢复 accepted |
+| Raman 换成新样品时曲线全部挤在底部，还残留参考样品的 900 cm⁻¹ 虚线，但仍判 accepted | 固定模板沿用参考图的绝对纵轴范围（−10000 至 60000），而参考数据是用户手工错开过的 | 从参考图自身数据反推出版式：原始强度不归一化，上层曲线整体上移，下层不动，中间曲线放在第二图层用独立纵轴。按参考图中三条曲线各占纵轴的比例，为当前数据计算纵轴范围和上移量；用参考数据计算时与原图一致（纵轴 −10000 至 60000，上移约 43806）。上移量写入元数据，处理后 CSV 保留原始值。真实 Origin 验证新样品 accepted |
+| 20260121 的 EIS 文件（Z60W 格式）因"表头没写单位"被拒绝 | 只认 `ZPlotW Data File` 标头，不认同一厂商的 `Z60W Data File` | 同一文件夹里每个 Z60W 文件与另存的带 Ω 标注的文件逐点完全相同（8 个样品，各 71 点），据此确认单位为 Ω，两种标头都按 Scribner 格式读取；没有任何厂商标头的文件仍必须写明单位。真实 Origin 出图 accepted |
+| 样品编号 `B3`、`B9` 在图例里被排成下标 B₃、B₉ | 单个元素符号加数字一律被当作化学式 | 单元素只对真实分子（O₂、N₂、Cl₂、S₈、C₆₀ 等）加下标；多元素化学式不受影响 |
+| `XPS_non_in_situ` 真实数据结合能错位与图例名不随配对更新 | 多表数据原按首表结合能网格直接对齐，遇 0.3 eV 位移产生错峰/NaN；分峰映射固定按列顺序而非高/低结合能；未优先读取配对 `legend_entries`（如 `BC` 未显示为 `BiCu-10`） | 增加 0.3 eV 错位结合能网格线性插值对齐与按数值高结合能在前分峰归位；按 `source_file` 优先匹配配对 `legend_entries`（旧表回退）并对计划元数据路径脱敏；补 3 项单测并通过真实 Origin（`BiCu-10` 164.98/159.68 eV、`BiOBr0.5Cl0.5` 164.68/159.38 eV）与看图验收 |
+| `Mott-Schottky` 真实数据误报 `legend_frame_matches_exemplar` | 参考模板 `Mott_Schottky.opju`/`.json` 的图例为白色边框（`borderColor=18`）+ 透明填充（`fillColor=-4`，`border=0/frame=0/fill=0`），视觉上无边框，而自适应无框图例为 `background=0, borderColor=-4, lineWidth=0`，旧校验仅认 `-4` 边框为透明 | 新增 `_legend_frame_effectively_invisible`（将“白边/零可见线宽 + 透明填充 + 无开启框线”同样视作视觉无边框），并在 `_legend_frame_matches_exemplar` 按可见性等价比对，保留真实有框差异阻断；补 3 项单测并通过 7 曲线真实 Origin `accepted` 与看图验收 |
+| `photocurrent` 真实数据报 `No collision-free native legend position is available` 及变范围轴标题偏移 | 参考模板预留约 30.2% 顶部留白，而通用坐标范围裁剪仅留约 6.9%，曲线占满四角导致原生图例无法避让；重居中横/纵轴标题时未重置 `attach=1` 导致标题脱离或丢失 | 新增 `_photocurrent_y_bounds`（同数据回放分支不变，换数据时按模板顶部留白比例提供 32%–55% 上边距）；重居中轴标题时显式设置 `xb.attach=1; yl.attach=1;`；补 3 项单测并通过 3 组真实 Origin 配对 `accepted` 与看图验收 |
+| `XRD` 正式产品路线图例字号/多行异常与 `oth-json` 验收失败 | `xrd_policies` 将自适应原生图例覆盖为 22 pt 粗体（模板为 26 pt 常规）且未同步 `legend.x/y` 到 `audit_numeric_values`；`objects_io` 把多行关联图例换行压成空格；`export_base` 在离线 `oth-json` 仍强载参考 OPJU；`tables_xrd` 未读配对 `legend_entries` 且无卡片时崩溃 | 保留原生关联图例规范，恢复 26 pt 常规字号与 `\r\n` 多行换行，同步 `audit_numeric_values` 图例坐标；支持配对 `legend_entries` 与无标准卡片回退；解除离线 `oth-json` 对参考 OPJU 的强制依赖（保留结构/样式/标准卡片读回门禁）；补 4 项单测并通过 3/4 样品真实 Origin `accepted` 与看图验收 |
 
 13 类固定模板同数据回放的终验结果：全部 `fresh_project_same_data_match`。其余 11 类的生成图与旧代码逐像素一致；XPS 原位和 XRD 由不一致变为与参考逐像素一致。
 
 ## 6. 遗留问题
 
-- **Raman 换成其他样品的数据**：参考工程的错开堆叠，来自人工预先偏移好的数据加上第二个图层，固定 OTPU 路线只能复现那一组样品。新样品放进原有分层的固定纵轴会被压扁，还会残留 900 cm⁻¹ 参考线；自适应路线对这组数据也会因为图例映射失败而出错。要解决，需要先由用户确认归一化和偏移规则。注意：这种情况下自动验收仍会判 accepted，必须人工看图。
-- **EIS 的 Z60W 文件**（例如 `20260121` 文件夹）：表头没有写单位，按原有规则拒绝处理。需要用户确认单位后才能放开。
-- **`xps-heterojunction-stacked` 旧子流程的版式**（与正式 XPS 模板路线无关）：横轴没有刻度数值；样品名压在基线和填充上；Bi 等部分图缺纵轴标题。本次只修了下标和字体，版式没有改。
-- BET、EPR、Mott-Schottky、XPS、XRD、光电流这 7 类没有现成的真实数据配对，产品路线只经过单元测试和同数据回放验证，没有用新样品数据跑过真实 Origin 产品。
+- Raman 只有恰好 3 条曲线时走固定模板路线（上述错开版式）；曲线数不是 3 时走自适应路线，该路线对 Raman 的图例映射仍会失败。
+- EIS 固定模板有 8 个曲线槽位，只有其中 3 个是可见的；配对里给 8 个文件时，只显示落在可见槽位的 3 条。
+- 经本次收尾后，BET、Mott-Schottky、XPS（非原位）、XRD（含标准卡片）、光电流以及 UV-vis DRS、FTIR、PL 均已用真实新样品数据跑通真实 Origin 产品并获 `accepted`；EPR 与 XPS（原位）尚无新增真实数据配对实测记录，仅经过单元测试与 13 类同数据回放验证。
 
 ## 7. 验证记录
 
-- 全量 `pytest`：1391 passed，3 skipped，69 subtests passed。
+- 收尾阶段全量 `pytest`（分支 `gemini/finish-real-data-20261127`，提交 `81f0975`）：`1416 passed, 3 skipped`（98.75 s）；新增针对 `XPS_non_in_situ`、`Mott-Schottky`、`photocurrent`、`XRD` 正式路线的回归单测。
+- 收尾真机 Origin 复验（`template-format-products --asset-only --with-origin --origin-workers 1`）：4 项修复类（`XPS_non_in_situ`、`Mott-Schottky`、`photocurrent`、`XRD`）及 4 项已通过类型非回归抽查（`UV-vis DRS` 使用 `bob.TXT`/`bvo.TXT`/`bv7.5%.TXT`、`FTIR`、`PL`、`BET`）共 8 个产品全部 `accepted`（`accepted_count=8, blocked_count=0, failed_count=0`，`visual_acceptance=True`，`label_audit_pass=True`），并经全部 8 张预览 PNG 实图查看确认无误。
+- 早前架构拆分阶段全量 `pytest`：1391 passed，3 skipped，69 subtests passed。
 - 真实 Origin，以架构拆分前的 `a7cd84f` 为基线：
   - 13 类同数据回放：13/13 `fresh_project_same_data_match`，52 张图逐像素一致；
   - 6 产品固定 OTPU 路线与自适应 OTH+JSON 路线：14 张图、28 个 CSV 全部一致，JSON 只差 Raman 阻断记录里 traceback 的文件名。
