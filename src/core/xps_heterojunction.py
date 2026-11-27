@@ -1849,15 +1849,15 @@ def _measured_signal_index(
         ),
         len(headers),
     )
+    # One conversion instead of one iloc row lookup per (column, row).
+    data_rows = frame.iloc[header_index + 2 :].to_numpy(dtype=object).tolist()
     for index, header in enumerate(headers):
         if index == binding_index or index in special_indices:
             continue
-        normalized = _normalize_cell(header)
         if not header.lower().startswith("unnamed"):
             continue
         values = []
-        for row_index in range(header_index + 2, len(frame.index)):
-            row = frame.iloc[row_index].tolist()
+        for row in data_rows:
             value = _to_float(row[index] if index < len(row) else None)
             if value is not None:
                 values.append(value)
