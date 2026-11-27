@@ -1194,6 +1194,62 @@ def _style_verified_photocurrent_post_plot(
     }
 
 
+def _fit_verified_epr_y_axis_to_plotted_traces(
+    operations: object,
+    graph_name: str,
+    product: ProductContext,
+    reference_style: dict[str, object],
+    *,
+    x_window: tuple[object, object],
+) -> dict[str, object]:
+    """Widen the reviewed EPR Y axis only when plotted traces leave it.
+
+    Baseline, smoothing and the stack offset are computed in Origin, so the
+    final plotted values are read back from the graph rather than the CSV.
+    """
+
+    from src.core import origin_style_assets as _origin_style_assets_mod
+
+    layout = reference_style.get("layout_values") if isinstance(reference_style, dict) else None
+    y_from = objects_io._snapshot_axis_value(layout, "layer.y.from")
+    y_to = objects_io._snapshot_axis_value(layout, "layer.y.to")
+    x_low = _finite_numeric_value(x_window[0])
+    x_high = _finite_numeric_value(x_window[1])
+    if y_from is None or y_to is None or y_to <= y_from or x_low is None or x_high is None:
+        return {"applied": False, "reason": "epr_axis_bounds_unavailable"}
+    snapshot = _origin_style_assets_mod.read_graph_data_snapshot(
+        operations,
+        graph_name,
+        source_label=product.origin_file.name,
+    )
+    y_values = [
+        y_value
+        for plot in snapshot.get("plots", [])
+        if isinstance(plot, dict) and int(plot.get("layer_index") or 1) == 1
+        for x_raw, y_raw in zip(plot.get("x_values") or [], plot.get("y_values") or [])
+        if (x_value := _finite_numeric_value(x_raw)) is not None
+        and min(x_low, x_high) <= x_value <= max(x_low, x_high)
+        and (y_value := _finite_numeric_value(y_raw)) is not None
+    ]
+    if not y_values:
+        return {"applied": False, "reason": "epr_plotted_traces_unavailable"}
+    low, high = min(y_values), max(y_values)
+    record = {"applied": True, "plotted_y_min": low, "plotted_y_max": high}
+    if y_from <= low and high <= y_to:
+        return {**record, "decision": "template_preserved", "range_changed": False, "y_min": y_from, "y_max": y_to}
+    pad = (high - low) * 0.05
+    new_from, new_to = min(y_from, low - pad), max(y_to, high + pad)
+    result = operations.set_axis_range(graph_name, y_min=new_from, y_max=new_to)
+    if not getattr(result, "ok", False):
+        return {"applied": False, "reason": getattr(result, "message", "set_axis_range_failed")}
+    centered = operations.run_labtalk(
+        f'win -a "{graph_name}"; yl.y=(layer.y.from+layer.y.to)/2; yl.attach=1;'
+    )
+    if not getattr(centered, "ok", False):
+        return {"applied": False, "reason": "epr_y_title_recentering_failed"}
+    return {**record, "decision": "widened_to_plotted_traces", "range_changed": True, "y_min": new_from, "y_max": new_to}
+
+
 def _style_verified_epr_pl_post_plot(
     operations: object,
     product: ProductContext,
@@ -1247,6 +1303,26 @@ def _style_verified_epr_pl_post_plot(
             "message": "Verified EPR current magnetic-field range could not be applied.",
             "axis_range_policy": axis_range_policy,
         }
+    y_range_policy = _fit_verified_epr_y_axis_to_plotted_traces(
+        operations,
+        graph_name,
+        product,
+        reference_style,
+        x_window=(axis_range_policy.get("x_min"), axis_range_policy.get("x_max")),
+    )
+    if not y_range_policy.get("applied"):
+        return {
+            "ok": False,
+            "message": "Verified EPR plotted traces could not be fitted inside the Y axis.",
+            "axis_range_policy": axis_range_policy,
+            "y_range_policy": y_range_policy,
+        }
+    axis_range_policy = {
+        **axis_range_policy,
+        "y_range_policy": y_range_policy,
+        # The magnetic-field range always follows the data; this flags the Y axis.
+        "range_changed": bool(y_range_policy.get("range_changed")),
+    }
     label_policy = spectroscopy_policies._update_verified_epr_label_objects(
         operations,
         graph_name,

@@ -161,8 +161,11 @@ def _verified_otpu_conformance_reference(
         )
     else:
         # EPR only permits the current magnetic-field range and the resulting
-        # horizontal-axis title coordinate to differ from its exact template.
+        # horizontal-axis title coordinate to differ from its exact template;
+        # the Y range and its recentred title only when traces left it.
         fields = ("layer.x.from", "layer.x.to", "xb.x", "xb.y")
+        if data_range_changed:
+            fields = (*fields, "layer.y.from", "layer.y.to", "yl.x", "yl.y")
     return _copy_conformance_fields(reference_style, product_style, numeric_fields=fields)
 
 

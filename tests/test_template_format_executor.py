@@ -1234,6 +1234,13 @@ def test_verified_epr_post_plot_order_is_otpu_then_oth_snapshot_axis_and_dl_labe
     monkeypatch.setattr("src.core.template_format.axis_ranges._apply_embedded_snapshot_data_axis_range", axis_apply)
     monkeypatch.setattr("src.core.template_format.spectroscopy_policies._update_verified_epr_label_objects", labels)
 
+    def y_axis(*_args: object, **kwargs: object) -> dict[str, object]:
+        assert kwargs == {"x_window": (324.0, 324.6)}
+        events.append("plotted_trace_y_axis")
+        return {"applied": True, "range_changed": False}
+
+    monkeypatch.setattr("src.core.template_format.otpu_workbook._fit_verified_epr_y_axis_to_plotted_traces", y_axis)
+
     result = _apply_verified_otpu_post_plot_style(
         StyleOps(),
         product,
@@ -1244,7 +1251,7 @@ def test_verified_epr_post_plot_order_is_otpu_then_oth_snapshot_axis_and_dl_labe
     )
 
     assert result["ok"] is True
-    assert events == ["oth", "snapshot", "current_data_axis", "dl_labels"]
+    assert events == ["oth", "snapshot", "current_data_axis", "plotted_trace_y_axis", "dl_labels"]
 
 
 def test_verified_epr_conformance_allows_only_current_x_range_and_x_title_position() -> None:
@@ -1266,6 +1273,9 @@ def test_verified_epr_conformance_allows_only_current_x_range_and_x_title_positi
         "xb.y": -820.0,
         "layer.y.to": 1300.0,
     }
+    # Only when plotted traces left the reviewed Y axis does its range follow them.
+    widened = _verified_otpu_conformance_reference("EPR", reference, product, data_range_changed=True)
+    assert widened["layout_values"]["layer.y.to"] == 1301.0
 
 
 def _write_verified_pl_contract(
