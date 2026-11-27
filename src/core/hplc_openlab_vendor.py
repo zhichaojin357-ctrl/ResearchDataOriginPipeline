@@ -22,6 +22,8 @@ _PROJECT_ROOT = Path(__file__).resolve().parents[2]
 _BUNDLED_RUNTIME_ROOT = _PROJECT_ROOT / "vendor" / "agilent_openlab_processing" / "2.5"
 _BUNDLED_RUNTIME_MANIFEST = _BUNDLED_RUNTIME_ROOT / "manifest.json"
 _LOCAL_RUNTIME_CACHE = _PROJECT_ROOT / ".local_vendor_runtime"
+_RUNTIME_CACHE_STAMP = ".bundle_cache_stamp.json"
+_RUNTIME_CACHE_METADATA_FILES = frozenset({".bundle_manifest.json", _RUNTIME_CACHE_STAMP})
 _REQUIRED_RUNTIME_FILES = (
     "Agilent.Chromatography.DataAnalysis.Processing.ProcessingServer.exe",
     "Agilent.Chromatography.DataAnalysis.Processing.ProcessingServices.dll",
@@ -66,43 +68,49 @@ class BundledOpenLabVendorAssets:
 
 
 def resolve_bundled_openlab_vendor_assets() -> BundledOpenLabVendorAssets:
-    """Verify and materialize the project-bundled OpenLab processing runtime.
+    """Return the extracted project-bundled OpenLab processing runtime.
 
     The checked-in runtime is one ZIP object plus a per-file SHA-256 manifest.
-    Extraction is confined to the ignored project-local runtime cache.  Every
-    archive member is allow-listed and hash-verified before the cache is used.
+    The ZIP is only read when the ignored project-local cache has to be built:
+    every member is allow-listed and hash-verified while it is extracted.  Once
+    a cache directory has been hash-verified it carries a stamp of each file's
+    size and modification time, so later runs check that stamp (a few
+    milliseconds) instead of re-hashing 140 MB.  Any change to the cache falls
+    back to the full per-file SHA-256 validation.
     """
     manifest = _read_bundled_runtime_manifest(_BUNDLED_RUNTIME_MANIFEST)
     archive_record = dict(manifest["archive"])
     archive_path = (_BUNDLED_RUNTIME_ROOT / str(archive_record["path"])).resolve()
     archive_sha256 = str(archive_record["sha256"])
-    if not archive_path.is_file():
-        raise FileNotFoundError(f"Bundled Agilent runtime archive is missing: {archive_path}")
-    if archive_path.stat().st_size != int(archive_record["size_bytes"]):
-        raise RuntimeError("Bundled Agilent runtime archive size does not match manifest")
-    if file_sha256(archive_path) != archive_sha256:
-        raise RuntimeError("Bundled Agilent runtime archive SHA-256 does not match manifest")
 
     cache_root = _LOCAL_RUNTIME_CACHE.resolve()
     cache_root.mkdir(parents=True, exist_ok=True)
     runtime_root = cache_root / f"agilent_openlab_processing_2_5_{archive_sha256[:12]}"
     if not runtime_root.exists():
+        _verify_bundled_archive(archive_path, archive_record)
         staging = Path(tempfile.mkdtemp(prefix=".agilent-openlab-extract-", dir=cache_root)).resolve()
         try:
             _extract_bundled_runtime(archive_path, staging, manifest)
+            _write_runtime_cache_stamp(staging, manifest)
             try:
                 os.replace(staging, runtime_root)
             except FileExistsError:
-                # Another caller populated the cache; validate its final payload below.
+                # Another caller populated the cache; its stamp is checked below.
                 pass
         finally:
             if staging.exists():
                 shutil.rmtree(staging)
-    _validate_extracted_runtime(runtime_root, manifest)
-    (runtime_root / ".bundle_manifest.json").write_text(
-        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
+    if not _runtime_cache_stamp_matches(runtime_root, manifest):
+        _validate_extracted_runtime(runtime_root, manifest)
+        _write_runtime_cache_stamp(runtime_root, manifest)
+    bundle_manifest_path = runtime_root / ".bundle_manifest.json"
+    bundle_manifest_text = json.dumps(manifest, ensure_ascii=False, indent=2) + "\n"
+    try:
+        current_bundle_manifest = bundle_manifest_path.read_text(encoding="utf-8")
+    except OSError:
+        current_bundle_manifest = None
+    if current_bundle_manifest != bundle_manifest_text:
+        bundle_manifest_path.write_text(bundle_manifest_text, encoding="utf-8")
 
     entrypoints = dict(manifest["entrypoints"])
     runtime_bin = runtime_root / "Bin"
@@ -210,15 +218,86 @@ def _extract_bundled_runtime(
         raise RuntimeError("Bundled Agilent archive did not contain the complete manifest payload")
 
 
+def _verify_bundled_archive(archive_path: Path, archive_record: dict[str, Any]) -> None:
+    if not archive_path.is_file():
+        raise FileNotFoundError(f"Bundled Agilent runtime archive is missing: {archive_path}")
+    if archive_path.stat().st_size != int(archive_record["size_bytes"]):
+        raise RuntimeError("Bundled Agilent runtime archive size does not match manifest")
+    if file_sha256(archive_path) != str(archive_record["sha256"]):
+        raise RuntimeError("Bundled Agilent runtime archive SHA-256 does not match manifest")
+
+
+def _payload_digest(manifest: dict[str, Any]) -> str:
+    rendered = json.dumps(manifest["payload"]["files"], sort_keys=True, ensure_ascii=False)
+    return hashlib.sha256(rendered.encode("utf-8")).hexdigest()
+
+
+def _scan_runtime_cache(runtime_root: Path) -> dict[str, list[int]]:
+    """Map each cached payload file to ``[size, mtime_ns]`` without following links."""
+    reparse_flag = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
+    files: dict[str, list[int]] = {}
+    pending = [runtime_root]
+    while pending:
+        directory = pending.pop()
+        with os.scandir(directory) as entries:
+            for entry in entries:
+                details = entry.stat(follow_symlinks=False)
+                if entry.is_symlink() or getattr(details, "st_file_attributes", 0) & reparse_flag:
+                    raise ValueError(f"Refusing OpenLab reparse point or symlink: {entry.path}")
+                if entry.is_dir(follow_symlinks=False):
+                    pending.append(Path(entry.path))
+                    continue
+                relative = Path(entry.path).relative_to(runtime_root).as_posix()
+                if relative not in _RUNTIME_CACHE_METADATA_FILES:
+                    files[relative] = [details.st_size, details.st_mtime_ns]
+    return files
+
+
+def _write_runtime_cache_stamp(runtime_root: Path, manifest: dict[str, Any]) -> None:
+    """Record the size and mtime of a runtime cache whose hashes were just verified."""
+    stamp = {
+        "schema_version": "1.0",
+        "archive_sha256": str(manifest["archive"]["sha256"]),
+        "payload_sha256": _payload_digest(manifest),
+        "files": _scan_runtime_cache(runtime_root),
+    }
+    (runtime_root / _RUNTIME_CACHE_STAMP).write_text(json.dumps(stamp, sort_keys=True), encoding="utf-8")
+
+
+def _runtime_cache_stamp_matches(runtime_root: Path, manifest: dict[str, Any]) -> bool:
+    try:
+        stamp = json.loads((runtime_root / _RUNTIME_CACHE_STAMP).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    if (
+        not isinstance(stamp, dict)
+        or stamp.get("archive_sha256") != str(manifest["archive"]["sha256"])
+        or stamp.get("payload_sha256") != _payload_digest(manifest)
+    ):
+        return False
+    expected_sizes = {path: int(record["size_bytes"]) for path, record in _runtime_records(manifest).items()}
+    recorded = stamp.get("files")
+    if not isinstance(recorded, dict) or set(recorded) != set(expected_sizes):
+        return False
+    if any(
+        not isinstance(value, list) or len(value) != 2 or value[0] != expected_sizes[path]
+        for path, value in recorded.items()
+    ):
+        return False
+    return _scan_runtime_cache(runtime_root) == recorded
+
+
 def _validate_extracted_runtime(runtime_root: Path, manifest: dict[str, Any]) -> None:
     runtime_root = runtime_root.resolve()
     records = _runtime_records(manifest)
     actual: set[str] = set()
     for path in runtime_root.rglob("*"):
         _assert_not_reparse_point(path)
-        if not path.is_file() or path.name == ".bundle_manifest.json":
+        if not path.is_file():
             continue
         relative = path.relative_to(runtime_root).as_posix()
+        if relative in _RUNTIME_CACHE_METADATA_FILES:
+            continue
         record = records.get(relative)
         if record is None:
             raise RuntimeError(f"Unexpected file in extracted Agilent runtime: {relative}")

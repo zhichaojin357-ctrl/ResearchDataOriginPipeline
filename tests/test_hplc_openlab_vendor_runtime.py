@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import shutil
 import zipfile
 from pathlib import Path
@@ -16,12 +17,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 BUNDLE_ROOT = PROJECT_ROOT / "vendor" / "agilent_openlab_processing" / "2.5"
 
 
-@pytest.mark.parametrize("cache_state", ["missing", "existing", "concurrent"])
-def test_bundled_runtime_validates_final_payload_once(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    cache_state: str,
-) -> None:
+def _write_synthetic_bundle(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict:
     bundle_root = tmp_path / "bundle"
     bundle_root.mkdir()
     archive_path = bundle_root / "runtime.zip"
@@ -49,13 +45,30 @@ def test_bundled_runtime_validates_final_payload_once(
     manifest_path = bundle_root / "manifest.json"
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
     cache_root = tmp_path / "runtime-cache"
-    runtime_root = cache_root / f"agilent_openlab_processing_2_5_{archive_sha256[:12]}"
     monkeypatch.setattr(vendor, "_BUNDLED_RUNTIME_ROOT", bundle_root)
     monkeypatch.setattr(vendor, "_BUNDLED_RUNTIME_MANIFEST", manifest_path)
     monkeypatch.setattr(vendor, "_LOCAL_RUNTIME_CACHE", cache_root)
-    if cache_state == "existing":
+    return {
+        "archive_path": archive_path,
+        "files": files,
+        "manifest": manifest,
+        "cache_root": cache_root,
+        "runtime_root": cache_root / f"agilent_openlab_processing_2_5_{archive_sha256[:12]}",
+    }
+
+
+@pytest.mark.parametrize("cache_state", ["missing", "existing_unstamped", "concurrent"])
+def test_bundled_runtime_is_hash_verified_once_then_reused(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    cache_state: str,
+) -> None:
+    bundle = _write_synthetic_bundle(tmp_path, monkeypatch)
+    runtime_root = bundle["runtime_root"]
+    manifest = bundle["manifest"]
+    if cache_state == "existing_unstamped":
         runtime_root.mkdir(parents=True)
-        vendor._extract_bundled_runtime(archive_path, runtime_root, manifest)
+        vendor._extract_bundled_runtime(bundle["archive_path"], runtime_root, manifest)
     elif cache_state == "concurrent":
         def concurrent_replace(staging: Path, destination: Path) -> None:
             shutil.copytree(staging, destination)
@@ -66,16 +79,69 @@ def test_bundled_runtime_validates_final_payload_once(
     with patch.object(vendor, "_validate_extracted_runtime", wraps=vendor._validate_extracted_runtime) as validate:
         assets = vendor.resolve_bundled_openlab_vendor_assets()
 
-    validate.assert_called_once_with(runtime_root, manifest)
-    assert assets.bridge_exe.read_bytes() == files["Bin/bridge.exe"]
-    assert assets.processing_method.read_bytes() == files["Methods/default.amx"]
+    # Extraction hash-verifies every member itself; only a cache that was
+    # never stamped needs the separate full validation.
+    assert validate.call_count == (1 if cache_state == "existing_unstamped" else 0)
+    assert assets.bridge_exe.read_bytes() == bundle["files"]["Bin/bridge.exe"]
+    assert assets.processing_method.read_bytes() == bundle["files"]["Methods/default.amx"]
     assert json.loads((runtime_root / ".bundle_manifest.json").read_text(encoding="utf-8")) == manifest
-    assert not list(cache_root.glob(".agilent-openlab-extract-*"))
+    assert (runtime_root / vendor._RUNTIME_CACHE_STAMP).is_file()
+    assert not list(bundle["cache_root"].glob(".agilent-openlab-extract-*"))
 
-    # Each later resolution still validates the current cache, including hashes.
+    # A stamped, unchanged cache is reused without hashing anything.
+    with patch.object(vendor, "file_sha256", side_effect=AssertionError("hashed on a cache hit")):
+        again = vendor.resolve_bundled_openlab_vendor_assets()
+    assert again.runtime_root == assets.runtime_root
+
+    # Any change to the cache falls back to the full SHA-256 validation.
     assets.bridge_exe.write_bytes(b"broken")
     with pytest.raises(RuntimeError, match="SHA-256 mismatch"):
         vendor.resolve_bundled_openlab_vendor_assets()
+
+
+def test_extracted_runtime_is_used_without_the_archive(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    bundle = _write_synthetic_bundle(tmp_path, monkeypatch)
+    first = vendor.resolve_bundled_openlab_vendor_assets()
+    bundle["archive_path"].unlink()
+
+    second = vendor.resolve_bundled_openlab_vendor_assets()
+
+    assert second.runtime_root == first.runtime_root
+    assert second.bridge_exe.read_bytes() == bundle["files"]["Bin/bridge.exe"]
+
+
+@pytest.mark.parametrize("change", ["extra_file", "missing_file", "touched_file"])
+def test_runtime_cache_stamp_detects_structural_changes(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    change: str,
+) -> None:
+    bundle = _write_synthetic_bundle(tmp_path, monkeypatch)
+    assets = vendor.resolve_bundled_openlab_vendor_assets()
+    runtime_root = bundle["runtime_root"]
+    expected: str | None
+    if change == "extra_file":
+        (runtime_root / "Bin" / "injected.dll").write_bytes(b"x")
+        expected = "Unexpected file"
+    elif change == "missing_file":
+        assets.processing_method.unlink()
+        expected = "incomplete"
+    else:
+        stat_result = assets.bridge_exe.stat()
+        os.utime(assets.bridge_exe, ns=(stat_result.st_atime_ns, stat_result.st_mtime_ns + 1_000_000_000))
+        expected = None
+
+    assert not vendor._runtime_cache_stamp_matches(runtime_root, bundle["manifest"])
+    if expected is None:
+        # Same bytes, new mtime: full validation passes and refreshes the stamp.
+        vendor.resolve_bundled_openlab_vendor_assets()
+        assert vendor._runtime_cache_stamp_matches(runtime_root, bundle["manifest"])
+    else:
+        with pytest.raises(RuntimeError, match=expected):
+            vendor.resolve_bundled_openlab_vendor_assets()
 
 
 def test_bundled_openlab_archive_matches_per_file_manifest() -> None:
@@ -93,6 +159,15 @@ def test_bundled_openlab_archive_matches_per_file_manifest() -> None:
     assert "Bin/OpenLabServicesHarness.exe" not in records
 
 
+def test_bundled_openlab_archive_members_match_manifest() -> None:
+    manifest = json.loads((BUNDLE_ROOT / "manifest.json").read_text(encoding="utf-8"))
+    records = {item["path"]: int(item["size_bytes"]) for item in manifest["payload"]["files"]}
+    with zipfile.ZipFile(BUNDLE_ROOT / manifest["archive"]["path"]) as archive:
+        members = {item.filename: item.file_size for item in archive.infolist() if not item.is_dir()}
+
+    assert members == records
+
+
 def test_bundled_openlab_runtime_extracts_to_hash_keyed_cache(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -107,6 +182,7 @@ def test_bundled_openlab_runtime_extracts_to_hash_keyed_cache(
     assert assets.processing_method.is_file()
     assert (assets.runtime_bin / "Agilent.Chromatography.DataAnalysis.Processing.ProcessingServer.exe").is_file()
     assert assets.manifest["bundled_archive_validation"]["bridge_report_success"] is True
+    assert vendor._runtime_cache_stamp_matches(assets.runtime_root, assets.manifest)
 
 
 @pytest.mark.parametrize("unsafe_path", ["../outside.dll", r"..\outside.dll", "C:outside.dll"])
