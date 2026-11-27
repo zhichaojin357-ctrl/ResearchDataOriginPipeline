@@ -1105,8 +1105,8 @@ def test_verified_epr_export_validates_the_csv_reread_after_origin_transform(
         path.write_bytes(b"tif")
         return {"ok": True, "evidence": {}}
 
-    monkeypatch.setattr("src.core.template_format_executor._populate_verified_otpu_workbook", populate)
-    monkeypatch.setattr("src.core.template_format_executor._apply_verified_otpu_post_plot_style", lambda *_args, **_kwargs: {"ok": True})
+    monkeypatch.setattr("src.core.template_format.otpu_workbook._populate_verified_otpu_workbook", populate)
+    monkeypatch.setattr("src.core.template_format.otpu_workbook._apply_verified_otpu_post_plot_style", lambda *_args, **_kwargs: {"ok": True})
     monkeypatch.setattr("src.core.template_format.objects_io._refresh_graph_for_export", lambda *_args, **_kwargs: {"applied": True})
     monkeypatch.setattr("src.origin.style_mimic.read_graph_style_snapshot", lambda *_args, **_kwargs: OpjuStyleSnapshot("product", "extracted", graph_page="EPR0601FULL"))
     monkeypatch.setattr("src.origin.conformance.compare_style_snapshots", lambda *_args, **_kwargs: SimpleNamespace(to_dict=lambda: {"status": "pass"}))

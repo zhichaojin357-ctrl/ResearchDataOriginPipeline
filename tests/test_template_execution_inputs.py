@@ -41,6 +41,8 @@ def test_png_metadata_cleanup_preserves_exact_pixels(tmp_path: Path, mode: str) 
 
 
 def test_processed_table_and_binding_refresh_after_owned_transform(tmp_path: Path, monkeypatch) -> None:
+    from src.core.template_format import otpu_binding
+
     path = tmp_path / "processed.csv"
     path.write_text("X,Y\n1,2\n", encoding="utf-8")
     product = SimpleNamespace(product_key="BET", processed_data=path)
@@ -60,7 +62,7 @@ def test_processed_table_and_binding_refresh_after_owned_transform(tmp_path: Pat
         return {"ok": True, "current_y": rows[0][1]}
 
     monkeypatch.setattr(Path, "open", track_open)
-    monkeypatch.setattr(executor, "_prepare_verified_bet_otpu_binding", prepare)
+    monkeypatch.setattr(otpu_binding, "_prepare_verified_bet_otpu_binding", prepare)
     with template_inputs.template_input_scope():
         for _ in range(2):
             headers, rows = executor._read_processed_csv(path)
@@ -92,6 +94,8 @@ def test_binding_contract_load_is_scoped_to_one_product(tmp_path: Path, monkeypa
 
 
 def test_failed_export_does_not_reuse_inputs_in_next_job(tmp_path: Path, monkeypatch) -> None:
+    from src.core.template_format import export_base
+
     processed = tmp_path / "processed.csv"
     snapshot = tmp_path / "snapshot.json"
     processed.write_text("X,Y\n1,2\n", encoding="utf-8")
@@ -105,7 +109,7 @@ def test_failed_export_does_not_reuse_inputs_in_next_job(tmp_path: Path, monkeyp
             raise ValueError("Origin export failed after preparation")
         return {"ok": True, "y": rows[0][1], "snapshot": style}
 
-    monkeypatch.setattr(executor, "_export_template_base_product_with_origin_impl", export)
+    monkeypatch.setattr(export_base, "_export_template_base_product_with_origin_impl", export)
     with pytest.raises(ValueError, match="Origin export failed"):
         executor.export_template_base_product_with_origin(product, object())
     assert template_inputs.current_template_inputs() is None
