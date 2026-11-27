@@ -84,8 +84,9 @@ TASK_SUBDIRS = (
 MAX_COMPONENTS_PER_SAMPLE_FOR_PLOT = 4
 MAX_CU_COMPONENTS_PER_SAMPLE_FOR_PLOT = 5
 MAX_PEAK_LABELS_PER_SAMPLE = 2
-# One type-9 fill per component, as in the reviewed XPS_non_in_situ graph.
-COMPONENT_GRADIENT_LEVELS = 1
+# Bands per component that reproduce the reviewed graph's gradient fill
+# (light component colour at the peak, darker towards the baseline).
+COMPONENT_GRADIENT_LEVELS = 16
 XPS_STACKED_PALETTE = (16777216, 28471808, 8421504, 16818150, 16777216, 24354304, 8421504, 27752908)
 COMPONENT_COLORS = ("#7CB7D8", "#D99AD8", "#F2B885", "#9DCB8E", "#B7A1DE", "#E89E9E")
 SAMPLE_DISPLAY_NAMES = {
@@ -1025,9 +1026,26 @@ def hex_to_rgb(value):
     return tuple(int(value[i:i+2], 16) for i in (0, 2, 4))
 
 
-def blend_to_white(hex_color, fraction):
-    r, g, b = hex_to_rgb(hex_color)
-    return tuple(int(255 - (255 - channel) * fraction) for channel in (r, g, b))
+# Gradient of the reviewed XPS_non_in_situ fills, measured from its 600 dpi
+# export: the component colour at the peak, the same hue and saturation
+# about 0.23 darker in lightness at the baseline, along this depth profile.
+GRADIENT_LIGHTNESS_DROP = 0.23
+GRADIENT_PROFILE = ((0.0, 0.0), (0.25, 0.124), (0.5, 0.39), (0.75, 0.71), (1.0, 1.0))
+
+
+def gradient_rgb(hex_color, level, levels):
+    import colorsys
+
+    r, g, b = (channel / 255.0 for channel in hex_to_rgb(hex_color))
+    hue, lightness, saturation = colorsys.rgb_to_hls(r, g, b)
+    depth = min(1.0, max(0.0, 1.0 - (level - 0.5) / levels))
+    drop = 1.0
+    for (t0, f0), (t1, f1) in zip(GRADIENT_PROFILE, GRADIENT_PROFILE[1:]):
+        if depth <= t1:
+            drop = f0 + (f1 - f0) * (depth - t0) / (t1 - t0)
+            break
+    shaded = colorsys.hls_to_rgb(hue, max(0.0, lightness - GRADIENT_LIGHTNESS_DROP * drop), saturation)
+    return tuple(int(round(channel * 255)) for channel in shaded)
 
 
 def color_cmd(rgb):
@@ -1115,8 +1133,7 @@ try:
             color_match = re.search(r"color (\\d+)", series_label)
             color_index = int(color_match.group(1)) if color_match else component_index
             base = payload["component_colors"][(color_index - 1) % len(payload["component_colors"])]
-            fraction = max(0.14, level / payload["gradient_levels"])
-            rgb = blend_to_white(base, fraction)
+            rgb = gradient_rgb(base, level, payload["gradient_levels"])
             color_value = ocolor(rgb)
             plot.set_cmd("-wp 0", "-c " + color_cmd(rgb))
             plot.set_fill_area(above=color_value, type=9, below=color_value)

@@ -173,10 +173,7 @@ def test_cu2p_plot_keeps_five_components_with_one_reviewed_fill_each(tmp_path: P
     bc_component_lines = [header for header in headers if header.startswith("BC component") and header.endswith(" line")]
     assert len(cwo_component_lines) == 5
     assert len(bc_component_lines) == 5
-    # One type-9 fill (plus its white lower edge) per component, as in the
-    # reviewed XPS_non_in_situ graph.
-    assert sum("fill upper 1" in header for header in headers) == 10
-    assert not any("fill upper 2" in header for header in headers)
+    assert any("fill upper 16" in header for header in headers)
     assert cwo_component_lines[0].split(" color ", 1)[1].split(" ", 1)[0] == bc_component_lines[0].split(" color ", 1)[1].split(" ", 1)[0]
 
 
@@ -1365,3 +1362,29 @@ def test_generated_xps_labels_use_bold_rich_text_and_reviewed_axes(tmp_path: Pat
     assert namespace["text"] == r"\b(Bi 4f7/2)" + "\n" + r"\b(159.68 eV)"
     assert "layer.x.ticks=10; layer.y.ticks=10; layer.x.showLabels=0" in script
     assert '"-wp 3"' in script and "-lw " not in script
+
+
+def test_generated_gradient_matches_the_reviewed_fill_colours(tmp_path: Path) -> None:
+    plot_csv = tmp_path / "plot.csv"
+    plot_csv.write_text("binding_energy_eV,CWO measured,BC measured\n1,2,3\n", encoding="utf-8")
+    record = XpsFitRecord(
+        sample="CWO", element="Cu", region="Cu2p", source_file=tmp_path / "CWO.xlsx", sheet_name="Cu2p",
+        raw_label="measured", background_label="Backgnd.", envelope_label="Envelope", residual_label=None,
+        component_labels=["c1"],
+        data=[{"binding_energy_eV": 1.0, "raw_intensity": 2.0, "background": 0.5, "envelope": 1.5, "c1": 0.8}],
+    )
+    script = _build_direct_origin_xps_script(
+        XpsComparison("XPS_Cu_CWO_vs_BC_stacked", "Cu", "CWO", "BC", record, record),
+        plot_csv, tmp_path / "out.opju", tmp_path / "out.png", tmp_path / "life.json", "Graph1", [],
+    )
+    start = script.index("def hex_to_rgb(")
+    end = script.index("def color_cmd(")
+    namespace: dict[str, object] = {}
+    exec(script[start:end], namespace)
+    gradient = namespace["gradient_rgb"]
+    # Reviewed 600 dpi export: #F2B885 is (242,182,131) at the peak and
+    # (231,124,33) at the baseline.
+    top = gradient("#F2B885", 16, 16)
+    bottom = gradient("#F2B885", 1, 16)
+    assert all(abs(a - b) <= 4 for a, b in zip(top, (242, 182, 131)))
+    assert all(abs(a - b) <= 6 for a, b in zip(bottom, (231, 124, 33)))
