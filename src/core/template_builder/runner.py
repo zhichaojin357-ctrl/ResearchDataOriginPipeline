@@ -102,6 +102,127 @@ def run_template_product_builder_all_types(
     f_drive_root = local_style_root if options.asset_only else (options.f_drive_template_root or Path("F:/") / "\u8bfe\u9898" / "LL" / "\u68c0\u6d4b")
     xps_reference_root = local_style_root if options.asset_only else (options.xps_reference_template_root or roots.get("workspace_xps_reference") or (project_root.parent / "xps\u53c2\u8003\u56fe\u50cf"))
     xps_non_in_situ_root = None if options.asset_only else options.xps_non_in_situ_template_root
+    candidates, template_source_root, external_reference_candidates = _collect_template_candidates(
+        project_root,
+        options,
+        pairings_by_key,
+        target_types,
+        use_project_style_assets_only=use_project_style_assets_only,
+        f_drive_root=f_drive_root,
+        xps_reference_root=xps_reference_root,
+        xps_non_in_situ_root=xps_non_in_situ_root,
+    )
+    layout = create_run_output_layout(
+        project_root,
+        scope=options.run_scope,
+        command=options.command_name,
+        mode=("asset_only_with_origin" if options.with_origin else "asset_only_no_origin")
+        if options.asset_only
+        else ("with_origin" if options.with_origin else "no_origin"),
+        input_paths=(
+            [options.pairing_path, template_source_root]
+            if options.asset_only
+            else [options.pairing_path, template_source_root, xps_reference_root]
+        )
+        + explicit_jade_database_dirs
+        + ([options.style_replay_report] if options.style_replay_report else []),
+        timestamp=timestamp,
+        no_origin=not options.with_origin,
+        dry_run=False,
+        output_base=output_root / "runs",
+    )
+    for product_key in target_types:
+        _helpers_mod._ensure_template_type_dirs(_helpers_mod._template_type_root(layout.root, product_key, compact=options.compact_output), compact=options.compact_output)
+    selections, external_reference_selections = _validate_and_select_templates(
+        project_root,
+        options,
+        layout,
+        target_types,
+        candidates,
+        external_reference_candidates,
+        template_source_root,
+        template_validator,
+    )
+
+    user_config = load_user_plot_style(project_root, options.user_style_path)
+    if options.global_style_override:
+        user_config = _discovery_mod._merge_global_style_override(user_config, options.global_style_override)
+    exporter = origin_exporter or (lambda product, style: _origin_export_mod.export_template_product_with_origin(product, style))
+    products: list[dict[str, object]] = []
+    failures: list[dict[str, str]] = []
+    uvvis_cache: _models_mod.UvvisProcessedCache = {}
+
+    # Phase 1: prepare every product's data in order (shared UV-vis cache).
+    entries: list[dict[str, object]] = [
+        _prepare_template_entry(
+            layout,
+            options,
+            product_key,
+            selections,
+            external_reference_selections,
+            first_pairings,
+            remaining_pairings,
+            origin_style_mode=origin_style_mode,
+            uvvis_cache=uvvis_cache,
+            user_config=user_config,
+        )
+        for product_key in target_types
+    ]
+
+    # Phase 2: Origin export.  Products are independent, so they may run on
+    # parallel task-owned Origin processes; results keep the input order.
+    exportable = [entry for entry in entries if "product" in entry]
+    if options.with_origin and exportable:
+        outcomes = run_origin_jobs(
+            [
+                (lambda entry=entry: exporter(entry["product"], entry["style"]))
+                for entry in exportable
+            ],
+            max_workers=(
+                options.origin_workers
+                if options.origin_workers > 0
+                else auto_origin_workers(len(exportable))
+            ),
+        )
+        for entry, outcome in zip(exportable, outcomes):
+            if isinstance(outcome, Exception):
+                entry["error"] = str(outcome)
+            else:
+                entry["export_status"] = outcome
+
+    # Phase 3: acceptance, metadata and reports in the original product order.
+    for entry in entries:
+        products.append(_finalize_template_entry(layout, options, entry, failures))
+
+    label_audit = _reports_mod._write_template_no_label_audit(layout.root)
+    products = [_acceptance_mod._with_label_audit_status(product, label_audit) for product in products]
+    template_preview_audit = _reports_mod._write_template_preview_comparison(
+        layout.root,
+        products,
+        label_audit=label_audit,
+        style_replay_evidence=style_replay_evidence,
+    )
+    skipped = _skipped_template_types(options, roots)
+    _reports_mod._write_template_run_reports(layout.root, products, failures, selections, label_audit, template_preview_audit, skipped, target_types=target_types)
+    if options.compact_output:
+        _helpers_mod._cleanup_compact_transient_dirs(layout.root)
+    if options.cleanup_empty_run_layout_dirs:
+        _helpers_mod._cleanup_empty_run_layout_dirs(layout)
+    return _template_run_result(layout, options, products, failures, skipped, label_audit, template_preview_audit)
+
+
+def _collect_template_candidates(
+    project_root: Path,
+    options: _models_mod.TemplateProductBuilderOptions,
+    pairings_by_key: dict[str, TargetPairing],
+    target_types: tuple[str, ...],
+    *,
+    use_project_style_assets_only: bool,
+    f_drive_root: Path,
+    xps_reference_root: Path,
+    xps_non_in_situ_root: Path | None,
+) -> tuple[list[_models_mod.TemplateCandidate], Path, list[_models_mod.TemplateCandidate]]:
+    """Template candidates to validate, the root they come from, and external reference candidates."""
     opju_paths: list[Path] | None = None
     xps_reference_paths: list[Path] | None = None
     xps_non_in_situ_paths: list[Path] | None = None
@@ -147,27 +268,20 @@ def run_template_product_builder_all_types(
             xps_reference_templates_for_all_xps=options.xps_reference_templates_for_all_xps,
             xps_templates_from_reference_only=options.xps_templates_from_reference_only,
         )
-    layout = create_run_output_layout(
-        project_root,
-        scope=options.run_scope,
-        command=options.command_name,
-        mode=("asset_only_with_origin" if options.with_origin else "asset_only_no_origin")
-        if options.asset_only
-        else ("with_origin" if options.with_origin else "no_origin"),
-        input_paths=(
-            [options.pairing_path, template_source_root]
-            if options.asset_only
-            else [options.pairing_path, template_source_root, xps_reference_root]
-        )
-        + explicit_jade_database_dirs
-        + ([options.style_replay_report] if options.style_replay_report else []),
-        timestamp=timestamp,
-        no_origin=not options.with_origin,
-        dry_run=False,
-        output_base=output_root / "runs",
-    )
-    for product_key in target_types:
-        _helpers_mod._ensure_template_type_dirs(_helpers_mod._template_type_root(layout.root, product_key, compact=options.compact_output), compact=options.compact_output)
+    return candidates, template_source_root, external_reference_candidates
+
+
+def _validate_and_select_templates(
+    project_root: Path,
+    options: _models_mod.TemplateProductBuilderOptions,
+    layout: object,
+    target_types: tuple[str, ...],
+    candidates: list[_models_mod.TemplateCandidate],
+    external_reference_candidates: list[_models_mod.TemplateCandidate],
+    template_source_root: Path,
+    template_validator: Callable[[list[_models_mod.TemplateCandidate], Path], list[_models_mod.TemplateCandidate]] | None,
+) -> tuple[dict[str, object], dict[str, object]]:
+    """Validate candidates, select one template per type and write the selection reports."""
     validator = template_validator or _discovery_mod.validate_template_candidates
     max_validation_per_type = len(candidates) if options.exemplar_driven else 5
     if candidates:
@@ -218,182 +332,160 @@ def run_template_product_builder_all_types(
             external_reference_selections,
             target_types=target_types,
         )
+    return selections, external_reference_selections
 
-    user_config = load_user_plot_style(project_root, options.user_style_path)
-    if options.global_style_override:
-        user_config = _discovery_mod._merge_global_style_override(user_config, options.global_style_override)
-    exporter = origin_exporter or (lambda product, style: _origin_export_mod.export_template_product_with_origin(product, style))
-    products: list[dict[str, object]] = []
-    failures: list[dict[str, str]] = []
-    uvvis_cache: _models_mod.UvvisProcessedCache = {}
 
-    # Phase 1: prepare every product's data in order (shared UV-vis cache).
-    entries: list[dict[str, object]] = []
-    for product_key in target_types:
-        selection = selections[product_key]
-        if selection.status != "selected" or selection.selected is None:
-            entries.append({"record": _acceptance_mod._blocked_product_record(
-                layout.root,
-                product_key,
-                selection,
-                compact=options.compact_output,
-                asset_only=options.asset_only,
-            )})
-            continue
-        pairing = first_pairings.get(product_key) or remaining_pairings.get(product_key)
-        if pairing is None:
-            entries.append({"record": _acceptance_mod._blocked_product_record(
-                layout.root,
-                product_key,
-                selection,
-                reason="No reviewed real-data pairing found.",
-                compact=options.compact_output,
-                asset_only=options.asset_only,
-            )})
-            continue
-        try:
-            product, extra = _plans_mod.prepare_template_product(
-                layout.root,
-                pairing,
-                selection.selected,
-                slug_version=options.product_slug_version,
-                eis_strict_semicircle_branch=options.eis_strict_semicircle_branch,
-                xps_smooth_gradient_fill=options.xps_smooth_gradient_fill,
-                compact_output=options.compact_output,
-                origin_style_mode=origin_style_mode,
-                uvvis_cache=uvvis_cache,
-            )
-            active_template = _discovery_mod._select_template_xps_template_for_product(product, selection)
-            if active_template.path != selection.selected.path:
-                reference_dir = "reference_opju" if active_template.path.suffix.casefold() in {".opju", ".opj"} else "format_assets"
-                product = replace(
-                    product,
-                    reference_opju_copy=_copy_reference(active_template.path, product.type_root / reference_dir),
-                )
-            if active_template.path != selection.selected.path or active_template.graph_page != selection.selected.graph_page:
-                extra["template"] = _helpers_mod._candidate_to_dict(active_template)
-            external_reference = _discovery_mod._select_external_reference_template(product, external_reference_selections)
-            if external_reference is not None:
-                external_reference_source = _discovery_mod._external_reference_source_path(external_reference)
-                product = replace(
-                    product,
-                    external_reference_opju=external_reference_source,
-                    external_reference_graph=external_reference.graph_page,
-                    external_reference_source=external_reference.source,
-                )
-                external_reference_payload = _helpers_mod._candidate_to_dict(external_reference)
-                external_reference_payload["scan_copy"] = _relative_to_run(layout.root, external_reference_source)
-                extra["external_reference_template"] = external_reference_payload
-            elif options.external_reference_preview_comparison:
-                if product.reference_preview_png.exists():
-                    product.reference_preview_png.unlink()
-                extra["external_reference_template"] = {
-                    "status": "missing_external_reference",
-                    "reason": "No validated F-drive/reference OPJU was selected for direct reference preview export.",
-                }
-            style = resolve_user_plot_style(product_key, exemplar=active_template.metadata.get("snapshot"), user_config=user_config)
-        except Exception as exc:
-            entries.append({"product_key": product_key, "selection": selection, "error": str(exc)})
-            continue
-        entries.append({
-            "product_key": product_key,
-            "selection": selection,
-            "product": product,
-            "extra": extra,
-            "active_template": active_template,
-            "style": style,
-        })
-
-    # Phase 2: Origin export.  Products are independent, so they may run on
-    # parallel task-owned Origin processes; results keep the input order.
-    exportable = [entry for entry in entries if "product" in entry]
-    if options.with_origin and exportable:
-        outcomes = run_origin_jobs(
-            [
-                (lambda entry=entry: exporter(entry["product"], entry["style"]))
-                for entry in exportable
-            ],
-            max_workers=(
-                options.origin_workers
-                if options.origin_workers > 0
-                else auto_origin_workers(len(exportable))
-            ),
+def _prepare_template_entry(
+    layout: object,
+    options: _models_mod.TemplateProductBuilderOptions,
+    product_key: str,
+    selections: dict[str, object],
+    external_reference_selections: dict[str, object],
+    first_pairings: dict[str, TargetPairing],
+    remaining_pairings: dict[str, TargetPairing],
+    *,
+    origin_style_mode: str,
+    uvvis_cache: _models_mod.UvvisProcessedCache,
+    user_config: object,
+) -> dict[str, object]:
+    """Phase 1 for one product: a blocked record, a preparation error, or the prepared product."""
+    selection = selections[product_key]
+    if selection.status != "selected" or selection.selected is None:
+        return {"record": _acceptance_mod._blocked_product_record(
+            layout.root,
+            product_key,
+            selection,
+            compact=options.compact_output,
+            asset_only=options.asset_only,
+        )}
+    pairing = first_pairings.get(product_key) or remaining_pairings.get(product_key)
+    if pairing is None:
+        return {"record": _acceptance_mod._blocked_product_record(
+            layout.root,
+            product_key,
+            selection,
+            reason="No reviewed real-data pairing found.",
+            compact=options.compact_output,
+            asset_only=options.asset_only,
+        )}
+    try:
+        product, extra = _plans_mod.prepare_template_product(
+            layout.root,
+            pairing,
+            selection.selected,
+            slug_version=options.product_slug_version,
+            eis_strict_semicircle_branch=options.eis_strict_semicircle_branch,
+            xps_smooth_gradient_fill=options.xps_smooth_gradient_fill,
+            compact_output=options.compact_output,
+            origin_style_mode=origin_style_mode,
+            uvvis_cache=uvvis_cache,
         )
-        for entry, outcome in zip(exportable, outcomes):
-            if isinstance(outcome, Exception):
-                entry["error"] = str(outcome)
-            else:
-                entry["export_status"] = outcome
-
-    # Phase 3: acceptance, metadata and reports in the original product order.
-    for entry in entries:
-        if "record" in entry:
-            products.append(entry["record"])
-            continue
-        product_key = str(entry["product_key"])
-        selection = entry["selection"]
-        try:
-            if "error" in entry:
-                raise RuntimeError(str(entry["error"]))
-            product = entry["product"]
-            extra = entry["extra"]
-            active_template = entry["active_template"]
-            style = entry["style"]
-            export_status: dict[str, object] = entry.get("export_status") or {
-                "ok": False,
-                "message": "Origin export skipped",
-            }
-            acceptance = _acceptance_mod._build_template_acceptance(product, export_status, active_template, extra)
-            metadata = _acceptance_mod._write_template_product_metadata(
-                layout.root,
+        active_template = _discovery_mod._select_template_xps_template_for_product(product, selection)
+        if active_template.path != selection.selected.path:
+            reference_dir = "reference_opju" if active_template.path.suffix.casefold() in {".opju", ".opj"} else "format_assets"
+            product = replace(
                 product,
-                export_status,
-                style,
-                extra,
-                active_template,
-                acceptance,
-                asset_only=options.asset_only,
+                reference_opju_copy=_copy_reference(active_template.path, product.type_root / reference_dir),
             )
-            report = _acceptance_mod._write_template_per_type_report(layout.root, product, export_status, style, extra, active_template, acceptance)
-            products.append(
-                _acceptance_mod._template_product_summary(
-                    layout.root,
-                    product,
-                    export_status,
-                    metadata,
-                    report,
-                    active_template,
-                    acceptance,
-                    asset_only=options.asset_only,
-                )
+        if active_template.path != selection.selected.path or active_template.graph_page != selection.selected.graph_page:
+            extra["template"] = _helpers_mod._candidate_to_dict(active_template)
+        external_reference = _discovery_mod._select_external_reference_template(product, external_reference_selections)
+        if external_reference is not None:
+            external_reference_source = _discovery_mod._external_reference_source_path(external_reference)
+            product = replace(
+                product,
+                external_reference_opju=external_reference_source,
+                external_reference_graph=external_reference.graph_page,
+                external_reference_source=external_reference.source,
             )
-        except Exception as exc:
-            failures.append({"product_key": product_key, "message": str(exc)})
-            products.append(
-                _acceptance_mod._failed_product_record(
-                    layout.root,
-                    product_key,
-                    selection,
-                    str(exc),
-                    compact=options.compact_output,
-                    asset_only=options.asset_only,
-                )
-            )
+            external_reference_payload = _helpers_mod._candidate_to_dict(external_reference)
+            external_reference_payload["scan_copy"] = _relative_to_run(layout.root, external_reference_source)
+            extra["external_reference_template"] = external_reference_payload
+        elif options.external_reference_preview_comparison:
+            if product.reference_preview_png.exists():
+                product.reference_preview_png.unlink()
+            extra["external_reference_template"] = {
+                "status": "missing_external_reference",
+                "reason": "No validated F-drive/reference OPJU was selected for direct reference preview export.",
+            }
+        style = resolve_user_plot_style(product_key, exemplar=active_template.metadata.get("snapshot"), user_config=user_config)
+    except Exception as exc:
+        return {"product_key": product_key, "selection": selection, "error": str(exc)}
+    return {
+        "product_key": product_key,
+        "selection": selection,
+        "product": product,
+        "extra": extra,
+        "active_template": active_template,
+        "style": style,
+    }
 
-    label_audit = _reports_mod._write_template_no_label_audit(layout.root)
-    products = [_acceptance_mod._with_label_audit_status(product, label_audit) for product in products]
-    template_preview_audit = _reports_mod._write_template_preview_comparison(
-        layout.root,
-        products,
-        label_audit=label_audit,
-        style_replay_evidence=style_replay_evidence,
-    )
-    skipped = _skipped_template_types(options, roots)
-    _reports_mod._write_template_run_reports(layout.root, products, failures, selections, label_audit, template_preview_audit, skipped, target_types=target_types)
-    if options.compact_output:
-        _helpers_mod._cleanup_compact_transient_dirs(layout.root)
-    if options.cleanup_empty_run_layout_dirs:
-        _helpers_mod._cleanup_empty_run_layout_dirs(layout)
+
+def _finalize_template_entry(
+    layout: object,
+    options: _models_mod.TemplateProductBuilderOptions,
+    entry: dict[str, object],
+    failures: list[dict[str, str]],
+) -> dict[str, object]:
+    """Phase 3 for one product: acceptance, metadata, report and its summary record."""
+    if "record" in entry:
+        return entry["record"]
+    product_key = str(entry["product_key"])
+    selection = entry["selection"]
+    try:
+        if "error" in entry:
+            raise RuntimeError(str(entry["error"]))
+        product = entry["product"]
+        extra = entry["extra"]
+        active_template = entry["active_template"]
+        style = entry["style"]
+        export_status: dict[str, object] = entry.get("export_status") or {
+            "ok": False,
+            "message": "Origin export skipped",
+        }
+        acceptance = _acceptance_mod._build_template_acceptance(product, export_status, active_template, extra)
+        metadata = _acceptance_mod._write_template_product_metadata(
+            layout.root,
+            product,
+            export_status,
+            style,
+            extra,
+            active_template,
+            acceptance,
+            asset_only=options.asset_only,
+        )
+        report = _acceptance_mod._write_template_per_type_report(layout.root, product, export_status, style, extra, active_template, acceptance)
+        return _acceptance_mod._template_product_summary(
+            layout.root,
+            product,
+            export_status,
+            metadata,
+            report,
+            active_template,
+            acceptance,
+            asset_only=options.asset_only,
+        )
+    except Exception as exc:
+        failures.append({"product_key": product_key, "message": str(exc)})
+        return _acceptance_mod._failed_product_record(
+            layout.root,
+            product_key,
+            selection,
+            str(exc),
+            compact=options.compact_output,
+            asset_only=options.asset_only,
+        )
+
+
+def _template_run_result(
+    layout: object,
+    options: _models_mod.TemplateProductBuilderOptions,
+    products: list[dict[str, object]],
+    failures: list[dict[str, str]],
+    skipped: object,
+    label_audit: dict[str, object],
+    template_preview_audit: dict[str, object],
+) -> dict[str, object]:
     return {
         "run_root": str(layout.root),
         "products": products,
@@ -416,6 +508,7 @@ def run_template_product_builder_all_types(
             "compact_output": bool(options.compact_output),
         },
     }
+
 
 
 def _repair_exemplar_driven_pairings(
