@@ -561,12 +561,80 @@ def _atomic_replace(source: Path, target: Path) -> None:
     os.replace(source, target)
 
 
+@dataclass(frozen=True)
+class _ResultSetGrouping:
+    members: dict[str, list[dict[str, Any]]]
+    keys: list[str]
+    ids: dict[str, str]
+    raw_sheet_names: dict[str, str]
+
+
 def extract_hplc_openlab_dataset(input_root: Path, since: date) -> dict[str, Any]:
     """Return workbook-ready raw signals, vendor peak results, and provenance."""
+    dx_paths = _discover_openlab_dx_files(input_root)
+    selected, skipped_before_cutoff = _collect_openlab_injections(input_root, dx_paths, since)
+    grouping = _group_injections_by_result_set(selected)
+    peaks = _assign_injection_ids_and_collect_peaks(selected, grouping)
+    result_sets, raw_index, raw_sheets = _build_result_sets_and_raw_sheets(grouping)
+
+    for injection in selected:
+        injection.pop("_acquisition_sort", None)
+        injection.pop("_result_set_key", None)
+
+    summary = _build_openlab_summary(
+        since=since,
+        source_dx_count=len(dx_paths),
+        skipped_before_cutoff=skipped_before_cutoff,
+        selected=selected,
+        result_sets=result_sets,
+        peaks=peaks,
+        raw_index=raw_index,
+    )
+    return _assemble_openlab_dataset(
+        input_root=input_root,
+        since=since,
+        summary=summary,
+        result_sets=result_sets,
+        selected=selected,
+        peaks=peaks,
+        raw_index=raw_index,
+        raw_sheets=raw_sheets,
+    )
+
+
+def _discover_openlab_dx_files(input_root: Path) -> list[Path]:
     dx_paths = sorted(input_root.rglob("*.dx"), key=lambda path: str(path).casefold())
     if not dx_paths:
         raise FileNotFoundError(f"No Agilent OpenLab .dx files found under: {input_root}")
+    return dx_paths
 
+
+def _probe_dx_acquisition(
+    dx_path: Path,
+    context_cache: dict[Path, dict[str, Any]],
+) -> tuple[dict[str, Any], datetime, str]:
+    result_set_dir = dx_path.parent.resolve()
+    if result_set_dir not in context_cache:
+        context_cache[result_set_dir] = _parse_result_set_context(result_set_dir)
+    context = context_cache[result_set_dir]
+    # Selected files are fully CRC-checked by decode_agilent_dx below.
+    # The cutoff probe only needs the two required XML members, which
+    # are validated as they are read.
+    metadata_probe = read_agilent_dx_metadata(dx_path, verify_members=False)
+    raw_metadata = dict(metadata_probe.get("metadata") or {})
+    raw_file_info = context["injections_by_raw_file"].get(dx_path.name, {})
+    acquisition, acquisition_source = _resolve_acquisition_datetime(
+        raw_metadata=raw_metadata,
+        raw_file_info=raw_file_info,
+    )
+    return context, acquisition, acquisition_source
+
+
+def _collect_openlab_injections(
+    input_root: Path,
+    dx_paths: list[Path],
+    since: date,
+) -> tuple[list[dict[str, Any]], int]:
     selected: list[dict[str, Any]] = []
     skipped_before_cutoff = 0
     discovery_errors: list[dict[str, str]] = []
@@ -574,20 +642,7 @@ def extract_hplc_openlab_dataset(input_root: Path, since: date) -> dict[str, Any
 
     for dx_path in dx_paths:
         try:
-            result_set_dir = dx_path.parent.resolve()
-            if result_set_dir not in context_cache:
-                context_cache[result_set_dir] = _parse_result_set_context(result_set_dir)
-            context = context_cache[result_set_dir]
-            # Selected files are fully CRC-checked by decode_agilent_dx below.
-            # The cutoff probe only needs the two required XML members, which
-            # are validated as they are read.
-            metadata_probe = read_agilent_dx_metadata(dx_path, verify_members=False)
-            raw_metadata = dict(metadata_probe.get("metadata") or {})
-            raw_file_info = context["injections_by_raw_file"].get(dx_path.name, {})
-            acquisition, acquisition_source = _resolve_acquisition_datetime(
-                raw_metadata=raw_metadata,
-                raw_file_info=raw_file_info,
-            )
+            context, acquisition, acquisition_source = _probe_dx_acquisition(dx_path, context_cache)
         except Exception as exc:
             discovery_errors.append(
                 {
@@ -630,7 +685,10 @@ def extract_hplc_openlab_dataset(input_root: Path, since: date) -> dict[str, Any
         )
     if not selected:
         raise ValueError(f"No OpenLab acquisitions on or after {since.isoformat()} were found")
+    return selected, skipped_before_cutoff
 
+
+def _group_injections_by_result_set(selected: list[dict[str, Any]]) -> _ResultSetGrouping:
     selected.sort(key=lambda item: (item["_acquisition_sort"], item["source_relative"].casefold()))
     result_set_members: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for item in selected:
@@ -641,16 +699,25 @@ def extract_hplc_openlab_dataset(input_root: Path, since: date) -> dict[str, Any
     )
     result_set_ids = {key: f"R{index:02d}" for index, key in enumerate(result_set_keys, start=1)}
     raw_sheet_names = {key: f"Raw_{result_set_ids[key]}" for key in result_set_keys}
+    return _ResultSetGrouping(
+        members=result_set_members,
+        keys=result_set_keys,
+        ids=result_set_ids,
+        raw_sheet_names=raw_sheet_names,
+    )
 
+
+def _assign_injection_ids_and_collect_peaks(
+    selected: list[dict[str, Any]],
+    grouping: _ResultSetGrouping,
+) -> list[dict[str, Any]]:
     peaks: list[dict[str, Any]] = []
-    raw_index: list[dict[str, Any]] = []
-    raw_sheets: list[dict[str, Any]] = []
     for index, injection in enumerate(selected, start=1):
         injection_id = f"I{index:03d}"
         result_set_key = injection["_result_set_key"]
         injection["injection_id"] = injection_id
-        injection["result_set_id"] = result_set_ids[result_set_key]
-        injection["raw_sheet"] = raw_sheet_names[result_set_key]
+        injection["result_set_id"] = grouping.ids[result_set_key]
+        injection["raw_sheet"] = grouping.raw_sheet_names[result_set_key]
         for peak in injection.pop("_peaks"):
             peak.update(
                 {
@@ -667,66 +734,83 @@ def extract_hplc_openlab_dataset(input_root: Path, since: date) -> dict[str, Any
                 }
             )
             peaks.append(peak)
+    peaks.sort(key=lambda item: (item["injection_id"], item["signal_name"], item["peak_ordinal"]))
+    return peaks
 
+
+def _append_injection_signal_columns(
+    injection: dict[str, Any],
+    raw_sheet: str,
+    columns: list[dict[str, Any]],
+    raw_index: list[dict[str, Any]],
+) -> None:
+    time_columns: list[str] = []
+    signal_columns: list[str] = []
+    for signal_number, signal in enumerate(injection.pop("_signals"), start=1):
+        raw_key = injection["injection_id"]
+        if len(injection["signal_names"]) > 1:
+            raw_key = f"{raw_key}_S{signal_number:02d}"
+        time_column_index = len(columns) * 2 + 1
+        signal_column_index = time_column_index + 1
+        time_column = _excel_column(time_column_index)
+        signal_column = _excel_column(signal_column_index)
+        time_columns.append(time_column)
+        signal_columns.append(signal_column)
+        columns.append(
+            {
+                "signal_key": raw_key,
+                "injection_id": injection["injection_id"],
+                "signal_name": signal["name"],
+                "time_header": f"{raw_key}_Time_min",
+                "signal_header": f"{raw_key}_{signal['name']}_{signal['unit'] or 'signal'}",
+                "time": signal["time"],
+                "signal": signal["signal"],
+            }
+        )
+        raw_index.append(
+            {
+                "raw_sheet": raw_sheet,
+                "time_column": time_column,
+                "signal_column": signal_column,
+                "signal_key": raw_key,
+                "injection_id": injection["injection_id"],
+                "result_set_id": injection["result_set_id"],
+                "acquisition_local": injection["acquisition_local"],
+                "sample_name": injection["sample_name"],
+                "vial_position": injection["vial_position"],
+                "raw_file": injection["raw_file"],
+                "signal_name": signal["name"],
+                "detector": signal["detector"],
+                "wavelength_nm": signal["wavelength_nm"],
+                "unit": signal["unit"],
+                "point_count": signal["point_count"],
+                "time_start_min": signal["time_start_min"],
+                "time_end_min": signal["time_end_min"],
+                "source_sha256": injection["source_sha256"],
+            }
+        )
+    injection["time_columns"] = ",".join(time_columns)
+    injection["signal_columns"] = ",".join(signal_columns)
+
+
+def _build_result_sets_and_raw_sheets(
+    grouping: _ResultSetGrouping,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
+    raw_index: list[dict[str, Any]] = []
+    raw_sheets: list[dict[str, Any]] = []
     result_sets: list[dict[str, Any]] = []
-    for result_set_key in result_set_keys:
-        members = result_set_members[result_set_key]
-        raw_sheet = raw_sheet_names[result_set_key]
+    for result_set_key in grouping.keys:
+        members = grouping.members[result_set_key]
+        raw_sheet = grouping.raw_sheet_names[result_set_key]
         columns: list[dict[str, Any]] = []
         for injection in members:
-            time_columns: list[str] = []
-            signal_columns: list[str] = []
-            for signal_number, signal in enumerate(injection.pop("_signals"), start=1):
-                raw_key = injection["injection_id"]
-                if len(injection["signal_names"]) > 1:
-                    raw_key = f"{raw_key}_S{signal_number:02d}"
-                time_column_index = len(columns) * 2 + 1
-                signal_column_index = time_column_index + 1
-                time_column = _excel_column(time_column_index)
-                signal_column = _excel_column(signal_column_index)
-                time_columns.append(time_column)
-                signal_columns.append(signal_column)
-                columns.append(
-                    {
-                        "signal_key": raw_key,
-                        "injection_id": injection["injection_id"],
-                        "signal_name": signal["name"],
-                        "time_header": f"{raw_key}_Time_min",
-                        "signal_header": f"{raw_key}_{signal['name']}_{signal['unit'] or 'signal'}",
-                        "time": signal["time"],
-                        "signal": signal["signal"],
-                    }
-                )
-                raw_index.append(
-                    {
-                        "raw_sheet": raw_sheet,
-                        "time_column": time_column,
-                        "signal_column": signal_column,
-                        "signal_key": raw_key,
-                        "injection_id": injection["injection_id"],
-                        "result_set_id": injection["result_set_id"],
-                        "acquisition_local": injection["acquisition_local"],
-                        "sample_name": injection["sample_name"],
-                        "vial_position": injection["vial_position"],
-                        "raw_file": injection["raw_file"],
-                        "signal_name": signal["name"],
-                        "detector": signal["detector"],
-                        "wavelength_nm": signal["wavelength_nm"],
-                        "unit": signal["unit"],
-                        "point_count": signal["point_count"],
-                        "time_start_min": signal["time_start_min"],
-                        "time_end_min": signal["time_end_min"],
-                        "source_sha256": injection["source_sha256"],
-                    }
-                )
-            injection["time_columns"] = ",".join(time_columns)
-            injection["signal_columns"] = ",".join(signal_columns)
+            _append_injection_signal_columns(injection, raw_sheet, columns, raw_index)
 
         first = members[0]
         last = members[-1]
         result_sets.append(
             {
-                "result_set_id": result_set_ids[result_set_key],
+                "result_set_id": grouping.ids[result_set_key],
                 "batch_folder": first["batch_folder"],
                 "result_set_folder": first["result_set_folder"],
                 "raw_sheet": raw_sheet,
@@ -754,22 +838,29 @@ def extract_hplc_openlab_dataset(input_root: Path, since: date) -> dict[str, Any
         raw_sheets.append(
             {
                 "name": raw_sheet,
-                "result_set_id": result_set_ids[result_set_key],
+                "result_set_id": grouping.ids[result_set_key],
                 "batch_folder": first["batch_folder"],
                 "result_set_folder": first["result_set_folder"],
                 "columns": columns,
             }
         )
+    return result_sets, raw_index, raw_sheets
 
-    for injection in selected:
-        injection.pop("_acquisition_sort", None)
-        injection.pop("_result_set_key", None)
 
-    peaks.sort(key=lambda item: (item["injection_id"], item["signal_name"], item["peak_ordinal"]))
+def _build_openlab_summary(
+    *,
+    since: date,
+    source_dx_count: int,
+    skipped_before_cutoff: int,
+    selected: list[dict[str, Any]],
+    result_sets: list[dict[str, Any]],
+    peaks: list[dict[str, Any]],
+    raw_index: list[dict[str, Any]],
+) -> dict[str, Any]:
     selected_dates = sorted({item["acquisition_local"][:10] for item in selected})
-    summary = {
+    return {
         "cutoff_date": since.isoformat(),
-        "source_dx_count": len(dx_paths),
+        "source_dx_count": source_dx_count,
         "skipped_before_cutoff": skipped_before_cutoff,
         "selected_injection_count": len(selected),
         "result_set_count": len(result_sets),
@@ -782,6 +873,19 @@ def extract_hplc_openlab_dataset(input_root: Path, since: date) -> dict[str, Any
         "all_times_strictly_increasing": all(item["time_monotonic"] for item in selected),
         "all_signals_finite": all(item["signal_finite"] for item in selected),
     }
+
+
+def _assemble_openlab_dataset(
+    *,
+    input_root: Path,
+    since: date,
+    summary: dict[str, Any],
+    result_sets: list[dict[str, Any]],
+    selected: list[dict[str, Any]],
+    peaks: list[dict[str, Any]],
+    raw_index: list[dict[str, Any]],
+    raw_sheets: list[dict[str, Any]],
+) -> dict[str, Any]:
     return {
         "schema_version": "1.0",
         "data_type": OPENLAB_DATA_TYPE,
