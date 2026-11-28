@@ -966,40 +966,8 @@ def _comparison_x_axis_range(comparison: XpsComparison, fallback_x_values: list[
     return data_max, data_min
 
 
-def _build_direct_origin_xps_script(
-    comparison: XpsComparison,
-    plot_csv: Path,
-    origin_file: Path,
-    preview_png: Path,
-    lifecycle_file: Path,
-    page_name: str,
-    peak_details: list[dict[str, Any]],
-) -> str:
-    header, x_values, (y_min, y_max) = _csv_plot_inputs(plot_csv)
-    x_from, x_to = _comparison_x_axis_range(comparison, x_values)
-    x_span = abs(x_from - x_to)
-    y_pad = max((y_max - y_min) * 0.28, 0.28)
-    payload = {
-        "plot_csv": str(plot_csv),
-        "origin_file": str(origin_file),
-        "preview_png": str(preview_png),
-        "origin_lifecycle_path": str(lifecycle_file),
-        "page_name": page_name,
-        "worksheet_name": _safe_origin_page_name(f"{comparison.name}_Data"),
-        "series_labels": header[1:],
-        "x_from": x_from,
-        "x_to": x_to,
-        "x_step": _nice_step(x_span),
-        "y_from": y_min - y_pad,
-        "y_to": y_max + y_pad,
-        "peaks": peak_details,
-        "component_colors": COMPONENT_COLORS,
-        "gradient_levels": COMPONENT_GRADIENT_LEVELS,
-        "sample_name_map": {
-            sample: _origin_rich_sample_name(_display_sample_name(sample))
-            for sample in (comparison.sample_a, comparison.sample_b)
-        },
-    }
+def _xps_script_header_block(payload: dict[str, Any]) -> str:
+    """Imports and the JSON payload literal of the renderer script."""
     return f"""from __future__ import annotations
 
 import csv
@@ -1011,7 +979,12 @@ from src.origin.operations import ExternalOriginLaunch
 
 payload = json.loads({json.dumps(json.dumps(payload, ensure_ascii=False))})
 
+"""
 
+
+def _xps_script_helper_defs_block() -> str:
+    """Static helper functions (CSV reading, gradient colours, label style, lifecycle writer)."""
+    return f"""
 def to_float(value):
     if value == "" or value is None:
         return None
@@ -1091,7 +1064,12 @@ def write_origin_lifecycle(lifecycle):
         json.dump(lifecycle, handle, ensure_ascii=False, indent=2)
 
 
-origin_lifecycle = {{
+"""
+
+
+def _xps_script_launch_and_data_block() -> str:
+    """Lifecycle record, Origin launch and worksheet loading."""
+    return f"""origin_lifecycle = {{
     "baseline_origin_pids": [],
     "owned_origin_pids": [],
     "ownership_ambiguous": False,
@@ -1128,7 +1106,12 @@ try:
         axis = "X" if index == 0 else "Y"
         wks.from_list(index, values, lname=label, axis=axis)
 
-    graph = op.new_graph(payload["page_name"])
+"""
+
+
+def _xps_script_layer_plots_block() -> str:
+    """Graph creation and per-series plot styling."""
+    return f"""    graph = op.new_graph(payload["page_name"])
     graph.name = payload["page_name"]
     layer = graph[0]
     plots = []
@@ -1167,7 +1150,12 @@ try:
             plot.color = "#000000"
             plot.set_cmd("-wp 3")
 
-    layer.rescale()
+"""
+
+
+def _xps_script_axes_block() -> str:
+    """Axis scaling, titles, ticks and legend removal."""
+    return f"""    layer.rescale()
     for prop, value in (
         ("x.from", payload["x_from"]),
         ("x.to", payload["x_to"]),
@@ -1202,7 +1190,12 @@ try:
         except Exception:
             pass
 
-    x_min, x_max = min(payload["x_from"], payload["x_to"]), max(payload["x_from"], payload["x_to"])
+"""
+
+
+def _xps_script_labels_block() -> str:
+    """Sample-name and peak-annotation labels."""
+    return f"""    x_min, x_max = min(payload["x_from"], payload["x_to"]), max(payload["x_from"], payload["x_to"])
     y_min, y_max = min(payload["y_from"], payload["y_to"]), max(payload["y_from"], payload["y_to"])
     y_span = y_max - y_min
     sample_order = []
@@ -1240,13 +1233,23 @@ try:
                 label.set_float("x1", label_x)
                 label.set_float("y1", y)
                 set_label_style(label, 16, 1)
-    op.lt_exec("page.width=6432; page.height=4923; layer.left=17.89; layer.top=11.6; layer.width=68.19; layer.height=71.81;")
+"""
+
+
+def _xps_script_export_block() -> str:
+    """Page layout, project save and PNG export."""
+    return f"""    op.lt_exec("page.width=6432; page.height=4923; layer.left=17.89; layer.top=11.6; layer.width=68.19; layer.height=71.81;")
     if not op.save(payload["origin_file"]):
         raise RuntimeError("failed to save Origin project")
     exported_png = graph.save_fig(payload["preview_png"], type="png", replace=True, width=2400)
     if not exported_png:
         raise RuntimeError("failed to export PNG")
-finally:
+"""
+
+
+def _xps_script_finalize_block() -> str:
+    """Origin exit and lifecycle finalization (finally clause)."""
+    return f"""finally:
     exit_error = ""
     try:
         op.exit()
@@ -1280,6 +1283,52 @@ finally:
             + "; ".join(details)
         )
 """
+
+
+def _build_direct_origin_xps_script(
+    comparison: XpsComparison,
+    plot_csv: Path,
+    origin_file: Path,
+    preview_png: Path,
+    lifecycle_file: Path,
+    page_name: str,
+    peak_details: list[dict[str, Any]],
+) -> str:
+    header, x_values, (y_min, y_max) = _csv_plot_inputs(plot_csv)
+    x_from, x_to = _comparison_x_axis_range(comparison, x_values)
+    x_span = abs(x_from - x_to)
+    y_pad = max((y_max - y_min) * 0.28, 0.28)
+    payload = {
+        "plot_csv": str(plot_csv),
+        "origin_file": str(origin_file),
+        "preview_png": str(preview_png),
+        "origin_lifecycle_path": str(lifecycle_file),
+        "page_name": page_name,
+        "worksheet_name": _safe_origin_page_name(f"{comparison.name}_Data"),
+        "series_labels": header[1:],
+        "x_from": x_from,
+        "x_to": x_to,
+        "x_step": _nice_step(x_span),
+        "y_from": y_min - y_pad,
+        "y_to": y_max + y_pad,
+        "peaks": peak_details,
+        "component_colors": COMPONENT_COLORS,
+        "gradient_levels": COMPONENT_GRADIENT_LEVELS,
+        "sample_name_map": {
+            sample: _origin_rich_sample_name(_display_sample_name(sample))
+            for sample in (comparison.sample_a, comparison.sample_b)
+        },
+    }
+    return (
+        _xps_script_header_block(payload)
+        + _xps_script_helper_defs_block()
+        + _xps_script_launch_and_data_block()
+        + _xps_script_layer_plots_block()
+        + _xps_script_axes_block()
+        + _xps_script_labels_block()
+        + _xps_script_export_block()
+        + _xps_script_finalize_block()
+    )
 
 
 def _stacked_plot_rows(comparison: XpsComparison) -> tuple[list[str], list[list[float | None]]]:
