@@ -247,323 +247,20 @@ def _export_template_base_product_with_origin_impl(
                     runtime_generated_debug=runtime_generated_debug,
                     preserve_exemplar_style=preserve_exemplar_style,
                 )
-            if not runtime_reference.is_file():
-                return {"ok": False, "message": "Template OPJU copy was not available.", "template_format_plan": plan.to_dict()}
-
-            exemplar_snapshot = _origin_style_mimic_mod.extract_style_snapshot(operations, runtime_reference)
-            exemplar_style = exemplar_snapshot.to_dict()
-            graph_name = str(exemplar_snapshot.graph_page or "")
-            if not graph_name:
-                return {
-                    "ok": False,
-                    "message": "No graph page was available in the template OPJU copy.",
-                    "template_format_plan": plan.to_dict(),
-                    "exemplar_style": exemplar_style,
-                }
-            plan = build_template_format_plan(
-                product.product_key,
-                opju_path=runtime_reference,
-                graph_page=graph_name,
-                reference_preview_png=runtime_reference_png,
-                product_preview_png=runtime_preview_png,
-                curve_line_width_pt=style.line_width_pt,
-                axis_title_bold=style.font_bold,
-            )
-            operations.export_graph(graph_name, runtime_reference_png, "png", dpi=style.export_dpi)
-            operations.export_graph(graph_name, runtime_template_debug, "png", dpi=style.export_dpi)
-            operations.new_project()
-            exemplar_snapshot = _origin_style_mimic_mod.extract_style_snapshot(operations, runtime_reference)
-            exemplar_style = exemplar_snapshot.to_dict()
-            graph_name = str(exemplar_snapshot.graph_page or graph_name)
-            reference_data_snapshot = (
-                _origin_style_assets_mod.read_graph_data_snapshot(
-                    operations,
-                    graph_name,
-                    source_label=runtime_reference.name,
-                )
-                if preserve_exemplar_style
-                else {}
-            )
-            try:
-                replacement = apply_template_base_data_replacement(
-                    operations,
-                    product,
-                    graph_name,
-                )
-            except Exception as exc:
-                if not preserve_exemplar_style and objects_io._can_use_template_snapshot_fallback(product):
-                    replacement_failure = {
-                        "ok": False,
-                        "message": scrub_output_text(str(exc), output_root=product.type_root.parent),
-                        "traceback": scrub_output_text(traceback.format_exc(), output_root=product.type_root.parent),
-                    }
-                    return _export_template_snapshot_fallback_product_with_origin(
-                        operations,
-                        product,
-                        style,
-                        plan,
-                        exemplar_snapshot,
-                        replacement_failure,
-                        runtime_origin=runtime_origin,
-                        runtime_reference_png=runtime_reference_png,
-                        runtime_preview_png=runtime_preview_png,
-                        runtime_tif=runtime_tif,
-                        runtime_template_debug=runtime_template_debug,
-                        runtime_generated_debug=runtime_generated_debug,
-                        preserve_exemplar_style=preserve_exemplar_style,
-                    )
-                raise
-            if not replacement.get("ok"):
-                if not preserve_exemplar_style and objects_io._can_use_template_snapshot_fallback(product):
-                    return _export_template_snapshot_fallback_product_with_origin(
-                        operations,
-                        product,
-                        style,
-                        plan,
-                        exemplar_snapshot,
-                        replacement,
-                        runtime_origin=runtime_origin,
-                        runtime_reference_png=runtime_reference_png,
-                        runtime_preview_png=runtime_preview_png,
-                        runtime_tif=runtime_tif,
-                        runtime_template_debug=runtime_template_debug,
-                        runtime_generated_debug=runtime_generated_debug,
-                        preserve_exemplar_style=preserve_exemplar_style,
-                    )
-                return {
-                    "ok": False,
-                    "message": str(replacement.get("message") or "template base data replacement failed"),
-                    "template_format_plan": plan.to_dict(),
-                    "template_base_replacement": replacement,
-                    "exemplar_style": exemplar_style,
-                }
-
-            if not preserve_exemplar_style:
-                objects_io._apply_template_base_global_policies(
-                    operations,
-                    graph_name,
-                    product,
-                    style,
-                    template_axis_titles=exemplar_snapshot.audit_string_values,
-                )
-                _origin_user_style_mod.apply_resolved_style_overrides(operations, graph_name, style)
-            if preserve_exemplar_style:
-                legend_policy: dict[str, object] = {
-                    "mode": "template_legend_object_preserved",
-                    "applied": False,
-                    "style_mutation_blocked": True,
-                    "reason": "Strict exemplar mode preserves the template legend and graph objects unchanged.",
-                }
-            else:
-                legend_entries = legends_styles._plain_text_legend_entries(product, exemplar_snapshot)
-                xrd_keep_line_legend = xrd_policies._xrd_standard_card_keeps_line_sample_legend(product)
-                if xrd_keep_line_legend:
-                    preserved_legend_policy = objects_io._format_preserved_line_sample_legend(operations, graph_name, style)
-                    xrd_card_label_policy = xrd_policies._apply_xrd_standard_card_legend_and_label(
-                        operations,
-                        graph_name,
-                        product,
-                        legend_entries,
-                        style,
-                    )
-                    legend_anchor_policy = {
-                        "applied": False,
-                        "reason": "xrd_standard_card_keeps_template_line_sample_legend",
-                    }
-                    xrd_plain_label_policy = {
-                        "applied": False,
-                        "reason": "xrd_standard_card_keeps_template_line_sample_legend",
-                    }
-                else:
-                    legend_anchor_policy = {"applied": False, "reason": "native_legend_layout_deferred"}
-                    if product.product_key == "XRD":
-                        xrd_plain_label_policy = xrd_policies._apply_xrd_template_plain_legend_labels(
-                            operations,
-                            graph_name,
-                            product,
-                            legend_entries,
-                            style,
-                        )
-                    else:
-                        legends_styles._update_template_native_legend(
-                            operations,
-                            graph_name,
-                            legend_entries,
-                            style,
-                        )
-                        xrd_plain_label_policy = xrd_policies._apply_xrd_template_plain_legend_labels(
-                            operations,
-                            graph_name,
-                            product,
-                            legend_entries,
-                            style,
-                        )
-                legend_policy = legends_styles._plain_text_legend_policy(
-                    product,
-                    entries=legend_entries,
-                    anchor_policy=legend_anchor_policy,
-                    xrd_plain_label_policy=xrd_plain_label_policy,
-                    line_samples_removed=product.product_key == "XRD" and not xrd_keep_line_legend,
-                    preserved_line_sample_policy=preserved_legend_policy if xrd_keep_line_legend else None,
-                    xrd_card_label_policy=xrd_card_label_policy if xrd_keep_line_legend else None,
-                    xrd_standard_card_reference_sticks_present=xrd_keep_line_legend,
-                )
-            legend_layout = _origin_operations_mod.avoid_native_legend_overlap(operations, graph_name)
-            if not getattr(legend_layout, "ok", False):
-                return {
-                    "ok": False,
-                    "message": getattr(legend_layout, "message", "native legend layout failed"),
-                    "exemplar_style": exemplar_style,
-                    "native_legend_layout": getattr(legend_layout, "payload", {}),
-                }
-            saved = operations.save_project(runtime_origin)
-            if not getattr(saved, "ok", False):
-                return {"ok": False, "message": getattr(saved, "message", "project save failed"), "exemplar_style": exemplar_style}
-
-            operations.new_project()
-            loaded = operations.load_project(runtime_origin)
-            if not getattr(loaded, "ok", False):
-                return {"ok": False, "message": getattr(loaded, "message", "saved product reload failed"), "exemplar_style": exemplar_style}
-            pages = operations.list_worksheets().payload.get("pages", [])
-            graph_pages = [str(item["name"]) for item in pages if item.get("type") == "graph"]
-            reopened_graph = graph_name if graph_name in graph_pages else (graph_pages[0] if graph_pages else graph_name)
-            product_snapshot = _origin_style_mimic_mod.read_graph_style_snapshot(
+            return _export_reference_opju_template_base(
                 operations,
-                reopened_graph,
-                source_label=product.origin_file.name,
-                graph_pages=graph_pages,
-                prefer_custom_rgb=product.product_key == "Mott-Schottky",
+                product,
+                style,
+                plan,
+                runtime_reference=runtime_reference,
+                runtime_origin=runtime_origin,
+                runtime_reference_png=runtime_reference_png,
+                runtime_preview_png=runtime_preview_png,
+                runtime_tif=runtime_tif,
+                runtime_template_debug=runtime_template_debug,
+                runtime_generated_debug=runtime_generated_debug,
+                preserve_exemplar_style=preserve_exemplar_style,
             )
-            product_data_snapshot = (
-                _origin_style_assets_mod.read_graph_data_snapshot(
-                    operations,
-                    reopened_graph,
-                    source_label=runtime_origin.name,
-                )
-                if preserve_exemplar_style
-                else {}
-            )
-            same_data_comparison = (
-                compare_graph_data_snapshots(
-                    reference_data_snapshot,
-                    product_data_snapshot,
-                    require_explicit_plotdata_mapping=True,
-                )
-                if preserve_exemplar_style
-                else {
-                    "status": "not_evaluated",
-                    "same_data": False,
-                    "reasons": [
-                        "Same-data exact comparison is reserved for explicit exemplar diagnostics."
-                    ],
-                }
-            )
-            conformance = _origin_conformance_mod.compare_style_snapshots(
-                exemplar_snapshot,
-                product_snapshot,
-                required_line_width_pt=None if preserve_exemplar_style else style.line_width_pt,
-                require_axis_title_bold=not preserve_exemplar_style,
-            )
-            strict_readback = _strict_style_readback(product_snapshot.to_dict())
-            png = operations.export_graph(reopened_graph, runtime_preview_png, "png", dpi=style.export_dpi)
-            tif = _template_product_builder_mod._export_native_tif_with_physical_validation(
-                operations,
-                reopened_graph,
-                runtime_tif,
-                dpi=style.export_dpi,
-            )
-            operations.export_graph(reopened_graph, runtime_generated_debug, "png", dpi=style.export_dpi)
-            metadata_warnings = [
-                warning
-                for warning in (
-                    objects_io._strip_raster_metadata(runtime_reference_png, dpi=style.export_dpi),
-                    objects_io._strip_raster_metadata(runtime_preview_png, dpi=style.export_dpi),
-                )
-                if warning
-            ]
-            missing = [
-                path
-                for path in (runtime_origin, runtime_reference_png, runtime_preview_png, runtime_tif)
-                if not path.exists() or path.stat().st_size == 0
-            ]
-            if missing:
-                return {
-                    "ok": False,
-                    "message": "missing artifacts: " + "; ".join(path.name for path in missing),
-                    "template_format_plan": plan.to_dict(),
-                    "template_base_replacement": replacement,
-                    "exemplar_style": exemplar_style,
-                    "product_style": product_snapshot.to_dict(),
-                    "conformance": conformance.to_dict(),
-                }
-            if not getattr(png, "ok", False) or not bool(tif.get("ok")):
-                return {
-                    "ok": False,
-                    "message": scrub_output_text(
-                        f"{getattr(png, 'message', '')}; {tif.get('message', '')}",
-                        output_root=product.type_root.parent,
-                    ),
-                    "template_format_plan": plan.to_dict(),
-                    "template_base_replacement": replacement,
-                    "exemplar_style": exemplar_style,
-                }
-            operations.new_project()
-            _copy_runtime_artifact(runtime_origin, product.origin_file)
-            _copy_runtime_artifact(runtime_reference_png, product.reference_preview_png)
-            _copy_runtime_artifact(runtime_preview_png, product.preview_png)
-            _copy_runtime_artifact(runtime_tif, product.figure_tif)
-            if runtime_template_debug.exists():
-                _copy_runtime_artifact(runtime_template_debug, product.type_root / "debug" / "template_preview.png")
-            if runtime_generated_debug.exists():
-                _copy_runtime_artifact(runtime_generated_debug, product.type_root / "debug" / "generated_preview.png")
-        return {
-            "ok": True,
-            "message": "Origin template-base export succeeded after save/reopen/readback.",
-            "template_format_plan": plan.to_dict(),
-            "template_base_replacement": replacement,
-            "exemplar_style": exemplar_style,
-            "product_style": product_snapshot.to_dict(),
-            "conformance": conformance.to_dict(),
-            "strict_style_readback": strict_readback,
-            "same_data_comparison": same_data_comparison,
-            "reference_graph_data": objects_io._compact_graph_data_snapshot(reference_data_snapshot),
-            "product_graph_data": objects_io._compact_graph_data_snapshot(product_data_snapshot),
-            "origin_processing": {
-                "required": True,
-                "applied": True,
-                "method": "opju_template_base_workbook_replacement",
-                "processing_location": "Origin template-base workbook replacement",
-                "source_opju_copy": _product_output_path(product.type_root.parent, product.reference_opju_copy),
-                "graph_page": reopened_graph,
-                "raster_metadata_stripped": not metadata_warnings,
-                "metadata_warnings": metadata_warnings,
-                "tif_resolution_evidence": tif.get("evidence", {}),
-                "legend_policy": legend_policy,
-                "style_contract": (
-                    "preserve_exemplar_exact"
-                    if preserve_exemplar_style
-                    else "apply_resolved_style_policy"
-                ),
-            },
-            "xps_component_fill": objects_io._template_base_xps_fill_intent(product, replacement),
-            "reopened_graph": reopened_graph,
-            "tif_resolution_evidence": tif.get("evidence", {}),
-            "line_width_policy_pt": None if preserve_exemplar_style else style.line_width_pt,
-            "line_width_reference_origin_units": (
-                list(exemplar_snapshot.plot_line_widths)
-                if preserve_exemplar_style
-                else []
-            ),
-            "axis_title_bold_policy": None if preserve_exemplar_style else style.font_bold,
-            "axis_title_bold_reference": (
-                _style_snapshot_axis_title_bold_required(exemplar_snapshot.to_dict())
-                if preserve_exemplar_style
-                else None
-            ),
-            "one_to_one_pixel_comparison_eligible": bool(
-                same_data_comparison.get("same_data")
-            ),
-        }
     except Exception as exc:
         return {
             "ok": False,
@@ -571,52 +268,417 @@ def _export_template_base_product_with_origin_impl(
             "traceback": scrub_output_text(traceback.format_exc(), output_root=product.type_root.parent),
         }
     finally:
-        close_result = None
-        close_exception = ""
-        if operations is not None:
-            try:
-                close_result = operations.close()
-            except Exception as exc:
-                close_exception = f"{type(exc).__name__}: {exc}"
-        try:
-            cleanup_result = _origin_runtime_mod.cleanup_origin_runtime_directory(runtime_cleanup_path)
-        except Exception as exc:
-            cleanup_result = {
+        _close_origin_and_cleanup_runtime(operations, runtime_cleanup_path, product)
+
+
+def _export_reference_opju_template_base(
+    operations: object,
+    product: ProductContext,
+    style: ResolvedPlotStyle,
+    plan: object,
+    *,
+    runtime_reference: Path,
+    runtime_origin: Path,
+    runtime_reference_png: Path,
+    runtime_preview_png: Path,
+    runtime_tif: Path,
+    runtime_template_debug: Path,
+    runtime_generated_debug: Path,
+    preserve_exemplar_style: bool,
+) -> dict[str, object]:
+    """Replace the data in an isolated copy of the reviewed template OPJU, then save, reopen and export."""
+    if not runtime_reference.is_file():
+        return {"ok": False, "message": "Template OPJU copy was not available.", "template_format_plan": plan.to_dict()}
+
+    exemplar_snapshot = _origin_style_mimic_mod.extract_style_snapshot(operations, runtime_reference)
+    exemplar_style = exemplar_snapshot.to_dict()
+    graph_name = str(exemplar_snapshot.graph_page or "")
+    if not graph_name:
+        return {
+            "ok": False,
+            "message": "No graph page was available in the template OPJU copy.",
+            "template_format_plan": plan.to_dict(),
+            "exemplar_style": exemplar_style,
+        }
+    plan = build_template_format_plan(
+        product.product_key,
+        opju_path=runtime_reference,
+        graph_page=graph_name,
+        reference_preview_png=runtime_reference_png,
+        product_preview_png=runtime_preview_png,
+        curve_line_width_pt=style.line_width_pt,
+        axis_title_bold=style.font_bold,
+    )
+    operations.export_graph(graph_name, runtime_reference_png, "png", dpi=style.export_dpi)
+    operations.export_graph(graph_name, runtime_template_debug, "png", dpi=style.export_dpi)
+    operations.new_project()
+    exemplar_snapshot = _origin_style_mimic_mod.extract_style_snapshot(operations, runtime_reference)
+    exemplar_style = exemplar_snapshot.to_dict()
+    graph_name = str(exemplar_snapshot.graph_page or graph_name)
+    reference_data_snapshot = (
+        _origin_style_assets_mod.read_graph_data_snapshot(
+            operations,
+            graph_name,
+            source_label=runtime_reference.name,
+        )
+        if preserve_exemplar_style
+        else {}
+    )
+    try:
+        replacement = apply_template_base_data_replacement(
+            operations,
+            product,
+            graph_name,
+        )
+    except Exception as exc:
+        if not preserve_exemplar_style and objects_io._can_use_template_snapshot_fallback(product):
+            replacement_failure = {
                 "ok": False,
-                "status": "cleanup_raised",
-                "attempts": 0,
-                "runtime_directory": runtime_cleanup_path.name if runtime_cleanup_path is not None else "",
-                "error": f"{type(exc).__name__}: {exc}",
+                "message": scrub_output_text(str(exc), output_root=product.type_root.parent),
+                "traceback": scrub_output_text(traceback.format_exc(), output_root=product.type_root.parent),
             }
-        if (
-            bool(close_exception)
-            or (close_result is not None and not getattr(close_result, "ok", False))
-            or not bool(cleanup_result.get("ok"))
-        ):
-            try:
-                failure_payload = objects_io._record_origin_runtime_cleanup_failure(
+            return _export_template_snapshot_fallback_product_with_origin(
+                operations,
+                product,
+                style,
+                plan,
+                exemplar_snapshot,
+                replacement_failure,
+                runtime_origin=runtime_origin,
+                runtime_reference_png=runtime_reference_png,
+                runtime_preview_png=runtime_preview_png,
+                runtime_tif=runtime_tif,
+                runtime_template_debug=runtime_template_debug,
+                runtime_generated_debug=runtime_generated_debug,
+                preserve_exemplar_style=preserve_exemplar_style,
+            )
+        raise
+    if not replacement.get("ok"):
+        if not preserve_exemplar_style and objects_io._can_use_template_snapshot_fallback(product):
+            return _export_template_snapshot_fallback_product_with_origin(
+                operations,
+                product,
+                style,
+                plan,
+                exemplar_snapshot,
+                replacement,
+                runtime_origin=runtime_origin,
+                runtime_reference_png=runtime_reference_png,
+                runtime_preview_png=runtime_preview_png,
+                runtime_tif=runtime_tif,
+                runtime_template_debug=runtime_template_debug,
+                runtime_generated_debug=runtime_generated_debug,
+                preserve_exemplar_style=preserve_exemplar_style,
+            )
+        return {
+            "ok": False,
+            "message": str(replacement.get("message") or "template base data replacement failed"),
+            "template_format_plan": plan.to_dict(),
+            "template_base_replacement": replacement,
+            "exemplar_style": exemplar_style,
+        }
+
+    if not preserve_exemplar_style:
+        objects_io._apply_template_base_global_policies(
+            operations,
+            graph_name,
+            product,
+            style,
+            template_axis_titles=exemplar_snapshot.audit_string_values,
+        )
+        _origin_user_style_mod.apply_resolved_style_overrides(operations, graph_name, style)
+    legend_policy = _template_base_legend_policy(
+        operations,
+        graph_name,
+        product,
+        style,
+        exemplar_snapshot,
+        preserve_exemplar_style=preserve_exemplar_style,
+    )
+    legend_layout = _origin_operations_mod.avoid_native_legend_overlap(operations, graph_name)
+    if not getattr(legend_layout, "ok", False):
+        return {
+            "ok": False,
+            "message": getattr(legend_layout, "message", "native legend layout failed"),
+            "exemplar_style": exemplar_style,
+            "native_legend_layout": getattr(legend_layout, "payload", {}),
+        }
+    saved = operations.save_project(runtime_origin)
+    if not getattr(saved, "ok", False):
+        return {"ok": False, "message": getattr(saved, "message", "project save failed"), "exemplar_style": exemplar_style}
+
+    operations.new_project()
+    loaded = operations.load_project(runtime_origin)
+    if not getattr(loaded, "ok", False):
+        return {"ok": False, "message": getattr(loaded, "message", "saved product reload failed"), "exemplar_style": exemplar_style}
+    pages = operations.list_worksheets().payload.get("pages", [])
+    graph_pages = [str(item["name"]) for item in pages if item.get("type") == "graph"]
+    reopened_graph = graph_name if graph_name in graph_pages else (graph_pages[0] if graph_pages else graph_name)
+    product_snapshot = _origin_style_mimic_mod.read_graph_style_snapshot(
+        operations,
+        reopened_graph,
+        source_label=product.origin_file.name,
+        graph_pages=graph_pages,
+        prefer_custom_rgb=product.product_key == "Mott-Schottky",
+    )
+    product_data_snapshot = (
+        _origin_style_assets_mod.read_graph_data_snapshot(
+            operations,
+            reopened_graph,
+            source_label=runtime_origin.name,
+        )
+        if preserve_exemplar_style
+        else {}
+    )
+    same_data_comparison = (
+        compare_graph_data_snapshots(
+            reference_data_snapshot,
+            product_data_snapshot,
+            require_explicit_plotdata_mapping=True,
+        )
+        if preserve_exemplar_style
+        else {
+            "status": "not_evaluated",
+            "same_data": False,
+            "reasons": [
+                "Same-data exact comparison is reserved for explicit exemplar diagnostics."
+            ],
+        }
+    )
+    conformance = _origin_conformance_mod.compare_style_snapshots(
+        exemplar_snapshot,
+        product_snapshot,
+        required_line_width_pt=None if preserve_exemplar_style else style.line_width_pt,
+        require_axis_title_bold=not preserve_exemplar_style,
+    )
+    strict_readback = _strict_style_readback(product_snapshot.to_dict())
+    png = operations.export_graph(reopened_graph, runtime_preview_png, "png", dpi=style.export_dpi)
+    tif = _template_product_builder_mod._export_native_tif_with_physical_validation(
+        operations,
+        reopened_graph,
+        runtime_tif,
+        dpi=style.export_dpi,
+    )
+    operations.export_graph(reopened_graph, runtime_generated_debug, "png", dpi=style.export_dpi)
+    metadata_warnings = [
+        warning
+        for warning in (
+            objects_io._strip_raster_metadata(runtime_reference_png, dpi=style.export_dpi),
+            objects_io._strip_raster_metadata(runtime_preview_png, dpi=style.export_dpi),
+        )
+        if warning
+    ]
+    missing = [
+        path
+        for path in (runtime_origin, runtime_reference_png, runtime_preview_png, runtime_tif)
+        if not path.exists() or path.stat().st_size == 0
+    ]
+    if missing:
+        return {
+            "ok": False,
+            "message": "missing artifacts: " + "; ".join(path.name for path in missing),
+            "template_format_plan": plan.to_dict(),
+            "template_base_replacement": replacement,
+            "exemplar_style": exemplar_style,
+            "product_style": product_snapshot.to_dict(),
+            "conformance": conformance.to_dict(),
+        }
+    if not getattr(png, "ok", False) or not bool(tif.get("ok")):
+        return {
+            "ok": False,
+            "message": scrub_output_text(
+                f"{getattr(png, 'message', '')}; {tif.get('message', '')}",
+                output_root=product.type_root.parent,
+            ),
+            "template_format_plan": plan.to_dict(),
+            "template_base_replacement": replacement,
+            "exemplar_style": exemplar_style,
+        }
+    operations.new_project()
+    _copy_runtime_artifact(runtime_origin, product.origin_file)
+    _copy_runtime_artifact(runtime_reference_png, product.reference_preview_png)
+    _copy_runtime_artifact(runtime_preview_png, product.preview_png)
+    _copy_runtime_artifact(runtime_tif, product.figure_tif)
+    if runtime_template_debug.exists():
+        _copy_runtime_artifact(runtime_template_debug, product.type_root / "debug" / "template_preview.png")
+    if runtime_generated_debug.exists():
+        _copy_runtime_artifact(runtime_generated_debug, product.type_root / "debug" / "generated_preview.png")
+    return {
+        "ok": True,
+        "message": "Origin template-base export succeeded after save/reopen/readback.",
+        "template_format_plan": plan.to_dict(),
+        "template_base_replacement": replacement,
+        "exemplar_style": exemplar_style,
+        "product_style": product_snapshot.to_dict(),
+        "conformance": conformance.to_dict(),
+        "strict_style_readback": strict_readback,
+        "same_data_comparison": same_data_comparison,
+        "reference_graph_data": objects_io._compact_graph_data_snapshot(reference_data_snapshot),
+        "product_graph_data": objects_io._compact_graph_data_snapshot(product_data_snapshot),
+        "origin_processing": {
+            "required": True,
+            "applied": True,
+            "method": "opju_template_base_workbook_replacement",
+            "processing_location": "Origin template-base workbook replacement",
+            "source_opju_copy": _product_output_path(product.type_root.parent, product.reference_opju_copy),
+            "graph_page": reopened_graph,
+            "raster_metadata_stripped": not metadata_warnings,
+            "metadata_warnings": metadata_warnings,
+            "tif_resolution_evidence": tif.get("evidence", {}),
+            "legend_policy": legend_policy,
+            "style_contract": (
+                "preserve_exemplar_exact"
+                if preserve_exemplar_style
+                else "apply_resolved_style_policy"
+            ),
+        },
+        "xps_component_fill": objects_io._template_base_xps_fill_intent(product, replacement),
+        "reopened_graph": reopened_graph,
+        "tif_resolution_evidence": tif.get("evidence", {}),
+        "line_width_policy_pt": None if preserve_exemplar_style else style.line_width_pt,
+        "line_width_reference_origin_units": (
+            list(exemplar_snapshot.plot_line_widths)
+            if preserve_exemplar_style
+            else []
+        ),
+        "axis_title_bold_policy": None if preserve_exemplar_style else style.font_bold,
+        "axis_title_bold_reference": (
+            _style_snapshot_axis_title_bold_required(exemplar_snapshot.to_dict())
+            if preserve_exemplar_style
+            else None
+        ),
+        "one_to_one_pixel_comparison_eligible": bool(
+            same_data_comparison.get("same_data")
+        ),
+    }
+
+
+def _template_base_legend_policy(
+    operations: object,
+    graph_name: str,
+    product: ProductContext,
+    style: ResolvedPlotStyle,
+    exemplar_snapshot: object,
+    *,
+    preserve_exemplar_style: bool,
+) -> dict[str, object]:
+    """Legend handling for the template-base route; strict exemplar mode leaves the legend untouched."""
+    if preserve_exemplar_style:
+        legend_policy: dict[str, object] = {
+            "mode": "template_legend_object_preserved",
+            "applied": False,
+            "style_mutation_blocked": True,
+            "reason": "Strict exemplar mode preserves the template legend and graph objects unchanged.",
+        }
+    else:
+        legend_entries = legends_styles._plain_text_legend_entries(product, exemplar_snapshot)
+        xrd_keep_line_legend = xrd_policies._xrd_standard_card_keeps_line_sample_legend(product)
+        if xrd_keep_line_legend:
+            preserved_legend_policy = objects_io._format_preserved_line_sample_legend(operations, graph_name, style)
+            xrd_card_label_policy = xrd_policies._apply_xrd_standard_card_legend_and_label(
+                operations,
+                graph_name,
+                product,
+                legend_entries,
+                style,
+            )
+            legend_anchor_policy = {
+                "applied": False,
+                "reason": "xrd_standard_card_keeps_template_line_sample_legend",
+            }
+            xrd_plain_label_policy = {
+                "applied": False,
+                "reason": "xrd_standard_card_keeps_template_line_sample_legend",
+            }
+        else:
+            legend_anchor_policy = {"applied": False, "reason": "native_legend_layout_deferred"}
+            if product.product_key == "XRD":
+                xrd_plain_label_policy = xrd_policies._apply_xrd_template_plain_legend_labels(
+                    operations,
+                    graph_name,
                     product,
-                    close_result=close_result,
-                    close_exception=close_exception,
-                    cleanup_result=cleanup_result,
+                    legend_entries,
+                    style,
                 )
-            except Exception as exc:
-                failure_payload = {
-                    "status": "failed",
-                    "origin_close_ok": not bool(close_exception)
-                    and (close_result is None or bool(getattr(close_result, "ok", False))),
-                    "origin_close_message": scrub_output_text(
-                        close_exception
-                        or (getattr(close_result, "message", "") if close_result is not None else ""),
-                        output_root=product.type_root.parent,
-                    ),
-                    "runtime_cleanup": dict(cleanup_result),
-                    "diagnostic_write_error": scrub_output_text(
-                        f"{type(exc).__name__}: {exc}",
-                        output_root=product.type_root.parent,
-                    ),
-                }
-            raise _OriginLifecycleFailure(failure_payload)
+            else:
+                legends_styles._update_template_native_legend(
+                    operations,
+                    graph_name,
+                    legend_entries,
+                    style,
+                )
+                xrd_plain_label_policy = xrd_policies._apply_xrd_template_plain_legend_labels(
+                    operations,
+                    graph_name,
+                    product,
+                    legend_entries,
+                    style,
+                )
+        legend_policy = legends_styles._plain_text_legend_policy(
+            product,
+            entries=legend_entries,
+            anchor_policy=legend_anchor_policy,
+            xrd_plain_label_policy=xrd_plain_label_policy,
+            line_samples_removed=product.product_key == "XRD" and not xrd_keep_line_legend,
+            preserved_line_sample_policy=preserved_legend_policy if xrd_keep_line_legend else None,
+            xrd_card_label_policy=xrd_card_label_policy if xrd_keep_line_legend else None,
+            xrd_standard_card_reference_sticks_present=xrd_keep_line_legend,
+        )
+    return legend_policy
+
+
+def _close_origin_and_cleanup_runtime(
+    operations: object,
+    runtime_cleanup_path: Path | None,
+    product: ProductContext,
+) -> None:
+    """Close the task-owned Origin and remove its runtime folder; raise if either step failed."""
+    close_result = None
+    close_exception = ""
+    if operations is not None:
+        try:
+            close_result = operations.close()
+        except Exception as exc:
+            close_exception = f"{type(exc).__name__}: {exc}"
+    try:
+        cleanup_result = _origin_runtime_mod.cleanup_origin_runtime_directory(runtime_cleanup_path)
+    except Exception as exc:
+        cleanup_result = {
+            "ok": False,
+            "status": "cleanup_raised",
+            "attempts": 0,
+            "runtime_directory": runtime_cleanup_path.name if runtime_cleanup_path is not None else "",
+            "error": f"{type(exc).__name__}: {exc}",
+        }
+    if (
+        bool(close_exception)
+        or (close_result is not None and not getattr(close_result, "ok", False))
+        or not bool(cleanup_result.get("ok"))
+    ):
+        try:
+            failure_payload = objects_io._record_origin_runtime_cleanup_failure(
+                product,
+                close_result=close_result,
+                close_exception=close_exception,
+                cleanup_result=cleanup_result,
+            )
+        except Exception as exc:
+            failure_payload = {
+                "status": "failed",
+                "origin_close_ok": not bool(close_exception)
+                and (close_result is None or bool(getattr(close_result, "ok", False))),
+                "origin_close_message": scrub_output_text(
+                    close_exception
+                    or (getattr(close_result, "message", "") if close_result is not None else ""),
+                    output_root=product.type_root.parent,
+                ),
+                "runtime_cleanup": dict(cleanup_result),
+                "diagnostic_write_error": scrub_output_text(
+                    f"{type(exc).__name__}: {exc}",
+                    output_root=product.type_root.parent,
+                ),
+            }
+        raise _OriginLifecycleFailure(failure_payload)
 
 
 def _export_template_snapshot_fallback_product_with_origin(
