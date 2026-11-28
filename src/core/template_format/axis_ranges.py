@@ -695,359 +695,370 @@ def _apply_xps_non_in_situ_data_axis_range(
     }
 
 
-def _apply_embedded_snapshot_data_axis_range(
+def _apply_xrd_data_axis_range(
+    graph_name: str,
+    product: ProductContext,
+    *,
+    set_axis_range: object,
+) -> dict[str, object]:
+    try:
+        headers, _rows = objects_io._read_processed_csv(product.processed_data)
+    except Exception:
+        headers = []
+    y_columns = tuple(
+        index
+        for index, header in objects_io._xrd_plotted_y_headers(product, headers)
+        if not is_template_xrd_reference_stick_header(str(header))
+    )
+    has_reference_sticks = any(
+        is_template_xrd_reference_stick_header(str(header))
+        for _index, header in objects_io._xrd_plotted_y_headers(product, headers)
+    )
+    if not y_columns:
+        return {"applied": False, "reason": "xrd_sample_columns_unavailable"}
+    y_min, y_max = _csv_bounds_for_columns(product.processed_data, y_columns)
+    if y_min is None or y_max is None:
+        return {"applied": False, "reason": "csv_bounds_unavailable"}
+    y_from, y_to = _padded_axis_bounds(y_min, y_max, zero_floor=True)
+    if has_reference_sticks:
+        span = max(y_max - y_min, 1.0)
+        y_to = max(y_to, y_max + max(2.4, span * 0.54))
+    result = set_axis_range(graph_name, y_min=y_from, y_max=y_to)
+    if not getattr(result, "ok", False):
+        return {"applied": False, "reason": getattr(result, "message", "set_axis_range_failed")}
+    return {
+        "applied": True,
+        "method": "xrd_normalized_offset_bounds_after_embedded_template_style",
+        "y_min": y_from,
+        "y_max": y_to,
+        "source_y_min": y_min,
+        "source_y_max": y_max,
+        "sample_column_count": len(y_columns),
+        "reference_sticks_present": has_reference_sticks,
+    }
+
+
+def _apply_photocurrent_data_axis_range(
     operations: object,
     graph_name: str,
     product: ProductContext,
     *,
-    reference_style_snapshot: dict[str, object] | None = None,
-    reference_data_snapshot: dict[str, object] | None = None,
+    set_axis_range: object,
+    reference_style_snapshot: dict[str, object] | None,
+    reference_data_snapshot: dict[str, object] | None,
 ) -> dict[str, object]:
-    set_axis_range = getattr(operations, "set_axis_range", None)
-    if not callable(set_axis_range):
-        return {"applied": False, "reason": "set_axis_range_unavailable"}
-    if product.product_key == "XRD":
-        try:
-            headers, _rows = objects_io._read_processed_csv(product.processed_data)
-        except Exception:
-            headers = []
-        y_columns = tuple(
-            index
-            for index, header in objects_io._xrd_plotted_y_headers(product, headers)
-            if not is_template_xrd_reference_stick_header(str(header))
-        )
-        has_reference_sticks = any(
-            is_template_xrd_reference_stick_header(str(header))
-            for _index, header in objects_io._xrd_plotted_y_headers(product, headers)
-        )
-        if not y_columns:
-            return {"applied": False, "reason": "xrd_sample_columns_unavailable"}
-        y_min, y_max = _csv_bounds_for_columns(product.processed_data, y_columns)
-        if y_min is None or y_max is None:
-            return {"applied": False, "reason": "csv_bounds_unavailable"}
-        y_from, y_to = _padded_axis_bounds(y_min, y_max, zero_floor=True)
-        if has_reference_sticks:
-            span = max(y_max - y_min, 1.0)
-            y_to = max(y_to, y_max + max(2.4, span * 0.54))
-        result = set_axis_range(graph_name, y_min=y_from, y_max=y_to)
-        if not getattr(result, "ok", False):
-            return {"applied": False, "reason": getattr(result, "message", "set_axis_range_failed")}
+    try:
+        headers, rows = objects_io._read_processed_csv(product.processed_data)
+    except (OSError, ValueError) as exc:
+        return {
+            "applied": False,
+            "reason": f"photocurrent_processed_data_unavailable: {exc}",
+        }
+    pairs = objects_io._processed_csv_plot_pairs(product, headers)
+    current_series = _photocurrent_xy_series(rows, pairs)
+    if not pairs or len(current_series) != len(pairs):
+        return {"applied": False, "reason": "photocurrent_xy_pairs_unavailable"}
+    reference_series = _photocurrent_reference_xy_series(reference_data_snapshot)
+    if not reference_series:
+        return {
+            "applied": False,
+            "reason": "photocurrent_reference_data_snapshot_unavailable",
+        }
+    layout = (
+        reference_style_snapshot.get("layout_values")
+        if isinstance(reference_style_snapshot, dict)
+        else None
+    )
+    template_x_from = objects_io._snapshot_axis_value(layout, "layer.x.from")
+    template_x_to = objects_io._snapshot_axis_value(layout, "layer.x.to")
+    template_y_from = objects_io._snapshot_axis_value(layout, "layer.y.from")
+    template_y_to = objects_io._snapshot_axis_value(layout, "layer.y.to")
+    if (
+        template_x_from is None
+        or template_x_to is None
+        or template_y_from is None
+        or template_y_to is None
+        or template_x_to <= template_x_from
+        or template_y_to <= template_y_from
+    ):
+        return {
+            "applied": False,
+            "reason": "photocurrent_reference_axis_range_unavailable",
+        }
+
+    same_x = _photocurrent_axis_series_match(current_series, reference_series, axis="x")
+    same_y = _photocurrent_axis_series_match(current_series, reference_series, axis="y")
+    current_x_values = [value for series in current_series for value in series[0]]
+    current_y_values = [value for series in current_series for value in series[1]]
+    x_min, x_max = min(current_x_values), max(current_x_values)
+    y_min, y_max = min(current_y_values), max(current_y_values)
+
+    if same_x and same_y:
         return {
             "applied": True,
-            "method": "xrd_normalized_offset_bounds_after_embedded_template_style",
-            "y_min": y_from,
-            "y_max": y_to,
+            "method": "photocurrent_reference_data_match_preserves_template_axes",
+            "decision": "template_preserved",
+            "range_changed": False,
+            "x_data_matches_reference": True,
+            "y_data_matches_reference": True,
+            "x_min": template_x_from,
+            "x_max": template_x_to,
+            "y_min": template_y_from,
+            "y_max": template_y_to,
+            "source_x_min": x_min,
+            "source_x_max": x_max,
             "source_y_min": y_min,
             "source_y_max": y_max,
-            "sample_column_count": len(y_columns),
-            "reference_sticks_present": has_reference_sticks,
+            "series_count": len(current_series),
+            "axis_titles_recentered": False,
         }
-    if product.product_key == "Mott-Schottky":
-        return _apply_mott_schottky_data_axis_range(
-            operations,
-            graph_name,
-            product,
-            set_axis_range=set_axis_range,
-            reference_style_snapshot=reference_style_snapshot,
-        )
-    if product.product_key == "BET":
-        return _apply_bet_data_axis_range(
-            operations,
-            graph_name,
-            product,
-            set_axis_range=set_axis_range,
-            reference_style_snapshot=reference_style_snapshot,
-            reference_data_snapshot=reference_data_snapshot,
-        )
-    if product.product_key == "photocurrent":
-        try:
-            headers, rows = objects_io._read_processed_csv(product.processed_data)
-        except (OSError, ValueError) as exc:
-            return {
-                "applied": False,
-                "reason": f"photocurrent_processed_data_unavailable: {exc}",
-            }
-        pairs = objects_io._processed_csv_plot_pairs(product, headers)
-        current_series = _photocurrent_xy_series(rows, pairs)
-        if not pairs or len(current_series) != len(pairs):
-            return {"applied": False, "reason": "photocurrent_xy_pairs_unavailable"}
-        reference_series = _photocurrent_reference_xy_series(reference_data_snapshot)
-        if not reference_series:
-            return {
-                "applied": False,
-                "reason": "photocurrent_reference_data_snapshot_unavailable",
-            }
-        layout = (
-            reference_style_snapshot.get("layout_values")
-            if isinstance(reference_style_snapshot, dict)
-            else None
-        )
-        template_x_from = objects_io._snapshot_axis_value(layout, "layer.x.from")
-        template_x_to = objects_io._snapshot_axis_value(layout, "layer.x.to")
-        template_y_from = objects_io._snapshot_axis_value(layout, "layer.y.from")
-        template_y_to = objects_io._snapshot_axis_value(layout, "layer.y.to")
-        if (
-            template_x_from is None
-            or template_x_to is None
-            or template_y_from is None
-            or template_y_to is None
-            or template_x_to <= template_x_from
-            or template_y_to <= template_y_from
-        ):
-            return {
-                "applied": False,
-                "reason": "photocurrent_reference_axis_range_unavailable",
-            }
 
-        same_x = _photocurrent_axis_series_match(current_series, reference_series, axis="x")
-        same_y = _photocurrent_axis_series_match(current_series, reference_series, axis="y")
-        current_x_values = [value for series in current_series for value in series[0]]
-        current_y_values = [value for series in current_series for value in series[1]]
-        x_min, x_max = min(current_x_values), max(current_x_values)
-        y_min, y_max = min(current_y_values), max(current_y_values)
-
-        if same_x and same_y:
-            return {
-                "applied": True,
-                "method": "photocurrent_reference_data_match_preserves_template_axes",
-                "decision": "template_preserved",
-                "range_changed": False,
-                "x_data_matches_reference": True,
-                "y_data_matches_reference": True,
-                "x_min": template_x_from,
-                "x_max": template_x_to,
-                "y_min": template_y_from,
-                "y_max": template_y_to,
-                "source_x_min": x_min,
-                "source_x_max": x_max,
-                "source_y_min": y_min,
-                "source_y_max": y_max,
-                "series_count": len(current_series),
-                "axis_titles_recentered": False,
-            }
-
-        x_from: float | None = None
-        x_to: float | None = None
-        y_from: float | None = None
-        y_to: float | None = None
+    x_from: float | None = None
+    x_to: float | None = None
+    y_from: float | None = None
+    y_to: float | None = None
+    if not same_x:
+        x_from, x_to = _padded_axis_bounds(x_min, x_max, zero_floor=x_min >= 0)
+    if not same_y:
+        y_from, y_to = _photocurrent_y_bounds(
+            y_min,
+            y_max,
+            template_y_from=template_y_from,
+            template_y_to=template_y_to,
+            reference_series=reference_series,
+            current_series_count=len(current_series),
+        )
+    result = set_axis_range(
+        graph_name,
+        x_min=x_from,
+        x_max=x_to,
+        y_min=y_from,
+        y_max=y_to,
+    )
+    if not getattr(result, "ok", False):
+        return {"applied": False, "reason": getattr(result, "message", "set_axis_range_failed")}
+    title_centered = False
+    if hasattr(operations, "run_labtalk"):
+        recenter_commands: list[str] = []
         if not same_x:
-            x_from, x_to = _padded_axis_bounds(x_min, x_max, zero_floor=x_min >= 0)
+            recenter_commands.append("xb.x=(layer.x.from+layer.x.to)/2; xb.attach=1;")
         if not same_y:
-            y_from, y_to = _photocurrent_y_bounds(
-                y_min,
-                y_max,
-                template_y_from=template_y_from,
-                template_y_to=template_y_to,
-                reference_series=reference_series,
-                current_series_count=len(current_series),
-            )
-        result = set_axis_range(
-            graph_name,
-            x_min=x_from,
-            x_max=x_to,
-            y_min=y_from,
-            y_max=y_to,
-        )
-        if not getattr(result, "ok", False):
-            return {"applied": False, "reason": getattr(result, "message", "set_axis_range_failed")}
-        title_centered = False
-        if hasattr(operations, "run_labtalk"):
-            recenter_commands: list[str] = []
-            if not same_x:
-                recenter_commands.append("xb.x=(layer.x.from+layer.x.to)/2; xb.attach=1;")
-            if not same_y:
-                recenter_commands.append("yl.y=(layer.y.from+layer.y.to)/2; yl.attach=1;")
-            centered = operations.run_labtalk(
-                f'win -a "{quote_labtalk(graph_name)}"; '
-                + " ".join(recenter_commands)
-            )
-            title_centered = bool(getattr(centered, "ok", False))
-        if not title_centered:
-            return {
-                "applied": False,
-                "reason": "photocurrent_axis_title_recentering_failed",
-            }
-        return {
-            "applied": True,
-            "method": "photocurrent_changed_axes_use_current_data_bounds_after_reviewed_style",
-            "decision": (
-                "adaptive_xy"
-                if not same_x and not same_y
-                else "adaptive_x"
-                if not same_x
-                else "adaptive_y"
-            ),
-            "range_changed": True,
-            "x_data_matches_reference": same_x,
-            "y_data_matches_reference": same_y,
-            "x_min": template_x_from if same_x else x_from,
-            "x_max": template_x_to if same_x else x_to,
-            "y_min": template_y_from if same_y else y_from,
-            "y_max": template_y_to if same_y else y_to,
-            "source_x_min": x_min,
-            "source_x_max": x_max,
-            "source_y_min": y_min,
-            "source_y_max": y_max,
-            "series_count": len(current_series),
-            "axis_titles_recentered": True,
-        }
-    if product.product_key == "PL":
-        try:
-            headers, rows = objects_io._read_processed_csv(product.processed_data)
-        except (OSError, ValueError) as exc:
-            return {"applied": False, "reason": f"pl_processed_data_unavailable: {exc}"}
-        pairs = objects_io._processed_csv_plot_pairs(product, headers)
-        current_series = _shared_x_contiguous_y_series(rows, pairs)
-        if not pairs or len(current_series) != len(pairs):
-            return {"applied": False, "reason": "pl_xy_pairs_unavailable"}
-        x_values = [value for series in current_series for value in series[0]]
-        y_values = [value for series in current_series for value in series[1]]
-        x_min, x_max = min(x_values), max(x_values)
-        y_min, y_max = min(y_values), max(y_values)
-        layout = (
-            reference_style_snapshot.get("layout_values")
-            if isinstance(reference_style_snapshot, dict)
-            else None
-        )
-        template_x_from = objects_io._snapshot_axis_value(layout, "layer.x.from")
-        template_x_to = objects_io._snapshot_axis_value(layout, "layer.x.to")
-        template_y_from = objects_io._snapshot_axis_value(layout, "layer.y.from")
-        template_y_to = objects_io._snapshot_axis_value(layout, "layer.y.to")
-        template_valid = (
-            template_x_from is not None
-            and template_x_to is not None
-            and template_y_from is not None
-            and template_y_to is not None
-            and template_x_from < template_x_to
-            and template_y_from < template_y_to
-        )
-        x_inside = bool(
-            template_valid
-            and template_x_from <= x_min
-            and x_max <= template_x_to
-        )
-        y_inside = bool(
-            template_valid
-            and template_y_from <= y_min
-            and y_max <= template_y_to
-        )
-        if x_inside and y_inside:
-            return {
-                "applied": True,
-                "method": "pl_current_data_inside_reviewed_axis_bounds",
-                "decision": "template_preserved",
-                "range_changed": False,
-                "x_min": template_x_from,
-                "x_max": template_x_to,
-                "y_min": template_y_from,
-                "y_max": template_y_to,
-                "source_x_min": x_min,
-                "source_x_max": x_max,
-                "source_y_min": y_min,
-                "source_y_max": y_max,
-                "series_count": len(current_series),
-            }
-        x_from, x_to = (
-            (None, None)
-            if x_inside
-            else _padded_axis_bounds(x_min, x_max)
-        )
-        y_from, y_to = (
-            (None, None)
-            if y_inside
-            else _padded_axis_bounds(y_min, y_max, zero_floor=y_min >= 0)
-        )
-        result = set_axis_range(
-            graph_name,
-            x_min=x_from,
-            x_max=x_to,
-            y_min=y_from,
-            y_max=y_to,
-        )
-        if not getattr(result, "ok", False):
-            return {"applied": False, "reason": getattr(result, "message", "set_axis_range_failed")}
-        commands: list[str] = []
-        if not x_inside:
-            commands.append("xb.x=(layer.x.from+layer.x.to)/2;")
-        if not y_inside:
-            commands.append("yl.y=(layer.y.from+layer.y.to)/2;")
+            recenter_commands.append("yl.y=(layer.y.from+layer.y.to)/2; yl.attach=1;")
         centered = operations.run_labtalk(
-            f'win -a "{quote_labtalk(graph_name)}"; ' + " ".join(commands)
+            f'win -a "{quote_labtalk(graph_name)}"; '
+            + " ".join(recenter_commands)
         )
-        if not getattr(centered, "ok", False):
-            return {"applied": False, "reason": "pl_axis_title_recentering_failed"}
+        title_centered = bool(getattr(centered, "ok", False))
+    if not title_centered:
+        return {
+            "applied": False,
+            "reason": "photocurrent_axis_title_recentering_failed",
+        }
+    return {
+        "applied": True,
+        "method": "photocurrent_changed_axes_use_current_data_bounds_after_reviewed_style",
+        "decision": (
+            "adaptive_xy"
+            if not same_x and not same_y
+            else "adaptive_x"
+            if not same_x
+            else "adaptive_y"
+        ),
+        "range_changed": True,
+        "x_data_matches_reference": same_x,
+        "y_data_matches_reference": same_y,
+        "x_min": template_x_from if same_x else x_from,
+        "x_max": template_x_to if same_x else x_to,
+        "y_min": template_y_from if same_y else y_from,
+        "y_max": template_y_to if same_y else y_to,
+        "source_x_min": x_min,
+        "source_x_max": x_max,
+        "source_y_min": y_min,
+        "source_y_max": y_max,
+        "series_count": len(current_series),
+        "axis_titles_recentered": True,
+    }
+
+
+def _apply_pl_data_axis_range(
+    operations: object,
+    graph_name: str,
+    product: ProductContext,
+    *,
+    set_axis_range: object,
+    reference_style_snapshot: dict[str, object] | None,
+) -> dict[str, object]:
+    try:
+        headers, rows = objects_io._read_processed_csv(product.processed_data)
+    except (OSError, ValueError) as exc:
+        return {"applied": False, "reason": f"pl_processed_data_unavailable: {exc}"}
+    pairs = objects_io._processed_csv_plot_pairs(product, headers)
+    current_series = _shared_x_contiguous_y_series(rows, pairs)
+    if not pairs or len(current_series) != len(pairs):
+        return {"applied": False, "reason": "pl_xy_pairs_unavailable"}
+    x_values = [value for series in current_series for value in series[0]]
+    y_values = [value for series in current_series for value in series[1]]
+    x_min, x_max = min(x_values), max(x_values)
+    y_min, y_max = min(y_values), max(y_values)
+    layout = (
+        reference_style_snapshot.get("layout_values")
+        if isinstance(reference_style_snapshot, dict)
+        else None
+    )
+    template_x_from = objects_io._snapshot_axis_value(layout, "layer.x.from")
+    template_x_to = objects_io._snapshot_axis_value(layout, "layer.x.to")
+    template_y_from = objects_io._snapshot_axis_value(layout, "layer.y.from")
+    template_y_to = objects_io._snapshot_axis_value(layout, "layer.y.to")
+    template_valid = (
+        template_x_from is not None
+        and template_x_to is not None
+        and template_y_from is not None
+        and template_y_to is not None
+        and template_x_from < template_x_to
+        and template_y_from < template_y_to
+    )
+    x_inside = bool(
+        template_valid
+        and template_x_from <= x_min
+        and x_max <= template_x_to
+    )
+    y_inside = bool(
+        template_valid
+        and template_y_from <= y_min
+        and y_max <= template_y_to
+    )
+    if x_inside and y_inside:
         return {
             "applied": True,
-            "method": "pl_current_data_bounds_after_reviewed_style",
-            "decision": (
-                "adaptive_xy"
-                if not x_inside and not y_inside
-                else "adaptive_x"
-                if not x_inside
-                else "adaptive_y"
-            ),
-            "range_changed": True,
-            "x_min": template_x_from if x_inside else x_from,
-            "x_max": template_x_to if x_inside else x_to,
-            "y_min": template_y_from if y_inside else y_from,
-            "y_max": template_y_to if y_inside else y_to,
+            "method": "pl_current_data_inside_reviewed_axis_bounds",
+            "decision": "template_preserved",
+            "range_changed": False,
+            "x_min": template_x_from,
+            "x_max": template_x_to,
+            "y_min": template_y_from,
+            "y_max": template_y_to,
             "source_x_min": x_min,
             "source_x_max": x_max,
             "source_y_min": y_min,
             "source_y_max": y_max,
             "series_count": len(current_series),
         }
-    if product.product_key in {"UV-vis DRS", "Tauc", "EPR"}:
-        try:
-            headers, rows = objects_io._read_processed_csv(product.processed_data)
-        except (OSError, ValueError) as exc:
-            return {"applied": False, "reason": f"processed_data_unavailable: {exc}"}
-        pairs = objects_io._processed_csv_plot_pairs(product, headers)
-        x_values = [
-            value
-            for x_col, _y_col in pairs
-            for row in rows
-            if (value := _finite_numeric_value(row[x_col - 1] if x_col - 1 < len(row) else None)) is not None
-        ]
-        y_values = [
-            value
-            for _x_col, y_col in pairs
-            for row in rows
-            if (value := _finite_numeric_value(row[y_col - 1] if y_col - 1 < len(row) else None)) is not None
-        ]
-        if not x_values or not y_values:
-            return {"applied": False, "reason": "csv_xy_bounds_unavailable"}
-        x_min, x_max = min(x_values), max(x_values)
-        if x_max <= x_min:
-            return {"applied": False, "reason": "csv_x_bounds_invalid"}
-        if product.product_key == "EPR":
-            y_from = y_to = None
-            result = set_axis_range(graph_name, x_min=x_min, x_max=x_max)
-        else:
-            y_from, y_to = _padded_axis_bounds(min(y_values), max(y_values), zero_floor=True)
-            result = set_axis_range(
-                graph_name,
-                x_min=x_min,
-                x_max=x_max,
-                y_min=y_from,
-                y_max=y_to,
-            )
-        if not getattr(result, "ok", False):
-            return {"applied": False, "reason": getattr(result, "message", "set_axis_range_failed")}
-        return {
-            "applied": True,
-            "method": (
-                "uvvis_current_xy_bounds_after_reviewed_style"
-                if product.product_key in {"UV-vis DRS", "Tauc"}
-                else "epr_verified_field_bounds_after_legacy_style_geometry"
-            ),
-            "x_min": x_min,
-            "x_max": x_max,
-            "y_min": y_from,
-            "y_max": y_to,
-        }
-    if product.product_key != "EIS":
-        return {"applied": False, "reason": "not_required_for_product"}
+    x_from, x_to = (
+        (None, None)
+        if x_inside
+        else _padded_axis_bounds(x_min, x_max)
+    )
+    y_from, y_to = (
+        (None, None)
+        if y_inside
+        else _padded_axis_bounds(y_min, y_max, zero_floor=y_min >= 0)
+    )
+    result = set_axis_range(
+        graph_name,
+        x_min=x_from,
+        x_max=x_to,
+        y_min=y_from,
+        y_max=y_to,
+    )
+    if not getattr(result, "ok", False):
+        return {"applied": False, "reason": getattr(result, "message", "set_axis_range_failed")}
+    commands: list[str] = []
+    if not x_inside:
+        commands.append("xb.x=(layer.x.from+layer.x.to)/2;")
+    if not y_inside:
+        commands.append("yl.y=(layer.y.from+layer.y.to)/2;")
+    centered = operations.run_labtalk(
+        f'win -a "{quote_labtalk(graph_name)}"; ' + " ".join(commands)
+    )
+    if not getattr(centered, "ok", False):
+        return {"applied": False, "reason": "pl_axis_title_recentering_failed"}
+    return {
+        "applied": True,
+        "method": "pl_current_data_bounds_after_reviewed_style",
+        "decision": (
+            "adaptive_xy"
+            if not x_inside and not y_inside
+            else "adaptive_x"
+            if not x_inside
+            else "adaptive_y"
+        ),
+        "range_changed": True,
+        "x_min": template_x_from if x_inside else x_from,
+        "x_max": template_x_to if x_inside else x_to,
+        "y_min": template_y_from if y_inside else y_from,
+        "y_max": template_y_to if y_inside else y_to,
+        "source_x_min": x_min,
+        "source_x_max": x_max,
+        "source_y_min": y_min,
+        "source_y_max": y_max,
+        "series_count": len(current_series),
+    }
+
+
+def _apply_uvvis_epr_data_axis_range(
+    graph_name: str,
+    product: ProductContext,
+    *,
+    set_axis_range: object,
+) -> dict[str, object]:
+    try:
+        headers, rows = objects_io._read_processed_csv(product.processed_data)
+    except (OSError, ValueError) as exc:
+        return {"applied": False, "reason": f"processed_data_unavailable: {exc}"}
+    pairs = objects_io._processed_csv_plot_pairs(product, headers)
+    x_values = [
+        value
+        for x_col, _y_col in pairs
+        for row in rows
+        if (value := _finite_numeric_value(row[x_col - 1] if x_col - 1 < len(row) else None)) is not None
+    ]
+    y_values = [
+        value
+        for _x_col, y_col in pairs
+        for row in rows
+        if (value := _finite_numeric_value(row[y_col - 1] if y_col - 1 < len(row) else None)) is not None
+    ]
+    if not x_values or not y_values:
+        return {"applied": False, "reason": "csv_xy_bounds_unavailable"}
+    x_min, x_max = min(x_values), max(x_values)
+    if x_max <= x_min:
+        return {"applied": False, "reason": "csv_x_bounds_invalid"}
+    if product.product_key == "EPR":
+        y_from = y_to = None
+        result = set_axis_range(graph_name, x_min=x_min, x_max=x_max)
+    else:
+        y_from, y_to = _padded_axis_bounds(min(y_values), max(y_values), zero_floor=True)
+        result = set_axis_range(
+            graph_name,
+            x_min=x_min,
+            x_max=x_max,
+            y_min=y_from,
+            y_max=y_to,
+        )
+    if not getattr(result, "ok", False):
+        return {"applied": False, "reason": getattr(result, "message", "set_axis_range_failed")}
+    return {
+        "applied": True,
+        "method": (
+            "uvvis_current_xy_bounds_after_reviewed_style"
+            if product.product_key in {"UV-vis DRS", "Tauc"}
+            else "epr_verified_field_bounds_after_legacy_style_geometry"
+        ),
+        "x_min": x_min,
+        "x_max": x_max,
+        "y_min": y_from,
+        "y_max": y_to,
+    }
+
+
+def _apply_eis_data_axis_range(
+    operations: object,
+    graph_name: str,
+    product: ProductContext,
+    *,
+    set_axis_range: object,
+    reference_style_snapshot: dict[str, object] | None,
+) -> dict[str, object]:
     try:
         headers, _rows = objects_io._read_processed_csv(product.processed_data)
     except Exception:
@@ -1101,6 +1112,66 @@ def _apply_embedded_snapshot_data_axis_range(
         "tick_label_divide_by": 1,
         "template_aspect_ratio_applied": bool(ref_x_span and ref_y_span),
     }
+
+
+def _apply_embedded_snapshot_data_axis_range(
+    operations: object,
+    graph_name: str,
+    product: ProductContext,
+    *,
+    reference_style_snapshot: dict[str, object] | None = None,
+    reference_data_snapshot: dict[str, object] | None = None,
+) -> dict[str, object]:
+    set_axis_range = getattr(operations, "set_axis_range", None)
+    if not callable(set_axis_range):
+        return {"applied": False, "reason": "set_axis_range_unavailable"}
+    if product.product_key == "XRD":
+        return _apply_xrd_data_axis_range(graph_name, product, set_axis_range=set_axis_range)
+    if product.product_key == "Mott-Schottky":
+        return _apply_mott_schottky_data_axis_range(
+            operations,
+            graph_name,
+            product,
+            set_axis_range=set_axis_range,
+            reference_style_snapshot=reference_style_snapshot,
+        )
+    if product.product_key == "BET":
+        return _apply_bet_data_axis_range(
+            operations,
+            graph_name,
+            product,
+            set_axis_range=set_axis_range,
+            reference_style_snapshot=reference_style_snapshot,
+            reference_data_snapshot=reference_data_snapshot,
+        )
+    if product.product_key == "photocurrent":
+        return _apply_photocurrent_data_axis_range(
+            operations,
+            graph_name,
+            product,
+            set_axis_range=set_axis_range,
+            reference_style_snapshot=reference_style_snapshot,
+            reference_data_snapshot=reference_data_snapshot,
+        )
+    if product.product_key == "PL":
+        return _apply_pl_data_axis_range(
+            operations,
+            graph_name,
+            product,
+            set_axis_range=set_axis_range,
+            reference_style_snapshot=reference_style_snapshot,
+        )
+    if product.product_key in {"UV-vis DRS", "Tauc", "EPR"}:
+        return _apply_uvvis_epr_data_axis_range(graph_name, product, set_axis_range=set_axis_range)
+    if product.product_key != "EIS":
+        return {"applied": False, "reason": "not_required_for_product"}
+    return _apply_eis_data_axis_range(
+        operations,
+        graph_name,
+        product,
+        set_axis_range=set_axis_range,
+        reference_style_snapshot=reference_style_snapshot,
+    )
 
 
 def _apply_bet_data_axis_range(
