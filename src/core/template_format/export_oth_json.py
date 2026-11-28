@@ -17,6 +17,8 @@ from src.core.template_format import axis_ranges
 from src.core.template_format import conformance as _conformance_mod
 from src.core.template_format import legends_styles
 from src.core.template_format import objects_io
+from src.core.template_format import oth_json_product_policies as _product_policies
+from src.core.template_format.oth_json_product_policies import _plan_failure
 from src.core.template_format import spectroscopy_policies
 from src.core.template_format import xps_policies
 from src.core.template_format import xrd_policies
@@ -39,32 +41,6 @@ from src.origin import style_mimic as _origin_style_mimic_mod
 from src.origin.operations import quote_labtalk
 from src.origin.user_style import ResolvedPlotStyle
 from src.processors.base import safe_name
-
-
-def _plan_failure(plan: object, message: str, **extra: object) -> dict[str, object]:
-    return {"ok": False, "message": message, "template_format_plan": plan.to_dict(), **extra}
-
-
-def _apply_data_axis_range_with_failure(
-    operations: object,
-    graph_name: str,
-    product: ProductContext,
-    plan: object,
-    *,
-    failure_message: str,
-    reference_style_snapshot: dict[str, object] | None = None,
-    reference_data_snapshot: dict[str, object] | None = None,
-) -> tuple[dict[str, object], dict[str, object] | None]:
-    policy = axis_ranges._apply_embedded_snapshot_data_axis_range(
-        operations,
-        graph_name,
-        product,
-        reference_style_snapshot=reference_style_snapshot,
-        reference_data_snapshot=reference_data_snapshot,
-    )
-    if not policy.get("applied"):
-        return policy, _plan_failure(plan, failure_message, axis_range_policy=policy)
-    return policy, None
 
 
 def _prepare_saved_theme_sources(
@@ -397,259 +373,38 @@ def _apply_saved_theme_policies_and_legend(
             data_snapshot=saved_data_snapshot,
         )
     )
+    ctx = _product_policies.PolicyContext(
+        operations=operations,
+        product=product,
+        style=style,
+        plan=plan,
+        graph_name=graph_name,
+        rows=rows,
+        plot_pairs=plot_pairs,
+        saved_style_snapshot=saved_style_snapshot,
+        saved_data_snapshot=saved_data_snapshot,
+    )
     if adaptive_xrd:
-        data_axis_policy, failure = _apply_data_axis_range_with_failure(
-            operations,
-            graph_name,
-            product,
-            plan,
-            failure_message="Adaptive XRD current-data axis range restoration failed.",
-            reference_style_snapshot=saved_style_snapshot,
-        )
+        data_axis_policy, failure = _product_policies.apply_adaptive_xrd_axis_and_titles(ctx)
         if failure is not None:
             return {}, failure
-        axis_title_result = xrd_policies._position_adaptive_xrd_axis_titles(
-            operations,
-            graph_name,
-            product.x_label,
-            product.y_label,
-            saved_style_snapshot,
-            style,
-        )
-        if not axis_title_result.get("applied"):
-            return {}, _plan_failure(
-                plan,
-                "Adaptive XRD current axis-title restoration failed.",
-                axis_title_policy=axis_title_result,
-            )
-        data_axis_policy["axis_title_policy"] = axis_title_result
     mott_guide_snapshot = saved_style_snapshot
     if product.product_key == "Mott-Schottky" and selected_oth_json:
-        # After the reviewed style snapshot and before guides and legend
-        # placement, which are positioned against the final axes.
-        data_axis_policy, failure = _apply_data_axis_range_with_failure(
-            operations,
-            graph_name,
-            product,
-            plan,
-            failure_message="Adaptive Mott-Schottky current-data axis range failed.",
-            reference_style_snapshot=saved_style_snapshot,
-        )
+        data_axis_policy, mott_guide_snapshot, failure = _product_policies.apply_mott_data_axis_range(ctx)
         if failure is not None:
             return {}, failure
-        if data_axis_policy.get("range_changed") and isinstance(saved_style_snapshot, dict):
-            layout = dict(saved_style_snapshot.get("layout_values") or {})
-            for axis in ("x", "y"):
-                layout[f"layer.{axis}.from"] = data_axis_policy[f"{axis}_min"]
-                layout[f"layer.{axis}.to"] = data_axis_policy[f"{axis}_max"]
-            mott_guide_snapshot = {**saved_style_snapshot, "layout_values": layout}
     adaptive_mott_guide_policy = {"applied": False, "reason": "not_required_for_product_or_cardinality"}
     if selected_oth_json and product.product_key == "Mott-Schottky" and adaptive_cardinality:
-        adaptive_mott_guide_policy = legends_styles._apply_mott_schottky_candidate_guides(
-            operations,
-            graph_name,
-            product,
-            mott_guide_snapshot,
-            series_count=len(plot_pairs),
-        )
-        if not adaptive_mott_guide_policy.get("applied"):
-            if adaptive_mott_guide_policy.get("reason") == "no_defensible_common_linear_window":
-                adaptive_mott_guide_policy = {
-                    **adaptive_mott_guide_policy,
-                    "status": "omitted",
-                    "guides_omitted": True,
-                    "manual_check_required": True,
-                    "visible_claim": "none",
-                    "message": (
-                        "No common linear-window candidate passed the quality gate; "
-                        "the native current-data curves are retained without fit guides."
-                    ),
-                }
-            else:
-                return {}, _plan_failure(
-                    plan,
-                    "Adaptive Mott-Schottky candidate guide construction failed.",
-                    mott_schottky_candidate_guides=adaptive_mott_guide_policy,
-                )
-    if product.product_key == "XPS_in_situ" and selected_oth_json:
-        legend_policy = xps_policies._apply_adaptive_xps_in_situ_text_policy(
-            operations, graph_name, product, style, saved_style_snapshot, saved_data_snapshot,
-        )
-        if not legend_policy.get("applied"):
-            return {}, _plan_failure(
-                plan,
-                "Adaptive XPS in-situ current annotation/legend policy failed.",
-                legend_policy=legend_policy,
-            )
-    elif product.product_key == "XPS_non_in_situ" and selected_oth_json:
-        data_axis_policy = axis_ranges._apply_xps_non_in_situ_data_axis_range(
-            operations,
-            graph_name,
-            product,
-            reference_style_snapshot=saved_style_snapshot,
-            reference_data_snapshot=saved_data_snapshot,
-        )
-        if not data_axis_policy.get("applied"):
-            return {}, _plan_failure(
-                plan,
-                "Adaptive XPS non-in-situ current-data axis range failed.",
-                axis_range_policy=data_axis_policy,
-            )
-        legend_policy = xps_policies._apply_adaptive_xps_non_in_situ_text_policy(
-            operations, graph_name, product, style, saved_style_snapshot, saved_data_snapshot,
-        )
-        if not legend_policy.get("applied"):
-            return {}, _plan_failure(
-                plan,
-                "Adaptive XPS non-in-situ current annotation/legend policy failed.",
-                legend_policy=legend_policy,
-            )
-    elif adaptive_eis:
-        data_axis_policy, failure = _apply_data_axis_range_with_failure(
-            operations,
-            graph_name,
-            product,
-            plan,
-            failure_message="Adaptive EIS current-data axis range failed.",
-            reference_style_snapshot=saved_style_snapshot,
-            reference_data_snapshot=saved_data_snapshot,
-        )
+        adaptive_mott_guide_policy, failure = _product_policies.apply_mott_candidate_guides(ctx, mott_guide_snapshot)
         if failure is not None:
             return {}, failure
-        legend_anchor_policy = objects_io._apply_saved_template_legend_anchor(
-            operations, graph_name, saved_style_snapshot,
-        )
-        if not legend_anchor_policy.get("applied"):
-            return {}, _plan_failure(
-                plan,
-                "Adaptive EIS reviewed legend anchor restoration failed.",
-                legend_anchor_policy=legend_anchor_policy,
-            )
-        current_entries = [str(value).strip() for value in product.legend_entries if str(value).strip()]
-        legend_policy = legends_styles._update_eis_native_legend(
-            operations,
-            graph_name,
-            product,
-            saved_style_snapshot,
-            style,
-            visible_plot_indices=tuple(range(1, len(plot_pairs) + 1)),
-            legend_entries=current_entries,
-            force_current_visibility=True,
-        )
-        if not legend_policy.get("applied"):
-            return {}, _plan_failure(
-                plan,
-                "Adaptive EIS current native legend/visibility policy failed.",
-                legend_policy=legend_policy,
-            )
-        legend_policy["anchor_policy"] = legend_anchor_policy
-    elif adaptive_epr:
-        data_axis_policy = axis_ranges._apply_adaptive_epr_data_axis_range(
-            operations, graph_name, product, reference_style_snapshot=saved_style_snapshot, style=style,
-        )
-        if not data_axis_policy.get("applied"):
-            return {}, _plan_failure(
-                plan,
-                "Adaptive EPR current-data axis range failed.",
-                axis_range_policy=data_axis_policy,
-            )
-        legend_policy = axis_ranges._apply_adaptive_epr_direct_labels(
-            operations, graph_name, product, saved_style_snapshot, rows, plot_pairs, data_axis_policy,
-        )
-        if not legend_policy.get("applied"):
-            return {}, _plan_failure(
-                plan,
-                "Adaptive EPR native direct-label policy failed.",
-                legend_policy=legend_policy,
-            )
-    elif product.product_key == "FTIR" and selected_oth_json:
-        legend_policy = spectroscopy_policies._apply_adaptive_ftir_oth_json_text_policy(
-            operations, graph_name, product, style, saved_style_snapshot,
-        )
-    elif product.product_key == "BET" and selected_oth_json:
-        data_axis_policy, failure = _apply_data_axis_range_with_failure(
-            operations,
-            graph_name,
-            product,
-            plan,
-            failure_message="Adaptive BET current-data axis range application failed.",
-            reference_style_snapshot=saved_style_snapshot,
-            reference_data_snapshot=saved_data_snapshot,
-        )
+    product_legend_policy = (
+        _product_policies.ADAPTIVE_LEGEND_POLICIES.get(product.product_key) if selected_oth_json else None
+    )
+    if product_legend_policy is not None:
+        data_axis_policy, legend_policy, failure = product_legend_policy(ctx, data_axis_policy)
         if failure is not None:
             return {}, failure
-        legend_policy = spectroscopy_policies._apply_adaptive_bet_oth_json_text_policy(
-            operations,
-            graph_name,
-            product,
-            style,
-            saved_style_snapshot,
-            axis_range_changed=bool(data_axis_policy.get("range_changed")),
-        )
-        if not legend_policy.get("applied"):
-            return {}, _plan_failure(
-                plan,
-                "Adaptive BET final axis-title/legend policy failed.",
-                legend_policy=legend_policy,
-            )
-    elif product.product_key == "photocurrent" and selected_oth_json:
-        data_axis_policy, failure = _apply_data_axis_range_with_failure(
-            operations,
-            graph_name,
-            product,
-            plan,
-            failure_message="Adaptive photocurrent current-data axis range application failed.",
-            reference_style_snapshot=saved_style_snapshot,
-            reference_data_snapshot=saved_data_snapshot,
-        )
-        if failure is not None:
-            return {}, failure
-        legend_policy = spectroscopy_policies._apply_adaptive_photocurrent_oth_json_text_policy(
-            operations, graph_name, product, style, saved_style_snapshot,
-        )
-        if not legend_policy.get("applied"):
-            return {}, _plan_failure(
-                plan,
-                "Adaptive photocurrent final axis-title/legend policy failed.",
-                legend_policy=legend_policy,
-            )
-    elif product.product_key == "PL" and selected_oth_json:
-        data_axis_policy, failure = _apply_data_axis_range_with_failure(
-            operations,
-            graph_name,
-            product,
-            plan,
-            failure_message="Adaptive PL current-data axis range application failed.",
-            reference_style_snapshot=saved_style_snapshot,
-            reference_data_snapshot=saved_data_snapshot,
-        )
-        if failure is not None:
-            return {}, failure
-        legend_policy = spectroscopy_policies._update_verified_pl_legend(
-            operations, graph_name, product.legend_entries,
-        )
-        if not legend_policy.get("applied"):
-            return {}, _plan_failure(
-                plan,
-                "Adaptive PL current-sample legend replacement failed.",
-                legend_policy=legend_policy,
-            )
-    elif adaptive_xrd:
-        legend_policy = xrd_policies._apply_xrd_standard_card_legend_and_label(
-            operations,
-            graph_name,
-            product,
-            legends_styles._plain_text_legend_entries(product),
-            style,
-            apply_reference_plot_style=False,
-            snapshot=saved_style_snapshot,
-        )
-        if not legend_policy.get("applied"):
-            return {}, _plan_failure(
-                plan,
-                "Adaptive XRD standard-card legend/label policy failed.",
-                legend_policy=legend_policy,
-            )
     elif adaptive_cardinality or adaptive_uvvis:
         legend_policy = legends_styles._apply_adaptive_dynamic_legend_policy(
             operations, graph_name, product, style, saved_style_snapshot,
@@ -661,34 +416,11 @@ def _apply_saved_theme_policies_and_legend(
     uvvis_guide_policy: dict[str, object] = {"applied": False, "reason": "not_required_for_product"}
     uvvis_axis_title_policy: dict[str, object] = {"applied": False, "reason": "not_required_for_product"}
     if adaptive_uvvis:
-        data_axis_policy, failure = _apply_data_axis_range_with_failure(
-            operations,
-            graph_name,
-            product,
-            plan,
-            failure_message=f"Adaptive {product.product_key} current-data axis range application failed.",
+        data_axis_policy, uvvis_axis_title_policy, uvvis_guide_policy, failure = (
+            _product_policies.apply_uvvis_axis_titles_and_guides(ctx)
         )
         if failure is not None:
             return {}, failure
-        uvvis_axis_title_policy = spectroscopy_policies._apply_uvvis_current_axis_titles(
-            operations, graph_name, product.x_label, product.y_label,
-        )
-        if not uvvis_axis_title_policy.get("applied"):
-            return {}, _plan_failure(
-                plan,
-                f"Adaptive {product.product_key} current scientific axis titles failed.",
-                axis_title_policy=uvvis_axis_title_policy,
-            )
-        if product.product_key == "Tauc":
-            uvvis_guide_policy = spectroscopy_policies._remove_tauc_reference_candidate_guides(
-                operations, graph_name,
-            )
-            if not uvvis_guide_policy.get("applied"):
-                return {}, _plan_failure(
-                    plan,
-                    "Adaptive Tauc old guide cleanup failed.",
-                    tauc_guide_policy=uvvis_guide_policy,
-                )
     legend_policy["adaptive_plot_style"] = adaptive_plot_style_policy
     legend_policy["adaptive_style_snapshot"] = {
         "loaded": bool(saved_style_snapshot),
@@ -1029,50 +761,15 @@ def _save_reopen_and_audit_saved_graph(
         if str(independent_style_snapshot.get("status") or "") == "extracted"
         else saved_style_snapshot
     )
-    conformance_reference = (
-        _conformance_mod._adaptive_eis_conformance_reference(
-            reference_style_snapshot, saved_data_snapshot, len(plot_pairs), product_style,
-        )
-        if adaptive_eis
-        else _conformance_mod._adaptive_epr_conformance_reference(
-            reference_style_snapshot, saved_data_snapshot, len(plot_pairs), product_style,
-        )
-        if selected_oth_json and product.product_key == "EPR"
-        else _conformance_mod._adaptive_raman_conformance_reference(
-            reference_style_snapshot, saved_data_snapshot, len(plot_pairs),
-        )
-        if selected_oth_json and product.product_key == "Raman"
-        else xrd_policies._adaptive_xrd_standard_card_conformance_reference(
-            reference_style_snapshot, len(plot_pairs), product_style,
-        )
-        if selected_oth_json and product.product_key == "XRD"
-        else _conformance_mod._adaptive_pl_conformance_reference(
-            reference_style_snapshot, product_style,
-        )
-        if selected_oth_json and product.product_key == "PL"
-        else _conformance_mod._verified_otpu_conformance_reference(
-            product.product_key,
-            _conformance_mod._adaptive_uvvis_conformance_reference(
-                product.product_key, reference_style_snapshot, saved_data_snapshot, len(plot_pairs),
-            ),
-            product_style,
-        )
-        if selected_oth_json and product.product_key in {"UV-vis DRS", "Tauc"}
-        else _conformance_mod._verified_otpu_conformance_reference(
-            product.product_key, reference_style_snapshot, product_style,
-        )
-        if product.product_key in {"BET", "photocurrent", "UV-vis DRS", "Tauc"}
-        else _conformance_mod._copy_conformance_fields(
-            reference_style_snapshot,
-            product_style,
-            numeric_fields=(
-                _conformance_mod._DATA_DEPENDENT_LAYOUT_FIELDS
-                if data_axis_policy.get("range_changed")
-                else ("legend.x", "legend.y")
-            ),
-        )
-        if product.product_key == "Mott-Schottky"
-        else reference_style_snapshot
+    conformance_reference = _product_policies.adaptive_conformance_reference(
+        product.product_key,
+        selected_oth_json=selected_oth_json,
+        adaptive_eis=adaptive_eis,
+        reference_style_snapshot=reference_style_snapshot,
+        saved_data_snapshot=saved_data_snapshot,
+        plot_count=len(plot_pairs),
+        product_style=product_style,
+        data_range_changed=bool(data_axis_policy.get("range_changed")),
     )
     conformance = _origin_conformance_mod.compare_style_snapshots(
         conformance_reference,
