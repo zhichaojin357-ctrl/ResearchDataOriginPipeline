@@ -85,6 +85,462 @@ def load_hplc_analysis_config(project_root: Path) -> dict[str, Any]:
     return loaded
 
 
+def _resolve_hplc_injection_identity(
+    injection: dict[str, Any],
+    config: dict[str, Any],
+) -> dict[str, Any]:
+    """Derive names, batch marker, date and eligibility flags for one injection."""
+    batch_folder = str(injection.get("batch_folder") or "")
+    experiment_date = parse_folder_date(batch_folder, config)
+    sample_name = str(injection.get("sample_name") or "")
+    sequence_name = str(injection.get("sequence_name") or injection.get("result_set_folder") or "")
+    result_name = str(injection.get("result_name") or injection.get("result_set_folder") or "")
+    marker, marker_ambiguous, marker_values = detect_batch_marker(
+        sample_name,
+        batch_folder,
+        sequence_name,
+        result_name,
+    )
+    combined_identity = " ".join(
+        (sample_name, sequence_name, result_name, batch_folder)
+    )
+    wash = is_wash_sample(combined_identity, config)
+    explicit_pre_reaction = is_pre_reaction_sample(sample_name, config)
+    reaction_time_h = extract_reaction_time_h(
+        sample_name,
+        pre_reaction=explicit_pre_reaction,
+    )
+    pre_reaction = explicit_pre_reaction or reaction_time_h == 0.0
+    if pre_reaction:
+        reaction_time_h = 0.0
+    light_source = classify_light_source(
+        experiment_date,
+        config,
+        folder_name=batch_folder,
+    )
+    screening_date = date.fromisoformat(config["date_rules"]["light_screening_date"])
+    exclude_before_screening = bool(
+        config["date_rules"].get("exclude_before_light_screening_date", True)
+    )
+    is_before_screening = experiment_date < screening_date and exclude_before_screening
+    is_light_boundary_uncertain = light_source == "光源日期边界待确认"
+    analysis_eligible = not wash and not is_before_screening and not is_light_boundary_uncertain
+    return {
+        "batch_folder": batch_folder,
+        "experiment_date": experiment_date,
+        "sample_name": sample_name,
+        "sequence_name": sequence_name,
+        "result_name": result_name,
+        "marker": marker,
+        "marker_ambiguous": marker_ambiguous,
+        "marker_values": marker_values,
+        "wash": wash,
+        "reaction_time_h": reaction_time_h,
+        "pre_reaction": pre_reaction,
+        "light_source": light_source,
+        "is_before_screening": is_before_screening,
+        "is_light_boundary_uncertain": is_light_boundary_uncertain,
+        "analysis_eligible": analysis_eligible,
+    }
+
+
+def _evaluate_hplc_injection_peaks(
+    injection: dict[str, Any],
+    injection_vendor_peaks: list[dict[str, Any]],
+    signal_column: Any,
+    analysis_eligible: bool,
+    config: dict[str, Any],
+) -> dict[str, Any]:
+    """Classify chromatogram quality and match vendor target peaks."""
+    quality, quality_reasons, metrics, quantifiable = _classify_injection_quality(
+        injection,
+        signal_column,
+        config,
+    )
+    raw_signal_quantifiable = quantifiable
+    vendor_available = _vendor_result_available(
+        injection,
+        injection_vendor_peaks,
+        config,
+    )
+    method_name = str(injection.get("acquisition_method") or injection.get("processing_method") or "")
+    vendor_targets = match_target_peaks(
+        injection_vendor_peaks if vendor_available else [],
+        config,
+        missing_can_be_zero=vendor_available,
+        method_name=method_name,
+    )
+    if analysis_eligible and not vendor_available:
+        quantifiable = False
+        if quality == "正常":
+            quality = "待人工复核"
+        quality_reasons.append(
+            "缺少可用原厂积分结果；必须使用 --vendor-reprocess 调用原厂 Processing Server"
+        )
+    targets: dict[str, dict[str, Any]] = {}
+    for target_key in TARGET_ORDER:
+        vendor_target = vendor_targets[target_key]
+        target = _select_vendor_target(
+            vendor_target,
+            vendor_available=vendor_available,
+            vendor_result_origin=str(
+                injection.get("vendor_result_origin") or "stored_rx"
+            ),
+        )
+        targets[target_key] = target
+    if any(item["ambiguous"] for item in targets.values()) and quality == "正常":
+        quality = "待人工复核"
+        quality_reasons.append("至少一个目标峰存在近距离多候选歧义")
+    return {
+        "quality": quality,
+        "quality_reasons": quality_reasons,
+        "metrics": metrics,
+        "quantifiable": quantifiable,
+        "raw_signal_quantifiable": raw_signal_quantifiable,
+        "vendor_available": vendor_available,
+        "method_name": method_name,
+        "targets": targets,
+    }
+
+
+def _build_hplc_injection_record(
+    injection: dict[str, Any],
+    injection_id: str,
+    identity: dict[str, Any],
+    peaks: dict[str, Any],
+    config: dict[str, Any],
+) -> dict[str, Any]:
+    experiment_date = identity["experiment_date"]
+    sample_name = identity["sample_name"]
+    sequence_name = identity["sequence_name"]
+    result_name = identity["result_name"]
+    batch_folder = identity["batch_folder"]
+    vendor_available = peaks["vendor_available"]
+    return {
+        "injection_id": injection_id,
+        "result_set_id": str(injection.get("result_set_id") or ""),
+        "experiment_date": experiment_date,
+        "acquisition_date": _parse_acquisition_date(str(injection["acquisition_local"])),
+        "acquisition_local": str(injection["acquisition_local"]),
+        "sample_name": sample_name,
+        "normalized_sample_name": normalize_hplc_name(
+            sample_name,
+            strip_rerun_suffix=False,
+        ),
+        "sample_identity_base": normalize_hplc_name(
+            sample_name,
+            strip_rerun_suffix=False,
+        ),
+        "sample_has_explicit_rerun_word": has_explicit_rerun_word(sample_name, config),
+        "sequence_name": sequence_name,
+        "normalized_sequence_name": normalize_hplc_name(sequence_name),
+        "result_name": result_name,
+        "normalized_result_name": normalize_hplc_name(result_name),
+        "batch_folder": batch_folder,
+        "folder_condition_key": _folder_condition_key(batch_folder),
+        "sequence_condition_key": _sequence_condition_key(sequence_name, result_name),
+        "batch_condition_key": _batch_condition_key(
+            batch_folder, sequence_name, result_name
+        ),
+        "result_set_folder": str(injection.get("result_set_folder") or ""),
+        "batch_marker": identity["marker"],
+        "batch_marker_ambiguous": identity["marker_ambiguous"],
+        "batch_marker_values": identity["marker_values"],
+        "experiment_batch": f"{experiment_date:%Y%m%d}-{identity['marker']}",
+        "light_source": identity["light_source"],
+        "reaction_time_h": identity["reaction_time_h"],
+        "condition_key": _condition_key(sample_name),
+        "repeat_condition_key": _repeat_condition_key(sample_name),
+        "is_wash": identity["wash"],
+        "is_pre_reaction": identity["pre_reaction"],
+        "is_before_screening": identity["is_before_screening"],
+        "is_light_boundary_uncertain": identity["is_light_boundary_uncertain"],
+        "quality": peaks["quality"],
+        "quality_reasons": peaks["quality_reasons"],
+        "quality_metrics": peaks["metrics"],
+        "raw_signal_quantifiable": peaks["raw_signal_quantifiable"],
+        "quantifiable": peaks["quantifiable"],
+        "targets": peaks["targets"],
+        "vendor_result_available": vendor_available,
+        "primary_peak_source": "vendor_rx" if vendor_available else "vendor_unavailable",
+        "sequence_order": injection.get("sequence_order"),
+        "method_name": peaks["method_name"],
+        "raw_file": str(injection.get("raw_file") or ""),
+        "source_relative": str(injection.get("source_relative") or ""),
+        "openlab_processing_state": str(injection.get("openlab_processing_state") or ""),
+        "openlab_processing_warning": str(injection.get("openlab_processing_warning") or ""),
+    }
+
+
+def _hplc_excluded_row(record: dict[str, Any], reason: str, details: str) -> dict[str, Any]:
+    return {
+        "experiment_date": record["experiment_date"].isoformat(),
+        "sample_name": record["sample_name"],
+        "injection_id": record["injection_id"],
+        "reason": reason,
+        "details": details,
+        "acquisition_time": record["acquisition_local"],
+        "sequence_name": record["sequence_name"],
+        "result_name": record["result_name"],
+        "batch_folder": record["batch_folder"],
+        "raw_file": record["raw_file"],
+        "source_relative": record["source_relative"],
+    }
+
+
+def _log_hplc_exclusions(
+    record: dict[str, Any],
+    config: dict[str, Any],
+    generated_at: str,
+    processing_log: list[dict[str, Any]],
+    excluded_data: list[dict[str, Any]],
+    manual_review: list[dict[str, Any]],
+) -> None:
+    """Record wash, pre-screening and light-boundary exclusions and the screening label."""
+    experiment_date = record["experiment_date"]
+    sample_name = record["sample_name"]
+    batch_folder = record["batch_folder"]
+    if record["is_wash"]:
+        excluded_data.append(
+            _hplc_excluded_row(
+                record,
+                "冲柱或清洗柱子数据",
+                "样品名命中集中配置的冲柱词；不进入主结果或定量",
+            )
+        )
+        processing_log.append(
+            _log_entry(
+                generated_at,
+                experiment_date=experiment_date.isoformat(),
+                sample_name=sample_name,
+                raw_files=record["raw_file"],
+                operation_type="冲柱数据排除",
+                basis="名称上下文命中冲柱/洗柱词表",
+                before_status="已解码进样",
+                after_result="排除出主分析",
+                discarded_data=record["injection_id"],
+                details="原始信号仍保留在审计数据集；不执行目标峰定量",
+            )
+        )
+    if record["is_before_screening"]:
+        screening_date_text = str(config["date_rules"]["light_screening_date"])
+        excluded_data.append(
+            _hplc_excluded_row(
+                record,
+                "光源筛选前数据暂不处理",
+                f"日期文件夹早于配置的 {screening_date_text} 光源筛选边界",
+            )
+        )
+        processing_log.append(
+            _log_entry(
+                generated_at,
+                experiment_date=experiment_date.isoformat(),
+                sample_name=sample_name,
+                raw_files=record["raw_file"],
+                operation_type="光源筛选前数据暂不处理",
+                basis=f"实验日期 {experiment_date.isoformat()} 早于光源筛选日期",
+                before_status="已解码进样",
+                after_result="不进入本次主分析",
+                discarded_data=record["injection_id"],
+            )
+        )
+    if record["is_light_boundary_uncertain"]:
+        excluded_data.append(
+            _hplc_excluded_row(
+                record,
+                "光源日期边界待确认",
+                "日期为 2026-07-17，但日期文件夹未明确出现“光源选择”或“光源筛选”",
+            )
+        )
+        manual_review.append(
+            _manual_review(
+                experiment_date=experiment_date.isoformat(),
+                sample_name=sample_name,
+                injection_ids=record["injection_id"],
+                issue_type="光源日期边界待确认",
+                reason="2026-07-17 文件夹未明确标注光源选择/光源筛选",
+                recommended_action="确认该记录是否属于光源筛选；确认前不进入主结果",
+            )
+        )
+    if record["light_source"] == config["date_rules"]["screening_label"]:
+        processing_log.append(
+            _log_entry(
+                generated_at,
+                experiment_date=experiment_date.isoformat(),
+                sample_name=sample_name,
+                raw_files=record["raw_file"],
+                operation_type="光源筛选分类",
+                basis=f"日期文件夹“{batch_folder}”同时满足 2026-07-17 和明确光源选择/筛选文字",
+                before_status="普通日期进样候选",
+                after_result="独立标记为光源筛选",
+                used_data=record["injection_id"],
+            )
+        )
+
+
+def _log_hplc_batch_marker(
+    record: dict[str, Any],
+    generated_at: str,
+    processing_log: list[dict[str, Any]],
+    manual_review: list[dict[str, Any]],
+) -> None:
+    """Record explicit batch marker detection and ambiguity."""
+    experiment_date = record["experiment_date"]
+    sample_name = record["sample_name"]
+    marker = record["batch_marker"]
+    marker_values = record["batch_marker_values"]
+    if marker != "默认批次":
+        processing_log.append(
+            _log_entry(
+                generated_at,
+                experiment_date=experiment_date.isoformat(),
+                sample_name=sample_name,
+                raw_files=record["raw_file"],
+                operation_type="显式批次识别",
+                basis=f"名称中识别到：{', '.join(marker_values) or marker}",
+                before_status="未分批",
+                after_result=marker,
+                used_data=record["injection_id"],
+            )
+        )
+    if record["batch_marker_ambiguous"]:
+        manual_review.append(
+            _manual_review(
+                experiment_date=experiment_date.isoformat(),
+                sample_name=sample_name,
+                injection_ids=record["injection_id"],
+                issue_type="批次关系待确认",
+                reason=f"同一名称上下文含多个显式批次：{', '.join(marker_values)}",
+                recommended_action="确认该进样实际属于哪一实验批次后，通过集中配置中的人工覆盖重新运行",
+            )
+        )
+
+
+def _log_hplc_quality_review(
+    record: dict[str, Any],
+    analysis_eligible: bool,
+    generated_at: str,
+    processing_log: list[dict[str, Any]],
+    manual_review: list[dict[str, Any]],
+) -> None:
+    """Record missing vendor results, unquantifiable signals and quality review items."""
+    experiment_date = record["experiment_date"]
+    sample_name = record["sample_name"]
+    quality = record["quality"]
+    quality_reasons = record["quality_reasons"]
+    vendor_available = record["vendor_result_available"]
+    if analysis_eligible and not record["vendor_result_available"]:
+        processing_log.append(
+            _log_entry(
+                generated_at,
+                experiment_date=experiment_date.isoformat(),
+                sample_name=sample_name,
+                raw_files=record["raw_file"],
+                operation_type="原厂积分结果缺失",
+                basis=f"OpenLab状态={record['openlab_processing_state']}；未发现可用原厂 .rx 峰表",
+                before_status="原始.dx信号已解码但未作项目自研积分",
+                after_result="禁止自动定量，等待原厂 Processing Server 重处理",
+                discarded_data=record["injection_id"],
+                details="运行 hplc-openlab-export --vendor-reprocess 后再生成正式结果",
+            )
+        )
+        manual_review.append(
+            _manual_review(
+                experiment_date=experiment_date.isoformat(),
+                sample_name=sample_name,
+                injection_ids=record["injection_id"],
+                issue_type="原厂积分结果缺失",
+                reason=f"OpenLab状态={record['openlab_processing_state']}；自研积分已删除且不再回退",
+                recommended_action="使用 --vendor-reprocess 调用项目内置 Agilent Processing Server 和完整 PMX",
+            )
+        )
+    if analysis_eligible and not record["raw_signal_quantifiable"]:
+        manual_review.append(
+            _manual_review(
+                experiment_date=experiment_date.isoformat(),
+                sample_name=sample_name,
+                injection_ids=record["injection_id"],
+                issue_type="原始色谱不可定量",
+                reason="；".join(quality_reasons) or "缺少可用原始信号",
+                recommended_action="检查.dx文件完整性和原始色谱；不得把数据缺失静默记为零峰",
+            )
+        )
+        processing_log.append(
+            _log_entry(
+                generated_at,
+                experiment_date=experiment_date.isoformat(),
+                sample_name=sample_name,
+                raw_files=record["raw_file"],
+                operation_type="原始信号完整性检查",
+                basis="；".join(quality_reasons),
+                before_status="信号解码完成",
+                after_result="保留审计记录但禁止自动定量",
+                discarded_data=record["injection_id"],
+            )
+        )
+    elif analysis_eligible and vendor_available and quality != "正常":
+        manual_review.append(
+            _manual_review(
+                experiment_date=experiment_date.isoformat(),
+                sample_name=sample_name,
+                injection_ids=record["injection_id"],
+                issue_type="色谱质量或原厂积分待复核",
+                reason="；".join(quality_reasons),
+                recommended_action="核对原始色谱、目标峰峰形、积分边界及同组重复进样；确认前不自动采用",
+            )
+        )
+        processing_log.append(
+            _log_entry(
+                generated_at,
+                experiment_date=experiment_date.isoformat(),
+                sample_name=sample_name,
+                raw_files=record["raw_file"],
+                operation_type="色谱质量判断",
+                basis="；".join(quality_reasons),
+                before_status="原厂积分结果已读取",
+                after_result=quality,
+                used_data=record["injection_id"] if quality == "待人工复核" else "",
+                discarded_data=record["injection_id"] if quality == "异常" else "",
+            )
+        )
+
+
+def _log_hplc_target_ambiguities(
+    record: dict[str, Any],
+    generated_at: str,
+    processing_log: list[dict[str, Any]],
+    manual_review: list[dict[str, Any]],
+) -> None:
+    """Record ambiguous target peak matches."""
+    experiment_date = record["experiment_date"]
+    sample_name = record["sample_name"]
+    for target in record["targets"].values():
+        if target["ambiguous"]:
+            manual_review.append(
+                _manual_review(
+                    experiment_date=experiment_date.isoformat(),
+                    sample_name=sample_name,
+                    injection_ids=record["injection_id"],
+                    issue_type="目标峰匹配存在歧义",
+                    reason=f"{target['display_name']}窗口内候选峰序号：{target['candidate_peak_ordinals']}",
+                    recommended_action="在原色谱中核对峰形、积分边界和同批相邻时间点",
+                )
+            )
+            processing_log.append(
+                _log_entry(
+                    generated_at,
+                    experiment_date=experiment_date.isoformat(),
+                    sample_name=sample_name,
+                    raw_files=record["raw_file"],
+                    operation_type="峰匹配歧义",
+                    basis=f"{target['display_name']}候选峰序号：{target['candidate_peak_ordinals']}",
+                    before_status="RT窗口内存在多个近距离候选",
+                    after_result="待人工复核",
+                    used_data=record["injection_id"],
+                )
+            )
+
+
 def _analyze_hplc_injections(
     dataset: dict[str, Any],
     config: dict[str, Any],
@@ -106,361 +562,21 @@ def _analyze_hplc_injections(
 
     for injection in dataset.get("injections", []):
         injection_id = str(injection["injection_id"])
-        batch_folder = str(injection.get("batch_folder") or "")
-        experiment_date = parse_folder_date(batch_folder, config)
-        sample_name = str(injection.get("sample_name") or "")
-        sequence_name = str(injection.get("sequence_name") or injection.get("result_set_folder") or "")
-        result_name = str(injection.get("result_name") or injection.get("result_set_folder") or "")
-        marker, marker_ambiguous, marker_values = detect_batch_marker(
-            sample_name,
-            batch_folder,
-            sequence_name,
-            result_name,
-        )
-        combined_identity = " ".join(
-            (sample_name, sequence_name, result_name, batch_folder)
-        )
-        wash = is_wash_sample(combined_identity, config)
-        explicit_pre_reaction = is_pre_reaction_sample(sample_name, config)
-        reaction_time_h = extract_reaction_time_h(
-            sample_name,
-            pre_reaction=explicit_pre_reaction,
-        )
-        pre_reaction = explicit_pre_reaction or reaction_time_h == 0.0
-        if pre_reaction:
-            reaction_time_h = 0.0
-        light_source = classify_light_source(
-            experiment_date,
-            config,
-            folder_name=batch_folder,
-        )
-        screening_date = date.fromisoformat(config["date_rules"]["light_screening_date"])
-        exclude_before_screening = bool(
-            config["date_rules"].get("exclude_before_light_screening_date", True)
-        )
-        is_before_screening = experiment_date < screening_date and exclude_before_screening
-        is_light_boundary_uncertain = light_source == "光源日期边界待确认"
-        analysis_eligible = not wash and not is_before_screening and not is_light_boundary_uncertain
-        signal_column = signal_by_injection.get(injection_id)
-        quality, quality_reasons, metrics, quantifiable = _classify_injection_quality(
+        identity = _resolve_hplc_injection_identity(injection, config)
+        analysis_eligible = identity["analysis_eligible"]
+        peaks = _evaluate_hplc_injection_peaks(
             injection,
-            signal_column,
+            vendor_peaks_by_injection.get(injection_id, []),
+            signal_by_injection.get(injection_id),
+            analysis_eligible,
             config,
         )
-        raw_signal_quantifiable = quantifiable
-        injection_vendor_peaks = vendor_peaks_by_injection.get(injection_id, [])
-        vendor_available = _vendor_result_available(
-            injection,
-            injection_vendor_peaks,
-            config,
-        )
-        method_name = str(injection.get("acquisition_method") or injection.get("processing_method") or "")
-        vendor_targets = match_target_peaks(
-            injection_vendor_peaks if vendor_available else [],
-            config,
-            missing_can_be_zero=vendor_available,
-            method_name=method_name,
-        )
-        if analysis_eligible and not vendor_available:
-            quantifiable = False
-            if quality == "正常":
-                quality = "待人工复核"
-            quality_reasons.append(
-                "缺少可用原厂积分结果；必须使用 --vendor-reprocess 调用原厂 Processing Server"
-            )
-        targets: dict[str, dict[str, Any]] = {}
-        for target_key in TARGET_ORDER:
-            vendor_target = vendor_targets[target_key]
-            target = _select_vendor_target(
-                vendor_target,
-                vendor_available=vendor_available,
-                vendor_result_origin=str(
-                    injection.get("vendor_result_origin") or "stored_rx"
-                ),
-            )
-            targets[target_key] = target
-        if any(item["ambiguous"] for item in targets.values()) and quality == "正常":
-            quality = "待人工复核"
-            quality_reasons.append("至少一个目标峰存在近距离多候选歧义")
-        record = {
-            "injection_id": injection_id,
-            "result_set_id": str(injection.get("result_set_id") or ""),
-            "experiment_date": experiment_date,
-            "acquisition_date": _parse_acquisition_date(str(injection["acquisition_local"])),
-            "acquisition_local": str(injection["acquisition_local"]),
-            "sample_name": sample_name,
-            "normalized_sample_name": normalize_hplc_name(
-                sample_name,
-                strip_rerun_suffix=False,
-            ),
-            "sample_identity_base": normalize_hplc_name(
-                sample_name,
-                strip_rerun_suffix=False,
-            ),
-            "sample_has_explicit_rerun_word": has_explicit_rerun_word(sample_name, config),
-            "sequence_name": sequence_name,
-            "normalized_sequence_name": normalize_hplc_name(sequence_name),
-            "result_name": result_name,
-            "normalized_result_name": normalize_hplc_name(result_name),
-            "batch_folder": batch_folder,
-            "folder_condition_key": _folder_condition_key(batch_folder),
-            "sequence_condition_key": _sequence_condition_key(sequence_name, result_name),
-            "batch_condition_key": _batch_condition_key(
-                batch_folder, sequence_name, result_name
-            ),
-            "result_set_folder": str(injection.get("result_set_folder") or ""),
-            "batch_marker": marker,
-            "batch_marker_ambiguous": marker_ambiguous,
-            "batch_marker_values": marker_values,
-            "experiment_batch": f"{experiment_date:%Y%m%d}-{marker}",
-            "light_source": light_source,
-            "reaction_time_h": reaction_time_h,
-            "condition_key": _condition_key(sample_name),
-            "repeat_condition_key": _repeat_condition_key(sample_name),
-            "is_wash": wash,
-            "is_pre_reaction": pre_reaction,
-            "is_before_screening": is_before_screening,
-            "is_light_boundary_uncertain": is_light_boundary_uncertain,
-            "quality": quality,
-            "quality_reasons": quality_reasons,
-            "quality_metrics": metrics,
-            "raw_signal_quantifiable": raw_signal_quantifiable,
-            "quantifiable": quantifiable,
-            "targets": targets,
-            "vendor_result_available": vendor_available,
-            "primary_peak_source": "vendor_rx" if vendor_available else "vendor_unavailable",
-            "sequence_order": injection.get("sequence_order"),
-            "method_name": method_name,
-            "raw_file": str(injection.get("raw_file") or ""),
-            "source_relative": str(injection.get("source_relative") or ""),
-            "openlab_processing_state": str(injection.get("openlab_processing_state") or ""),
-            "openlab_processing_warning": str(injection.get("openlab_processing_warning") or ""),
-        }
+        record = _build_hplc_injection_record(injection, injection_id, identity, peaks, config)
         records.append(record)
-        if wash:
-            excluded_data.append(
-                {
-                    "experiment_date": experiment_date.isoformat(),
-                    "sample_name": sample_name,
-                    "injection_id": record["injection_id"],
-                    "reason": "冲柱或清洗柱子数据",
-                    "details": "样品名命中集中配置的冲柱词；不进入主结果或定量",
-                    "acquisition_time": record["acquisition_local"],
-                    "sequence_name": sequence_name,
-                    "result_name": result_name,
-                    "batch_folder": batch_folder,
-                    "raw_file": record["raw_file"],
-                    "source_relative": record["source_relative"],
-                }
-            )
-            processing_log.append(
-                _log_entry(
-                    generated_at,
-                    experiment_date=experiment_date.isoformat(),
-                    sample_name=sample_name,
-                    raw_files=record["raw_file"],
-                    operation_type="冲柱数据排除",
-                    basis="名称上下文命中冲柱/洗柱词表",
-                    before_status="已解码进样",
-                    after_result="排除出主分析",
-                    discarded_data=record["injection_id"],
-                    details="原始信号仍保留在审计数据集；不执行目标峰定量",
-                )
-            )
-        if record["is_before_screening"]:
-            screening_date_text = str(config["date_rules"]["light_screening_date"])
-            excluded_data.append(
-                {
-                    "experiment_date": experiment_date.isoformat(),
-                    "sample_name": sample_name,
-                    "injection_id": record["injection_id"],
-                    "reason": "光源筛选前数据暂不处理",
-                    "details": f"日期文件夹早于配置的 {screening_date_text} 光源筛选边界",
-                    "acquisition_time": record["acquisition_local"],
-                    "sequence_name": sequence_name,
-                    "result_name": result_name,
-                    "batch_folder": batch_folder,
-                    "raw_file": record["raw_file"],
-                    "source_relative": record["source_relative"],
-                }
-            )
-            processing_log.append(
-                _log_entry(
-                    generated_at,
-                    experiment_date=experiment_date.isoformat(),
-                    sample_name=sample_name,
-                    raw_files=record["raw_file"],
-                    operation_type="光源筛选前数据暂不处理",
-                    basis=f"实验日期 {experiment_date.isoformat()} 早于光源筛选日期",
-                    before_status="已解码进样",
-                    after_result="不进入本次主分析",
-                    discarded_data=record["injection_id"],
-                )
-            )
-        if record["is_light_boundary_uncertain"]:
-            excluded_data.append(
-                {
-                    "experiment_date": experiment_date.isoformat(),
-                    "sample_name": sample_name,
-                    "injection_id": record["injection_id"],
-                    "reason": "光源日期边界待确认",
-                    "details": "日期为 2026-07-17，但日期文件夹未明确出现“光源选择”或“光源筛选”",
-                    "acquisition_time": record["acquisition_local"],
-                    "sequence_name": sequence_name,
-                    "result_name": result_name,
-                    "batch_folder": batch_folder,
-                    "raw_file": record["raw_file"],
-                    "source_relative": record["source_relative"],
-                }
-            )
-            manual_review.append(
-                _manual_review(
-                    experiment_date=experiment_date.isoformat(),
-                    sample_name=sample_name,
-                    injection_ids=record["injection_id"],
-                    issue_type="光源日期边界待确认",
-                    reason="2026-07-17 文件夹未明确标注光源选择/光源筛选",
-                    recommended_action="确认该记录是否属于光源筛选；确认前不进入主结果",
-                )
-            )
-        if record["light_source"] == config["date_rules"]["screening_label"]:
-            processing_log.append(
-                _log_entry(
-                    generated_at,
-                    experiment_date=experiment_date.isoformat(),
-                    sample_name=sample_name,
-                    raw_files=record["raw_file"],
-                    operation_type="光源筛选分类",
-                    basis=f"日期文件夹“{batch_folder}”同时满足 2026-07-17 和明确光源选择/筛选文字",
-                    before_status="普通日期进样候选",
-                    after_result="独立标记为光源筛选",
-                    used_data=record["injection_id"],
-                )
-            )
-        if marker != "默认批次":
-            processing_log.append(
-                _log_entry(
-                    generated_at,
-                    experiment_date=experiment_date.isoformat(),
-                    sample_name=sample_name,
-                    raw_files=record["raw_file"],
-                    operation_type="显式批次识别",
-                    basis=f"名称中识别到：{', '.join(marker_values) or marker}",
-                    before_status="未分批",
-                    after_result=marker,
-                    used_data=record["injection_id"],
-                )
-            )
-        if marker_ambiguous:
-            manual_review.append(
-                _manual_review(
-                    experiment_date=experiment_date.isoformat(),
-                    sample_name=sample_name,
-                    injection_ids=record["injection_id"],
-                    issue_type="批次关系待确认",
-                    reason=f"同一名称上下文含多个显式批次：{', '.join(marker_values)}",
-                    recommended_action="确认该进样实际属于哪一实验批次后，通过集中配置中的人工覆盖重新运行",
-                )
-            )
-        if analysis_eligible and not record["vendor_result_available"]:
-            processing_log.append(
-                _log_entry(
-                    generated_at,
-                    experiment_date=experiment_date.isoformat(),
-                    sample_name=sample_name,
-                    raw_files=record["raw_file"],
-                    operation_type="原厂积分结果缺失",
-                    basis=f"OpenLab状态={record['openlab_processing_state']}；未发现可用原厂 .rx 峰表",
-                    before_status="原始.dx信号已解码但未作项目自研积分",
-                    after_result="禁止自动定量，等待原厂 Processing Server 重处理",
-                    discarded_data=record["injection_id"],
-                    details="运行 hplc-openlab-export --vendor-reprocess 后再生成正式结果",
-                )
-            )
-            manual_review.append(
-                _manual_review(
-                    experiment_date=experiment_date.isoformat(),
-                    sample_name=sample_name,
-                    injection_ids=record["injection_id"],
-                    issue_type="原厂积分结果缺失",
-                    reason=f"OpenLab状态={record['openlab_processing_state']}；自研积分已删除且不再回退",
-                    recommended_action="使用 --vendor-reprocess 调用项目内置 Agilent Processing Server 和完整 PMX",
-                )
-            )
-        if analysis_eligible and not record["raw_signal_quantifiable"]:
-            manual_review.append(
-                _manual_review(
-                    experiment_date=experiment_date.isoformat(),
-                    sample_name=sample_name,
-                    injection_ids=record["injection_id"],
-                    issue_type="原始色谱不可定量",
-                    reason="；".join(quality_reasons) or "缺少可用原始信号",
-                    recommended_action="检查.dx文件完整性和原始色谱；不得把数据缺失静默记为零峰",
-                )
-            )
-            processing_log.append(
-                _log_entry(
-                    generated_at,
-                    experiment_date=experiment_date.isoformat(),
-                    sample_name=sample_name,
-                    raw_files=record["raw_file"],
-                    operation_type="原始信号完整性检查",
-                    basis="；".join(quality_reasons),
-                    before_status="信号解码完成",
-                    after_result="保留审计记录但禁止自动定量",
-                    discarded_data=record["injection_id"],
-                )
-            )
-        elif analysis_eligible and vendor_available and quality != "正常":
-            manual_review.append(
-                _manual_review(
-                    experiment_date=experiment_date.isoformat(),
-                    sample_name=sample_name,
-                    injection_ids=record["injection_id"],
-                    issue_type="色谱质量或原厂积分待复核",
-                    reason="；".join(quality_reasons),
-                    recommended_action="核对原始色谱、目标峰峰形、积分边界及同组重复进样；确认前不自动采用",
-                )
-            )
-            processing_log.append(
-                _log_entry(
-                    generated_at,
-                    experiment_date=experiment_date.isoformat(),
-                    sample_name=sample_name,
-                    raw_files=record["raw_file"],
-                    operation_type="色谱质量判断",
-                    basis="；".join(quality_reasons),
-                    before_status="原厂积分结果已读取",
-                    after_result=quality,
-                    used_data=record["injection_id"] if quality == "待人工复核" else "",
-                    discarded_data=record["injection_id"] if quality == "异常" else "",
-                )
-            )
-        for target in targets.values():
-            if target["ambiguous"]:
-                manual_review.append(
-                    _manual_review(
-                        experiment_date=experiment_date.isoformat(),
-                        sample_name=sample_name,
-                        injection_ids=record["injection_id"],
-                        issue_type="目标峰匹配存在歧义",
-                        reason=f"{target['display_name']}窗口内候选峰序号：{target['candidate_peak_ordinals']}",
-                        recommended_action="在原色谱中核对峰形、积分边界和同批相邻时间点",
-                    )
-                )
-                processing_log.append(
-                    _log_entry(
-                        generated_at,
-                        experiment_date=experiment_date.isoformat(),
-                        sample_name=sample_name,
-                        raw_files=record["raw_file"],
-                        operation_type="峰匹配歧义",
-                        basis=f"{target['display_name']}候选峰序号：{target['candidate_peak_ordinals']}",
-                        before_status="RT窗口内存在多个近距离候选",
-                        after_result="待人工复核",
-                        used_data=record["injection_id"],
-                    )
-                )
+        _log_hplc_exclusions(record, config, generated_at, processing_log, excluded_data, manual_review)
+        _log_hplc_batch_marker(record, generated_at, processing_log, manual_review)
+        _log_hplc_quality_review(record, analysis_eligible, generated_at, processing_log, manual_review)
+        _log_hplc_target_ambiguities(record, generated_at, processing_log, manual_review)
 
     return records, processing_log, excluded_data, manual_review
 
