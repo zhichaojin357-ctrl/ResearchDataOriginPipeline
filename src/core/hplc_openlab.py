@@ -693,8 +693,12 @@ def _group_injections_by_result_set(selected: list[dict[str, Any]]) -> _ResultSe
     result_set_members: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for item in selected:
         result_set_members[item["_result_set_key"]].append(item)
+    # Members were inserted in (acquisition, source path) order, so this stable
+    # sort breaks ties between result sets by source path. Sorting a set
+    # instead made ties follow string-hash randomization, so R01/R02 and the
+    # raw sheet names could swap between runs on the same data.
     result_set_keys = sorted(
-        set(result_set_members),
+        result_set_members,
         key=lambda key: result_set_members[key][0]["_acquisition_sort"],
     )
     result_set_ids = {key: f"R{index:02d}" for index, key in enumerate(result_set_keys, start=1)}
