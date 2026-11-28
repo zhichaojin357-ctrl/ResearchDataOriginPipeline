@@ -469,6 +469,10 @@ def _apply_saved_theme_policies_and_legend(
     }, None
 
 
+def _not_required() -> dict[str, object]:
+    return {"ok": True, "status": "not_required"}
+
+
 def _save_reopen_and_audit_saved_graph(
     operations: object,
     product: ProductContext,
@@ -485,6 +489,86 @@ def _save_reopen_and_audit_saved_graph(
     style_execution_decision: dict[str, object] | None,
     selected_oth_json: bool,
 ) -> tuple[dict[str, object], dict[str, object] | None]:
+    reopened, failure = _save_and_reopen_saved_graph(operations, product, plan, runtime_origin, graph_name)
+    if failure is not None:
+        return {}, failure
+    reopened_graph = reopened["reopened_graph"]
+    product_style = reopened["product_style"]
+    saved_style_snapshot = policy_state["saved_style_snapshot"]
+    saved_data_snapshot = policy_state["saved_data_snapshot"]
+    data_axis_policy = policy_state["data_axis_policy"]
+    adaptive_eis = bool(policy_state["adaptive_eis"])
+
+    checks: dict[str, object] = {}
+    for phase in (
+        _validate_reopened_xrd_and_tauc,
+        _validate_reopened_current_data,
+        _validate_reopened_plot_styles,
+    ):
+        failure = phase(
+            operations, product, plan, reopened_graph, product_style, rows, plot_pairs, policy_state, checks,
+            selected_oth_json=selected_oth_json,
+        )
+        if failure is not None:
+            return {}, failure
+    titles, failure = _validate_reopened_axis_titles(
+        operations, product, plan, reopened_graph, product_style, reopened["snapshot"], headers, data_axis_policy,
+        selected_oth_json=selected_oth_json,
+    )
+    if failure is not None:
+        return {}, failure
+    product_style = titles["product_style"]
+    strict_readback = _strict_style_readback(product_style)
+    audit, failure = _audit_adaptive_conformance(
+        product,
+        style,
+        plan,
+        plot_pairs,
+        product_style,
+        titles["snapshot"],
+        external_reference_preview,
+        saved_style_snapshot,
+        saved_data_snapshot,
+        data_axis_policy,
+        checks["current_data_validation"],
+        style_execution_decision=style_execution_decision,
+        selected_oth_json=selected_oth_json,
+        adaptive_eis=adaptive_eis,
+    )
+    if failure is not None:
+        return {}, failure
+    return {
+        "reopened_graph": reopened_graph,
+        "product_style": product_style,
+        "strict_readback": strict_readback,
+        "reference_style_snapshot": audit["reference_style_snapshot"],
+        "conformance": audit["conformance"],
+        "adaptive_validation": audit["adaptive_validation"],
+        "adaptive_xps_plot_style_validation": checks["adaptive_xps_plot_style_validation"],
+        "adaptive_eis_plot_style_validation": checks["adaptive_eis_plot_style_validation"],
+        "adaptive_eis_legend_validation": checks["adaptive_eis_legend_validation"],
+        "adaptive_epr_plot_style_validation": checks["adaptive_epr_plot_style_validation"],
+        "adaptive_pl_plot_style_validation": checks["adaptive_pl_plot_style_validation"],
+        "adaptive_epr_direct_label_validation": checks["adaptive_epr_direct_label_validation"],
+        "adaptive_epr_axis_validation": checks["adaptive_epr_axis_validation"],
+        "adaptive_xrd_plot_style_validation": checks["adaptive_xrd_plot_style_validation"],
+        "adaptive_xrd_axis_title_validation": checks["adaptive_xrd_axis_title_validation"],
+        "bet_axis_titles": titles["bet_axis_titles"],
+        "photocurrent_axis_titles": titles["photocurrent_axis_titles"],
+        "current_data_snapshot": checks["current_data_snapshot"],
+        "current_data_validation": checks["current_data_validation"],
+        "tauc_guide_cleanup_validation": checks["tauc_guide_cleanup_validation"],
+    }, None
+
+
+def _save_and_reopen_saved_graph(
+    operations: object,
+    product: ProductContext,
+    plan: object,
+    runtime_origin: Path,
+    graph_name: str,
+) -> tuple[dict[str, object], dict[str, object] | None]:
+    """Save, reload into a fresh project, find the graph page and read its style back."""
     saved = operations.save_project(runtime_origin)
     if not getattr(saved, "ok", False):
         return {}, _plan_failure(plan, getattr(saved, "message", "project save failed"))
@@ -543,172 +627,230 @@ def _save_reopen_and_audit_saved_graph(
             available_graph_pages=graph_pages,
             product_style=product_style,
         )
+    return {"reopened_graph": reopened_graph, "snapshot": snapshot, "product_style": product_style}, None
 
-    saved_style_snapshot = policy_state["saved_style_snapshot"]
-    saved_data_snapshot = policy_state["saved_data_snapshot"]
-    data_axis_policy = policy_state["data_axis_policy"]
-    adaptive_xrd = bool(policy_state["adaptive_xrd"])
-    adaptive_epr = bool(policy_state["adaptive_epr"])
-    adaptive_eis = bool(policy_state["adaptive_eis"])
 
-    adaptive_xrd_plot_style_validation: dict[str, object] = {"ok": True, "status": "not_required"}
-    adaptive_xrd_axis_title_validation: dict[str, object] = {"ok": True, "status": "not_required"}
-    if adaptive_xrd:
-        adaptive_xrd_axis_title_validation = xrd_policies._validate_xrd_axis_title_page_bounds(product_style)
-        if not adaptive_xrd_axis_title_validation.get("ok"):
-            return {}, _plan_failure(
+def _validate_reopened_xrd_and_tauc(
+    operations: object,
+    product: ProductContext,
+    plan: object,
+    reopened_graph: str,
+    product_style: dict[str, object],
+    rows: list[list[object]],
+    plot_pairs: list[tuple[int, int]],
+    policy_state: dict[str, object],
+    checks: dict[str, object],
+    *,
+    selected_oth_json: bool,
+) -> dict[str, object] | None:
+    checks["adaptive_xrd_plot_style_validation"] = _not_required()
+    checks["adaptive_xrd_axis_title_validation"] = _not_required()
+    if bool(policy_state["adaptive_xrd"]):
+        axis_titles = xrd_policies._validate_xrd_axis_title_page_bounds(product_style)
+        checks["adaptive_xrd_axis_title_validation"] = axis_titles
+        if not axis_titles.get("ok"):
+            return _plan_failure(
                 plan,
                 "Adaptive XRD axis titles moved outside the page after save/reopen.",
-                adaptive_xrd_axis_title_validation=adaptive_xrd_axis_title_validation,
+                adaptive_xrd_axis_title_validation=axis_titles,
             )
-        adaptive_xrd_plot_style_validation = xrd_policies._validate_adaptive_xrd_plot_styles(
-            operations, reopened_graph, len(plot_pairs),
-        )
-        if not adaptive_xrd_plot_style_validation.get("ok"):
-            return {}, _plan_failure(
+        plot_styles = xrd_policies._validate_adaptive_xrd_plot_styles(operations, reopened_graph, len(plot_pairs))
+        checks["adaptive_xrd_plot_style_validation"] = plot_styles
+        if not plot_styles.get("ok"):
+            return _plan_failure(
                 plan,
                 "Adaptive XRD native line/card styles changed after save/reopen.",
-                adaptive_xrd_plot_style_validation=adaptive_xrd_plot_style_validation,
+                adaptive_xrd_plot_style_validation=plot_styles,
             )
-    tauc_guide_cleanup_validation: dict[str, object] = {"ok": True, "status": "not_required"}
+    checks["tauc_guide_cleanup_validation"] = _not_required()
     if selected_oth_json and product.product_key == "Tauc":
-        tauc_guide_cleanup_validation = spectroscopy_policies._validate_tauc_reference_guides_removed(
-            operations, reopened_graph, product_style,
-        )
-        if not tauc_guide_cleanup_validation.get("ok"):
-            return {}, _plan_failure(
+        cleanup = spectroscopy_policies._validate_tauc_reference_guides_removed(operations, reopened_graph, product_style)
+        checks["tauc_guide_cleanup_validation"] = cleanup
+        if not cleanup.get("ok"):
+            return _plan_failure(
                 plan,
                 "Adaptive Tauc reference guides remained after save/reopen.",
                 product_style=product_style,
-                tauc_guide_cleanup_validation=tauc_guide_cleanup_validation,
+                tauc_guide_cleanup_validation=cleanup,
             )
-    current_data_snapshot: dict[str, object] = {}
-    current_data_validation: dict[str, object] = {"ok": True, "status": "not_required"}
-    if selected_oth_json and product.product_key in {
-        "BET", "EIS", "EPR", "PL", "Raman", "photocurrent", "Mott-Schottky",
-        "UV-vis DRS", "Tauc", "XPS_in_situ", "XPS_non_in_situ", "XRD",
-    }:
-        current_data_snapshot = _origin_style_assets_mod.read_graph_data_snapshot(
-            operations,
-            reopened_graph,
-            source_label=product.origin_file.name,
-            prefer_custom_rgb=product.product_key in {"EIS", "Mott-Schottky", "EPR"},
+    return None
+
+
+_CURRENT_DATA_CHECKED_PRODUCTS = {
+    "BET", "EIS", "EPR", "PL", "Raman", "photocurrent", "Mott-Schottky",
+    "UV-vis DRS", "Tauc", "XPS_in_situ", "XPS_non_in_situ", "XRD",
+}
+
+
+def _validate_reopened_current_data(
+    operations: object,
+    product: ProductContext,
+    plan: object,
+    reopened_graph: str,
+    product_style: dict[str, object],
+    rows: list[list[object]],
+    plot_pairs: list[tuple[int, int]],
+    policy_state: dict[str, object],
+    checks: dict[str, object],
+    *,
+    selected_oth_json: bool,
+) -> dict[str, object] | None:
+    """The reopened graph must plot exactly the current processed CSV."""
+    checks["current_data_snapshot"] = {}
+    checks["current_data_validation"] = _not_required()
+    if not (selected_oth_json and product.product_key in _CURRENT_DATA_CHECKED_PRODUCTS):
+        return None
+    current_data_snapshot = _origin_style_assets_mod.read_graph_data_snapshot(
+        operations,
+        reopened_graph,
+        source_label=product.origin_file.name,
+        prefer_custom_rgb=product.product_key in {"EIS", "Mott-Schottky", "EPR"},
+    )
+    checks["current_data_snapshot"] = current_data_snapshot
+    validation_ranges = _conformance_mod._adaptive_photocurrent_validation_ranges(
+        rows,
+        plot_pairs,
+        mask_negative_x=product.product_key == "Mott-Schottky",
+        shared_x_variable_y=product.product_key == "PL",
+    )
+    if len(validation_ranges) != len(plot_pairs):
+        return _plan_failure(
+            plan,
+            f"Adaptive {product.product_key} processed CSV does not contain strict "
+            "contiguous finite X/Y runs for every plotted pair.",
+            current_data_snapshot=current_data_snapshot,
         )
-        validation_ranges = _conformance_mod._adaptive_photocurrent_validation_ranges(
-            rows,
-            plot_pairs,
-            mask_negative_x=product.product_key == "Mott-Schottky",
-            shared_x_variable_y=product.product_key == "PL",
+    current_data_validation = _template_numeric_mod._validate_verified_current_data(
+        product.product_key, rows, validation_ranges, current_data_snapshot,
+    )
+    checks["current_data_validation"] = current_data_validation
+    if not current_data_validation.get("ok"):
+        return _plan_failure(
+            plan,
+            str(
+                current_data_validation.get("message")
+                or f"Adaptive {product.product_key} reopened graph data did not match the current CSV."
+            ),
+            current_data_snapshot=current_data_snapshot,
+            current_data_validation=current_data_validation,
         )
-        if len(validation_ranges) != len(plot_pairs):
-            return {}, _plan_failure(
-                plan,
-                f"Adaptive {product.product_key} processed CSV does not contain strict "
-                "contiguous finite X/Y runs for every plotted pair.",
-                current_data_snapshot=current_data_snapshot,
-            )
-        current_data_validation = _template_numeric_mod._validate_verified_current_data(
-            product.product_key, rows, validation_ranges, current_data_snapshot,
-        )
-        if not current_data_validation.get("ok"):
-            return {}, _plan_failure(
-                plan,
-                str(
-                    current_data_validation.get("message")
-                    or f"Adaptive {product.product_key} reopened graph data did not match the current CSV."
-                ),
-                current_data_snapshot=current_data_snapshot,
-                current_data_validation=current_data_validation,
-            )
-    adaptive_xps_plot_style_validation: dict[str, object] = {"ok": True, "status": "not_required"}
+    return None
+
+
+def _validate_reopened_plot_styles(
+    operations: object,
+    product: ProductContext,
+    plan: object,
+    reopened_graph: str,
+    product_style: dict[str, object],
+    rows: list[list[object]],
+    plot_pairs: list[tuple[int, int]],
+    policy_state: dict[str, object],
+    checks: dict[str, object],
+    *,
+    selected_oth_json: bool,
+) -> dict[str, object] | None:
+    """Per-product native plot style, legend and label checks after reopen."""
+    saved_style_snapshot = policy_state["saved_style_snapshot"]
+    saved_data_snapshot = policy_state["saved_data_snapshot"]
+    current_data_snapshot = checks["current_data_snapshot"]
+    expected_plot_count = len(plot_pairs)
+
+    def checked(key: str, result: dict[str, object], default_message: str) -> dict[str, object] | None:
+        checks[key] = result
+        if result.get("ok"):
+            return None
+        return _plan_failure(plan, str(result.get("message") or default_message), **{key: result})
+
+    checks["adaptive_xps_plot_style_validation"] = _not_required()
     if selected_oth_json and product.product_key in {"XPS_in_situ", "XPS_non_in_situ"}:
-        adaptive_xps_plot_style_validation = (
-            _validate_adaptive_xps_in_situ_reopened_plot_styles(
-                saved_data_snapshot, current_data_snapshot, expected_plot_count=len(plot_pairs),
-            )
+        validator = (
+            _validate_adaptive_xps_in_situ_reopened_plot_styles
             if product.product_key == "XPS_in_situ"
-            else _validate_adaptive_xps_non_in_situ_reopened_plot_styles(
-                saved_data_snapshot, current_data_snapshot, expected_plot_count=len(plot_pairs),
-            )
+            else _validate_adaptive_xps_non_in_situ_reopened_plot_styles
         )
-        if not adaptive_xps_plot_style_validation.get("ok"):
-            return {}, _plan_failure(
-                plan,
-                str(
-                    adaptive_xps_plot_style_validation.get("message")
-                    or "Adaptive XPS plot styles differ from the reviewed role cycle."
-                ),
-                adaptive_xps_plot_style_validation=adaptive_xps_plot_style_validation,
-            )
-    adaptive_epr_plot_style_validation: dict[str, object] = {"ok": True, "status": "not_required"}
-    adaptive_pl_plot_style_validation: dict[str, object] = {"ok": True, "status": "not_required"}
-    adaptive_eis_plot_style_validation: dict[str, object] = {"ok": True, "status": "not_required"}
-    adaptive_eis_legend_validation: dict[str, object] = {"ok": True, "status": "not_required"}
-    adaptive_epr_direct_label_validation: dict[str, object] = {"ok": True, "status": "not_required"}
-    adaptive_epr_axis_validation: dict[str, object] = {"ok": True, "status": "not_required"}
+        failure = checked(
+            "adaptive_xps_plot_style_validation",
+            validator(saved_data_snapshot, current_data_snapshot, expected_plot_count=expected_plot_count),
+            "Adaptive XPS plot styles differ from the reviewed role cycle.",
+        )
+        if failure is not None:
+            return failure
+    for key in (
+        "adaptive_epr_plot_style_validation",
+        "adaptive_pl_plot_style_validation",
+        "adaptive_eis_plot_style_validation",
+        "adaptive_eis_legend_validation",
+        "adaptive_epr_direct_label_validation",
+        "adaptive_epr_axis_validation",
+    ):
+        checks[key] = _not_required()
     if selected_oth_json and product.product_key == "PL":
-        adaptive_pl_plot_style_validation = _validate_adaptive_reopened_plot_style_cycle(
-            saved_data_snapshot,
-            current_data_snapshot,
-            product_key="PL",
-            reference_plot_count=3,
-            expected_plot_count=len(plot_pairs),
+        failure = checked(
+            "adaptive_pl_plot_style_validation",
+            _validate_adaptive_reopened_plot_style_cycle(
+                saved_data_snapshot,
+                current_data_snapshot,
+                product_key="PL",
+                reference_plot_count=3,
+                expected_plot_count=expected_plot_count,
+            ),
+            "Adaptive PL native plot styles changed after save/reopen.",
         )
-        if not adaptive_pl_plot_style_validation.get("ok"):
-            return {}, _plan_failure(
-                plan,
-                str(adaptive_pl_plot_style_validation.get("message") or "Adaptive PL native plot styles changed after save/reopen."),
-                adaptive_pl_plot_style_validation=adaptive_pl_plot_style_validation,
-            )
-    if adaptive_eis:
-        adaptive_eis_plot_style_validation = _validate_adaptive_eis_reopened_plot_styles(
-            saved_data_snapshot, current_data_snapshot, expected_plot_count=len(plot_pairs),
+        if failure is not None:
+            return failure
+    if bool(policy_state["adaptive_eis"]):
+        failure = checked(
+            "adaptive_eis_plot_style_validation",
+            _validate_adaptive_eis_reopened_plot_styles(
+                saved_data_snapshot, current_data_snapshot, expected_plot_count=expected_plot_count,
+            ),
+            "Adaptive EIS native plot styles changed after save/reopen.",
+        ) or checked(
+            "adaptive_eis_legend_validation",
+            legends_styles._validate_reopened_adaptive_eis_legend(
+                operations,
+                reopened_graph,
+                [str(value).strip() for value in product.legend_entries if str(value).strip()],
+            ),
+            "Adaptive EIS native legend changed after save/reopen.",
         )
-        if not adaptive_eis_plot_style_validation.get("ok"):
-            return {}, _plan_failure(
-                plan,
-                str(adaptive_eis_plot_style_validation.get("message") or "Adaptive EIS native plot styles changed after save/reopen."),
-                adaptive_eis_plot_style_validation=adaptive_eis_plot_style_validation,
-            )
-        adaptive_eis_legend_validation = legends_styles._validate_reopened_adaptive_eis_legend(
-            operations,
-            reopened_graph,
-            [str(value).strip() for value in product.legend_entries if str(value).strip()],
+        if failure is not None:
+            return failure
+    if bool(policy_state["adaptive_epr"]):
+        failure = checked(
+            "adaptive_epr_plot_style_validation",
+            _validate_adaptive_epr_reopened_plot_styles(
+                saved_data_snapshot, current_data_snapshot, expected_plot_count=expected_plot_count,
+            ),
+            "Adaptive EPR native plot styles changed after save/reopen.",
+        ) or checked(
+            "adaptive_epr_direct_label_validation",
+            axis_ranges._validate_adaptive_epr_direct_labels(operations, reopened_graph, product, product_style),
+            "Adaptive EPR native direct labels changed after save/reopen.",
+        ) or checked(
+            "adaptive_epr_axis_validation",
+            axis_ranges._validate_adaptive_epr_axis_bounds(product_style, rows, plot_pairs, saved_style_snapshot),
+            "Adaptive EPR current data are clipped after save/reopen.",
         )
-        if not adaptive_eis_legend_validation.get("ok"):
-            return {}, _plan_failure(
-                plan,
-                str(adaptive_eis_legend_validation.get("message") or "Adaptive EIS native legend changed after save/reopen."),
-                adaptive_eis_legend_validation=adaptive_eis_legend_validation,
-            )
-    if adaptive_epr:
-        adaptive_epr_plot_style_validation = _validate_adaptive_epr_reopened_plot_styles(
-            saved_data_snapshot, current_data_snapshot, expected_plot_count=len(plot_pairs),
-        )
-        if not adaptive_epr_plot_style_validation.get("ok"):
-            return {}, _plan_failure(
-                plan,
-                str(adaptive_epr_plot_style_validation.get("message") or "Adaptive EPR native plot styles changed after save/reopen."),
-                adaptive_epr_plot_style_validation=adaptive_epr_plot_style_validation,
-            )
-        adaptive_epr_direct_label_validation = axis_ranges._validate_adaptive_epr_direct_labels(
-            operations, reopened_graph, product, product_style,
-        )
-        if not adaptive_epr_direct_label_validation.get("ok"):
-            return {}, _plan_failure(
-                plan,
-                str(adaptive_epr_direct_label_validation.get("message") or "Adaptive EPR native direct labels changed after save/reopen."),
-                adaptive_epr_direct_label_validation=adaptive_epr_direct_label_validation,
-            )
-        adaptive_epr_axis_validation = axis_ranges._validate_adaptive_epr_axis_bounds(
-            product_style, rows, plot_pairs, saved_style_snapshot,
-        )
-        if not adaptive_epr_axis_validation.get("ok"):
-            return {}, _plan_failure(
-                plan,
-                str(adaptive_epr_axis_validation.get("message") or "Adaptive EPR current data are clipped after save/reopen."),
-                adaptive_epr_axis_validation=adaptive_epr_axis_validation,
-            )
+        if failure is not None:
+            return failure
+    return None
+
+
+def _validate_reopened_axis_titles(
+    operations: object,
+    product: ProductContext,
+    plan: object,
+    reopened_graph: str,
+    product_style: dict[str, object],
+    snapshot: object,
+    headers: list[str],
+    data_axis_policy: dict[str, object],
+    *,
+    selected_oth_json: bool,
+) -> tuple[dict[str, object], dict[str, object] | None]:
+    """BET and photocurrent axis titles; a rescaled BET graph reads its Y title from the overlay."""
     bet_product_axis_titles: dict[str, object] | None = None
     if selected_oth_json and product.product_key == "BET":
         bet_y_title_overlay = spectroscopy_policies._read_adaptive_bet_y_title_overlay(operations, reopened_graph)
@@ -750,7 +892,32 @@ def _save_reopen_and_audit_saved_graph(
                 product_style=product_style,
                 photocurrent_axis_titles=photocurrent_product_axis_titles,
             )
-    strict_readback = _strict_style_readback(product_style)
+    return {
+        "product_style": product_style,
+        "snapshot": snapshot,
+        "bet_axis_titles": bet_product_axis_titles,
+        "photocurrent_axis_titles": photocurrent_product_axis_titles,
+    }, None
+
+
+def _audit_adaptive_conformance(
+    product: ProductContext,
+    style: ResolvedPlotStyle,
+    plan: object,
+    plot_pairs: list[tuple[int, int]],
+    product_style: dict[str, object],
+    snapshot: object,
+    external_reference_preview: dict[str, object],
+    saved_style_snapshot: dict[str, object] | None,
+    saved_data_snapshot: dict[str, object] | None,
+    data_axis_policy: dict[str, object],
+    current_data_validation: dict[str, object],
+    *,
+    style_execution_decision: dict[str, object] | None,
+    selected_oth_json: bool,
+    adaptive_eis: bool,
+) -> tuple[dict[str, object], dict[str, object] | None]:
+    """Compare the reopened style with the independent (or saved) reference."""
     independent_style_snapshot = (
         external_reference_preview.get("style_snapshot")
         if isinstance(external_reference_preview.get("style_snapshot"), dict)
@@ -810,26 +977,9 @@ def _save_reopen_and_audit_saved_graph(
         else "saved_style_snapshot"
     )
     return {
-        "reopened_graph": reopened_graph,
-        "product_style": product_style,
-        "strict_readback": strict_readback,
         "reference_style_snapshot": reference_style_snapshot,
         "conformance": conformance,
         "adaptive_validation": adaptive_validation,
-        "adaptive_xps_plot_style_validation": adaptive_xps_plot_style_validation,
-        "adaptive_eis_plot_style_validation": adaptive_eis_plot_style_validation,
-        "adaptive_eis_legend_validation": adaptive_eis_legend_validation,
-        "adaptive_epr_plot_style_validation": adaptive_epr_plot_style_validation,
-        "adaptive_pl_plot_style_validation": adaptive_pl_plot_style_validation,
-        "adaptive_epr_direct_label_validation": adaptive_epr_direct_label_validation,
-        "adaptive_epr_axis_validation": adaptive_epr_axis_validation,
-        "adaptive_xrd_plot_style_validation": adaptive_xrd_plot_style_validation,
-        "adaptive_xrd_axis_title_validation": adaptive_xrd_axis_title_validation,
-        "bet_axis_titles": bet_product_axis_titles,
-        "photocurrent_axis_titles": photocurrent_product_axis_titles,
-        "current_data_snapshot": current_data_snapshot,
-        "current_data_validation": current_data_validation,
-        "tauc_guide_cleanup_validation": tauc_guide_cleanup_validation,
     }, None
 
 
