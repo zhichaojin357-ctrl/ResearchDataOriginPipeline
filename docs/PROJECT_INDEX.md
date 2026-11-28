@@ -29,7 +29,7 @@ PowerShell helper for all MT groups and each measured EIS record.
 - `src/core/reviewed_queue.py`: user-reviewed queue template and dry-run planner.
 - `src/core/origin_batch.py`: manifest-backed Origin batch dry-run/execution planner.
 - `src/core/template_format_executor.py`: all-types template-format product command; a thin compatibility facade over `src/core/template_format/`:
-  - `dispatch.py` (route selection and command entry), `export_base.py` / `export_otpu.py` / `export_oth_json.py` (the fixed-OTPU and adaptive OTH+JSON export engines);
+  - `dispatch.py` (route selection and command entry), `export_base.py` / `export_otpu.py` / `export_oth_json.py` (the fixed-OTPU and adaptive OTH+JSON export engines; the adaptive per-product axis, guide, legend and conformance-reference steps are in `oth_json_product_policies.py`);
   - `otpu_binding.py` (dispatcher; per-type preparers and shared contract checks in `bindings/`) / `otpu_workbook.py` (verified binding contracts, workbook population, post-plot styling), `conformance.py` (style conformance references);
   - `axis_ranges.py`, `legends_styles.py`, `spectroscopy_policies.py`, `xps_policies.py`, `xrd_policies.py`, `objects_io.py`, `constants.py`.
 - `src/core/template_product_builder.py`: template-backed product generation and comparison reports; a thin facade over `src/core/template_builder/` (`runner.py` main loop, `discovery.py`, `plans.py`, `tables*.py` per instrument family, `origin_export.py`, `acceptance.py`, `reports.py`, `models.py`, `helpers.py`).
