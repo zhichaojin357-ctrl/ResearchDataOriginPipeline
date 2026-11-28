@@ -1,6 +1,7 @@
 ﻿from __future__ import annotations
 
 import csv
+from dataclasses import dataclass
 import hashlib
 import json
 import re
@@ -37,6 +38,8 @@ from src.processors.eis import (
 from src.processors.profiles import SUPPORTED_PROCESSOR_PROFILES
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from src.core.xrd_jade import XrdPhaseMatchOptions
 
 
@@ -67,6 +70,34 @@ def export_plot(*args: object, **kwargs: object):
     return export(*args, **kwargs)
 
 
+@dataclass
+class _PreparedTableInputs:
+    rows: list[dict[str, str]]
+    input_warnings: list[str]
+    numeric: list[tuple[float, float]]
+    eis_measurement: EisMeasurementResult | None
+    calculation_cache: dict[str, object]
+
+
+@dataclass(frozen=True)
+class _DatasetOutputPlan:
+    dataset_id: str
+    effective_output_root: Path
+    processed_csv: Path
+    metadata_path: Path
+    xrd_match_path: Path | None
+
+
+@dataclass
+class _DatasetProcessingResult:
+    status: str
+    processed_headers: list[str]
+    key_results: dict[str, object]
+    warnings: list[str]
+    origin_result: object | None
+    xrd_phase_result: dict[str, object] | None
+
+
 def process_table_dataset(
     project_root: Path,
     classification: dict,
@@ -78,6 +109,50 @@ def process_table_dataset(
     output_root: Path | None = None,
     xrd_phase_options: XrdPhaseMatchOptions | None = None,
 ) -> dict:
+    data_type, processor_name = _validate_table_dataset_inputs(
+        classification,
+        xrd_phase_options=xrd_phase_options,
+    )
+    prepared = _load_and_prepare_table_inputs(source_file, data_type)
+    profile = SUPPORTED_PROCESSOR_PROFILES.get(data_type)
+    output_plan = _plan_and_prepare_dataset_outputs(
+        project_root,
+        source_file,
+        data_type=data_type,
+        triage=triage,
+        output_root=output_root,
+        no_origin=no_origin,
+        force=force,
+        xrd_phase_options=xrd_phase_options,
+    )
+    result = _execute_table_dataset_processing(
+        project_root,
+        source_file,
+        data_type=data_type,
+        prepared=prepared,
+        output_plan=output_plan,
+        no_origin=no_origin,
+        force=force,
+        xrd_phase_options=xrd_phase_options,
+    )
+    return _write_dataset_metadata(
+        project_root,
+        source_file,
+        data_type=data_type,
+        processor_name=processor_name,
+        profile=profile,
+        output_plan=output_plan,
+        result=result,
+        triage=triage,
+        xrd_phase_options=xrd_phase_options,
+    )
+
+
+def _validate_table_dataset_inputs(
+    classification: dict,
+    *,
+    xrd_phase_options: XrdPhaseMatchOptions | None,
+) -> tuple[str, str]:
     data_type = classification["inferred_data_type"]
     processor_name = classification["selected_processor"]
     if xrd_phase_options is not None and data_type != "XRD":
@@ -88,7 +163,10 @@ def process_table_dataset(
         or data_type == "reference_literature"
     ):
         raise ValueError(f"{data_type} is scan-only and must not be processed as experimental data.")
+    return data_type, processor_name
 
+
+def _load_and_prepare_table_inputs(source_file: Path, data_type: str) -> _PreparedTableInputs:
     eis_measurement: EisMeasurementResult | None = None
     if data_type == "EIS":
         eis_measurement = read_eis_measurements(source_file)
@@ -104,12 +182,30 @@ def process_table_dataset(
         numeric = bet_numeric(rows, numeric, calculation_cache=calculation_cache)
     if data_type == "EPR":
         numeric = epr_numeric(rows, numeric)
+    return _PreparedTableInputs(
+        rows=rows,
+        input_warnings=input_warnings,
+        numeric=numeric,
+        eis_measurement=eis_measurement,
+        calculation_cache=calculation_cache,
+    )
 
+
+def _plan_and_prepare_dataset_outputs(
+    project_root: Path,
+    source_file: Path,
+    *,
+    data_type: str,
+    triage: dict | None,
+    output_root: Path | None,
+    no_origin: bool,
+    force: bool,
+    xrd_phase_options: XrdPhaseMatchOptions | None,
+) -> _DatasetOutputPlan:
     source_slug = safe_name(source_file.stem)
     dataset_suffix = _queue_dataset_suffix(triage)
     output_slug = f"{source_slug}_{dataset_suffix}" if dataset_suffix else source_slug
     dataset_id = f"{safe_name(data_type)}_{output_slug}"
-    profile = SUPPORTED_PROCESSOR_PROFILES.get(data_type)
     effective_output_root = output_root or resolve_output_root(project_root)
     if not effective_output_root.is_absolute():
         effective_output_root = project_root / effective_output_root
@@ -155,211 +251,351 @@ def process_table_dataset(
     )
     processed_dir.mkdir(parents=True, exist_ok=True)
     metadata_path.parent.mkdir(parents=True, exist_ok=True)
+    return _DatasetOutputPlan(
+        dataset_id=dataset_id,
+        effective_output_root=effective_output_root,
+        processed_csv=processed_csv,
+        metadata_path=metadata_path,
+        xrd_match_path=xrd_match_path,
+    )
 
-    warnings = list(input_warnings)
-    key_results = {}
-    xrd_phase_result: dict[str, object] | None = None
-    processed_headers: list[str] = []
+
+def _execute_table_dataset_processing(
+    project_root: Path,
+    source_file: Path,
+    *,
+    data_type: str,
+    prepared: _PreparedTableInputs,
+    output_plan: _DatasetOutputPlan,
+    no_origin: bool,
+    force: bool,
+    xrd_phase_options: XrdPhaseMatchOptions | None,
+) -> _DatasetProcessingResult:
+    warnings = list(prepared.input_warnings)
+    key_results: dict[str, object] = {}
     if data_type == "HPLC/LC exported data":
-        export_mode = lc_export_mode(rows)
+        export_mode = lc_export_mode(prepared.rows)
         key_results = {"lc_export_mode": export_mode}
         if export_mode == "ambiguous":
             key_results = type_specific_results(
                 data_type,
-                numeric,
-                rows,
-                calculation_cache=calculation_cache,
+                prepared.numeric,
+                prepared.rows,
+                calculation_cache=prepared.calculation_cache,
             )
 
     if data_type == "HPLC/LC exported data" and key_results.get("lc_export_mode") == "ambiguous":
-        headers, processed_rows = build_processed_table(
-            data_type,
-            numeric,
-            rows,
-            calculation_cache=calculation_cache,
+        return _process_ambiguous_lc_dataset(
+            data_type=data_type,
+            prepared=prepared,
+            output_plan=output_plan,
+            key_results=key_results,
+            warnings=warnings,
         )
-        processed_headers = headers
-        with processed_csv.open("w", encoding="utf-8", newline="") as handle:
-            writer = csv.writer(handle)
-            writer.writerow(headers)
-            writer.writerows(processed_rows)
-        warnings.append("HPLC/LC exported table is ambiguous; manual review required before plot or quantification.")
-        origin_result = None
-        status = "manual_review"
-    elif data_type == "EIS":
-        assert eis_measurement is not None
-        headers, processed_rows, eis_results = _build_eis_measured_product(
+    if data_type == "EIS":
+        return _process_eis_dataset(
+            project_root,
             source_file,
-            measurement=eis_measurement,
+            data_type=data_type,
+            prepared=prepared,
+            output_plan=output_plan,
+            warnings=warnings,
+            no_origin=no_origin,
+            force=force,
         )
-        processed_headers = headers
-        with processed_csv.open("w", encoding="utf-8", newline="") as handle:
-            writer = csv.writer(handle)
-            writer.writerow(headers)
-            writer.writerows(processed_rows)
-        key_results = dict(eis_results)
-        warnings.extend(eis_results.get("eis_measurement", {}).get("warnings", []))
-        warnings.append(
-            "Equivalent-circuit fitting was not run: automatic circuit selection and fitting are blocked by claim policy."
-        )
-        warnings.append(
-            "All parsed measured EIS points were retained in source order; no automatic semicircle-main-branch selection was applied."
-        )
-        x_title, y_title = _origin_axis_titles(
-            headers,
-            data_type,
-            _source_headers(rows),
-            epr_field_unit=key_results.get("magnetic_field_unit"),
-        )
-        if no_origin:
-            origin_result = None
-            status = "processed_no_origin"
-            warnings.append("Origin export skipped by --no-origin.")
-        else:
-            try:
-                origin_result = export_plot(
-                    project_root,
-                    dataset_id,
-                    processed_csv,
-                    x_title,
-                    y_title,
-                    data_type=data_type,
-                    source_file=source_file,
-                    output_root=effective_output_root,
-                    force=force,
-                )
-            except Exception as exc:
-                origin_result = None
-                status = "fail"
-                warnings.append(f"Origin export failed: {exc}")
-            else:
-                status = "success" if origin_result.ok else "fail"
-                if not origin_result.ok:
-                    warnings.append(origin_result.message)
-    elif not numeric:
+    if not prepared.numeric:
         warnings.append("No two-column numeric data could be read.")
-        processed_csv.write_text("x,y\n", encoding="utf-8")
-        origin_result = None
-        status = "fail"
-    else:
-        numeric = sorted(numeric, key=lambda item: item[0], reverse=data_type in {"XPS", "FTIR"})
-        xrd_peak_parameters = (
-            (
-                xrd_phase_options.peak_prominence_normalized,
-                xrd_phase_options.minimum_peak_distance_deg,
-            )
-            if data_type == "XRD" and xrd_phase_options is not None
-            else None
+        output_plan.processed_csv.write_text("x,y\n", encoding="utf-8")
+        return _DatasetProcessingResult(
+            status="fail",
+            processed_headers=[],
+            key_results=key_results,
+            warnings=warnings,
+            origin_result=None,
+            xrd_phase_result=None,
         )
-        computed_results = type_specific_results(
-            data_type,
-            numeric,
-            rows,
-            xrd_peak_parameters=xrd_peak_parameters,
-            calculation_cache=calculation_cache,
-        )
-        headers, processed_rows = build_processed_table(
-            data_type,
-            numeric,
-            rows,
-            xrd_peak_parameters=xrd_peak_parameters,
-            calculation_cache=calculation_cache,
-        )
-        processed_headers = headers
-        y_values = [value for _, value in numeric]
-        key_results = {
-            "point_count": len(numeric),
-            "x_min": min(x for x, _ in numeric),
-            "x_max": max(x for x, _ in numeric),
-            "y_min": min(y_values),
-            "y_max": max(y_values),
-        }
-        key_results.update(computed_results)
-        if data_type == "XRD" and xrd_phase_options is not None:
-            from src.core.xrd_jade import match_xrd_phases
+    return _process_standard_numeric_dataset(
+        project_root,
+        source_file,
+        data_type=data_type,
+        prepared=prepared,
+        output_plan=output_plan,
+        warnings=warnings,
+        no_origin=no_origin,
+        force=force,
+        xrd_phase_options=xrd_phase_options,
+    )
 
-            assert xrd_match_path is not None
-            xrd_phase_result = match_xrd_phases(numeric, xrd_phase_options)
-            xrd_match_path.write_text(
-                json.dumps(xrd_phase_result, ensure_ascii=False, indent=2) + "\n",
-                encoding="utf-8",
-            )
-            warnings.extend(str(item) for item in xrd_phase_result.get("warnings", []))
-            matches = list(xrd_phase_result.get("matches", []))
-            key_results["xrd_phase_matching"] = {
-                "status": xrd_phase_result.get("status"),
-                "candidate_count": xrd_phase_result.get("candidate_count"),
-                "database": xrd_phase_result.get("database"),
-                "peak_detection": xrd_phase_result.get("peak_detection"),
-                "parameters": xrd_phase_result.get("parameters"),
-                "top_candidates": [
-                    {
-                        key: item.get(key)
-                        for key in (
-                            "card_id",
-                            "formula",
-                            "database_name",
-                            "matched_peak_count",
-                            "match_score_candidate",
-                            "confidence_candidate",
-                        )
-                    }
-                    for item in matches[:5]
-                    if isinstance(item, dict)
-                ],
-                "candidate_output": xrd_match_path,
-                "manual_check_required": True,
-            }
-        # Phase screening is an input to this data product.  Keep all output
-        # files absent until it has completed, so a Jade/phase failure cannot
-        # leave a processed CSV that has no matching metadata.
-        with processed_csv.open("w", encoding="utf-8", newline="") as handle:
-            writer = csv.writer(handle)
-            writer.writerow(headers)
-            writer.writerows(processed_rows)
-        if data_type == "UV-vis DRS":
-            warnings.append("Eg candidate requires configured Tauc interval selection.")
-        if (
-            data_type in {"photocurrent", "photocurrent_response"}
-            and key_results.get("photocurrent_input_current_unit") == "unknown"
-        ):
-            warnings.append(
-                "Photocurrent current unit was not recognized from the column header; values were assumed A and converted to uA."
-            )
-        if data_type == "HPLC/LC exported data" and key_results.get("lc_quantification_blocked_reason"):
-            warnings.append(str(key_results["lc_quantification_blocked_reason"]))
-        x_title, y_title = _origin_axis_titles(
-            headers,
-            data_type,
-            _source_headers(rows),
-            epr_field_unit=key_results.get("magnetic_field_unit"),
+
+def _process_ambiguous_lc_dataset(
+    *,
+    data_type: str,
+    prepared: _PreparedTableInputs,
+    output_plan: _DatasetOutputPlan,
+    key_results: dict[str, object],
+    warnings: list[str],
+) -> _DatasetProcessingResult:
+    headers, processed_rows = build_processed_table(
+        data_type,
+        prepared.numeric,
+        prepared.rows,
+        calculation_cache=prepared.calculation_cache,
+    )
+    _write_processed_csv(output_plan.processed_csv, headers, processed_rows)
+    warnings.append("HPLC/LC exported table is ambiguous; manual review required before plot or quantification.")
+    return _DatasetProcessingResult(
+        status="manual_review",
+        processed_headers=headers,
+        key_results=key_results,
+        warnings=warnings,
+        origin_result=None,
+        xrd_phase_result=None,
+    )
+
+
+def _process_eis_dataset(
+    project_root: Path,
+    source_file: Path,
+    *,
+    data_type: str,
+    prepared: _PreparedTableInputs,
+    output_plan: _DatasetOutputPlan,
+    warnings: list[str],
+    no_origin: bool,
+    force: bool,
+) -> _DatasetProcessingResult:
+    assert prepared.eis_measurement is not None
+    headers, processed_rows, eis_results = _build_eis_measured_product(
+        source_file,
+        measurement=prepared.eis_measurement,
+    )
+    _write_processed_csv(output_plan.processed_csv, headers, processed_rows)
+    key_results = dict(eis_results)
+    warnings.extend(eis_results.get("eis_measurement", {}).get("warnings", []))
+    warnings.append(
+        "Equivalent-circuit fitting was not run: automatic circuit selection and fitting are blocked by claim policy."
+    )
+    warnings.append(
+        "All parsed measured EIS points were retained in source order; no automatic semicircle-main-branch selection was applied."
+    )
+    origin_result, status = _run_optional_origin_export(
+        project_root,
+        source_file,
+        data_type=data_type,
+        headers=headers,
+        rows=prepared.rows,
+        key_results=key_results,
+        output_plan=output_plan,
+        warnings=warnings,
+        no_origin=no_origin,
+        force=force,
+    )
+    return _DatasetProcessingResult(
+        status=status,
+        processed_headers=headers,
+        key_results=key_results,
+        warnings=warnings,
+        origin_result=origin_result,
+        xrd_phase_result=None,
+    )
+
+
+def _process_standard_numeric_dataset(
+    project_root: Path,
+    source_file: Path,
+    *,
+    data_type: str,
+    prepared: _PreparedTableInputs,
+    output_plan: _DatasetOutputPlan,
+    warnings: list[str],
+    no_origin: bool,
+    force: bool,
+    xrd_phase_options: XrdPhaseMatchOptions | None,
+) -> _DatasetProcessingResult:
+    numeric = sorted(prepared.numeric, key=lambda item: item[0], reverse=data_type in {"XPS", "FTIR"})
+    xrd_peak_parameters = (
+        (
+            xrd_phase_options.peak_prominence_normalized,
+            xrd_phase_options.minimum_peak_distance_deg,
         )
-        if no_origin:
-            origin_result = None
-            status = "processed_no_origin"
-            warnings.append("Origin export skipped by --no-origin.")
-        else:
-            try:
-                origin_result = export_plot(
-                    project_root,
-                    dataset_id,
-                    processed_csv,
-                    x_title,
-                    y_title,
-                    data_type=data_type,
-                    source_file=source_file,
-                    output_root=effective_output_root,
-                    force=force,
+        if data_type == "XRD" and xrd_phase_options is not None
+        else None
+    )
+    computed_results = type_specific_results(
+        data_type,
+        numeric,
+        prepared.rows,
+        xrd_peak_parameters=xrd_peak_parameters,
+        calculation_cache=prepared.calculation_cache,
+    )
+    headers, processed_rows = build_processed_table(
+        data_type,
+        numeric,
+        prepared.rows,
+        xrd_peak_parameters=xrd_peak_parameters,
+        calculation_cache=prepared.calculation_cache,
+    )
+    y_values = [value for _, value in numeric]
+    key_results: dict[str, object] = {
+        "point_count": len(numeric),
+        "x_min": min(x for x, _ in numeric),
+        "x_max": max(x for x, _ in numeric),
+        "y_min": min(y_values),
+        "y_max": max(y_values),
+    }
+    key_results.update(computed_results)
+    xrd_phase_result: dict[str, object] | None = None
+    if data_type == "XRD" and xrd_phase_options is not None:
+        assert output_plan.xrd_match_path is not None
+        xrd_phase_result = _run_xrd_phase_matching(
+            numeric,
+            xrd_phase_options=xrd_phase_options,
+            xrd_match_path=output_plan.xrd_match_path,
+            key_results=key_results,
+            warnings=warnings,
+        )
+    # Phase screening is an input to this data product.  Keep all output
+    # files absent until it has completed, so a Jade/phase failure cannot
+    # leave a processed CSV that has no matching metadata.
+    _write_processed_csv(output_plan.processed_csv, headers, processed_rows)
+    if data_type == "UV-vis DRS":
+        warnings.append("Eg candidate requires configured Tauc interval selection.")
+    if (
+        data_type in {"photocurrent", "photocurrent_response"}
+        and key_results.get("photocurrent_input_current_unit") == "unknown"
+    ):
+        warnings.append(
+            "Photocurrent current unit was not recognized from the column header; values were assumed A and converted to uA."
+        )
+    if data_type == "HPLC/LC exported data" and key_results.get("lc_quantification_blocked_reason"):
+        warnings.append(str(key_results["lc_quantification_blocked_reason"]))
+    origin_result, status = _run_optional_origin_export(
+        project_root,
+        source_file,
+        data_type=data_type,
+        headers=headers,
+        rows=prepared.rows,
+        key_results=key_results,
+        output_plan=output_plan,
+        warnings=warnings,
+        no_origin=no_origin,
+        force=force,
+    )
+    return _DatasetProcessingResult(
+        status=status,
+        processed_headers=headers,
+        key_results=key_results,
+        warnings=warnings,
+        origin_result=origin_result,
+        xrd_phase_result=xrd_phase_result,
+    )
+
+
+def _run_xrd_phase_matching(
+    numeric: list[tuple[float, float]],
+    *,
+    xrd_phase_options: XrdPhaseMatchOptions,
+    xrd_match_path: Path,
+    key_results: dict[str, object],
+    warnings: list[str],
+) -> dict[str, object]:
+    from src.core.xrd_jade import match_xrd_phases
+
+    xrd_phase_result = match_xrd_phases(numeric, xrd_phase_options)
+    xrd_match_path.write_text(
+        json.dumps(xrd_phase_result, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    warnings.extend(str(item) for item in xrd_phase_result.get("warnings", []))
+    matches = list(xrd_phase_result.get("matches", []))
+    key_results["xrd_phase_matching"] = {
+        "status": xrd_phase_result.get("status"),
+        "candidate_count": xrd_phase_result.get("candidate_count"),
+        "database": xrd_phase_result.get("database"),
+        "peak_detection": xrd_phase_result.get("peak_detection"),
+        "parameters": xrd_phase_result.get("parameters"),
+        "top_candidates": [
+            {
+                key: item.get(key)
+                for key in (
+                    "card_id",
+                    "formula",
+                    "database_name",
+                    "matched_peak_count",
+                    "match_score_candidate",
+                    "confidence_candidate",
                 )
-            except Exception as exc:
-                origin_result = None
-                status = "fail"
-                warnings.append(f"Origin export failed: {exc}")
-            else:
-                status = "success" if origin_result.ok else "fail"
-                if not origin_result.ok:
-                    warnings.append(origin_result.message)
+            }
+            for item in matches[:5]
+            if isinstance(item, dict)
+        ],
+        "candidate_output": xrd_match_path,
+        "manual_check_required": True,
+    }
+    return xrd_phase_result
 
+
+def _write_processed_csv(
+    processed_csv: Path,
+    headers: list[str],
+    processed_rows: Sequence[Sequence[object]],
+) -> None:
+    with processed_csv.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(headers)
+        writer.writerows(processed_rows)
+
+
+def _run_optional_origin_export(
+    project_root: Path,
+    source_file: Path,
+    *,
+    data_type: str,
+    headers: list[str],
+    rows: list[dict[str, str]],
+    key_results: dict[str, object],
+    output_plan: _DatasetOutputPlan,
+    warnings: list[str],
+    no_origin: bool,
+    force: bool,
+) -> tuple[object | None, str]:
+    x_title, y_title = _origin_axis_titles(
+        headers,
+        data_type,
+        _source_headers(rows),
+        epr_field_unit=key_results.get("magnetic_field_unit"),
+    )
+    if no_origin:
+        warnings.append("Origin export skipped by --no-origin.")
+        return None, "processed_no_origin"
+    try:
+        origin_result = export_plot(
+            project_root,
+            output_plan.dataset_id,
+            output_plan.processed_csv,
+            x_title,
+            y_title,
+            data_type=data_type,
+            source_file=source_file,
+            output_root=output_plan.effective_output_root,
+            force=force,
+        )
+    except Exception as exc:
+        warnings.append(f"Origin export failed: {exc}")
+        return None, "fail"
+    status = "success" if origin_result.ok else "fail"
+    if not origin_result.ok:
+        warnings.append(origin_result.message)
+    return origin_result, status
+
+
+def _build_manual_check_items(
+    data_type: str,
+    profile: dict | None,
+    *,
+    key_results: dict[str, object],
+    xrd_phase_result: dict[str, object] | None,
+) -> list[str]:
     manual_check_items = list(
         profile["manual_check_items"]
         if profile
@@ -376,33 +612,59 @@ def process_table_dataset(
         and key_results.get("photocurrent_input_current_unit") == "unknown"
     ):
         manual_check_items.append("Confirm the photocurrent input current unit; processing assumed A before conversion to uA.")
+    return manual_check_items
+
+
+def _write_dataset_metadata(
+    project_root: Path,
+    source_file: Path,
+    *,
+    data_type: str,
+    processor_name: str,
+    profile: dict | None,
+    output_plan: _DatasetOutputPlan,
+    result: _DatasetProcessingResult,
+    triage: dict | None,
+    xrd_phase_options: XrdPhaseMatchOptions | None,
+) -> dict:
+    manual_check_items = _build_manual_check_items(
+        data_type,
+        profile,
+        key_results=result.key_results,
+        xrd_phase_result=result.xrd_phase_result,
+    )
     forbidden_claims = _forbidden_claims(project_root, data_type, profile)
-    if xrd_phase_result is not None:
-        for claim in xrd_phase_result.get("forbidden_claims", []):
+    if result.xrd_phase_result is not None:
+        for claim in result.xrd_phase_result.get("forbidden_claims", []):
             rendered = str(claim)
             if rendered not in forbidden_claims:
                 forbidden_claims.append(rendered)
-    plot_type = _metadata_plot_type(data_type, key_results, profile)
+    plot_type = _metadata_plot_type(data_type, result.key_results, profile)
     return write_metadata(
         project_root=project_root,
-        path=metadata_path,
-        dataset_id=dataset_id,
+        path=output_plan.metadata_path,
+        dataset_id=output_plan.dataset_id,
         data_type=data_type,
         source_file=source_file,
         processor_name=processor_name,
-        processing_status=status,
+        processing_status=result.status,
         plot_type=plot_type,
-        origin_file=origin_result.origin_file if origin_result else None,
-        figure_tif=origin_result.figure_tif if origin_result else None,
-        processed_data=processed_csv,
-        preview_png=origin_result.preview_png if origin_result else None,
+        origin_file=result.origin_result.origin_file if result.origin_result else None,
+        figure_tif=result.origin_result.figure_tif if result.origin_result else None,
+        processed_data=output_plan.processed_csv,
+        preview_png=result.origin_result.preview_png if result.origin_result else None,
         manual_check_items=manual_check_items,
         forbidden_claims=forbidden_claims,
-        warnings=warnings,
-        key_results=key_results,
+        warnings=result.warnings,
+        key_results=result.key_results,
         triage=triage,
         parameters={
-            "algorithm_provenance": _algorithm_provenance(data_type, processor_name, processed_headers, key_results),
+            "algorithm_provenance": _algorithm_provenance(
+                data_type,
+                processor_name,
+                result.processed_headers,
+                result.key_results,
+            ),
             **(
                 {
                     "xrd_phase_matching": {
@@ -418,7 +680,7 @@ def process_table_dataset(
                 else {}
             ),
         },
-        output_root=effective_output_root,
+        output_root=output_plan.effective_output_root,
     )
 
 
