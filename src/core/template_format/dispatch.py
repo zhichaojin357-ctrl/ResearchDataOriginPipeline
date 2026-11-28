@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 from dataclasses import replace
 from pathlib import Path
 import json
@@ -352,6 +353,374 @@ def _adaptive_asset_complete(asset: object | None) -> tuple[bool, str]:
     return True, ""
 
 
+class _AdaptiveAssetLookup:
+    """Lazily resolves the adaptive OTH+JSON asset at most once."""
+
+    def __init__(self, project_root: Path, product_key: str, *, allow_candidate: bool) -> None:
+        self.project_root = project_root
+        self.product_key = product_key
+        self.allow_candidate = allow_candidate
+        self.asset: object | None = None
+        self.resolved = False
+        self.error = ""
+
+    def get(self) -> object | None:
+        if not self.resolved:
+            self.resolved = True
+            try:
+                self.asset = _origin_style_registry_mod.resolve_origin_adaptive_style_asset(
+                    self.project_root,
+                    self.product_key,
+                    allow_candidate=self.allow_candidate,
+                )
+            except (OSError, ValueError) as exc:
+                self.error = str(exc)
+        return self.asset
+
+
+@dataclass
+class _StyleRouteContext:
+    """State shared by the route phases of _resolve_origin_style_execution_route."""
+
+    product: ProductContext
+    mode: str
+    asset_only: bool
+    headers: object
+    rows: object
+    plot_pairs: list
+    current_count: int
+    exact_asset: object | None
+    legacy_oth_asset: object | None
+    adaptive: _AdaptiveAssetLookup
+    contract: object | None = None
+    contract_error: str = ""
+    contract_count: int = 0
+    bi4f_scope: bool = True
+
+    def decision(
+        self,
+        *,
+        selected_mode: str,
+        reason_code: str,
+        message: str,
+        contract_series_count: int,
+        asset: object | None,
+        **flags: bool,
+    ) -> dict[str, object]:
+        return _style_execution_decision(
+            self.product,
+            requested_mode=self.mode,
+            selected_mode=selected_mode,
+            reason_code=reason_code,
+            message=message,
+            current_series_count=self.current_count,
+            contract_series_count=contract_series_count,
+            asset=asset,
+            **flags,
+        )
+
+    def blocked(
+        self,
+        reason_code: str,
+        message: str,
+        *,
+        contract_series_count: int,
+        asset: object | None,
+        **flags: bool,
+    ) -> tuple[dict[str, object], None]:
+        return (
+            self.decision(
+                selected_mode="blocked",
+                reason_code=reason_code,
+                message=message,
+                contract_series_count=contract_series_count,
+                asset=asset,
+                ok=False,
+                **flags,
+            ),
+            None,
+        )
+
+    def source_pairs(self) -> list[tuple[int, int]]:
+        return [(x_col - 1, y_col - 1) for x_col, y_col in self.plot_pairs]
+
+    def verified_otpu_binding(self) -> dict[str, object]:
+        try:
+            return otpu_binding._prepare_verified_otpu_binding(
+                self.product,
+                self.headers,
+                self.rows,
+                contract_path=getattr(self.exact_asset, "binding_contract_path", None),
+            )
+        except (OSError, ValueError) as exc:
+            return {"ok": False, "message": str(exc)}
+
+
+def _route_explicit_otpu(ctx: _StyleRouteContext) -> tuple[dict[str, object], object | None]:
+    if ctx.exact_asset is None:
+        return ctx.blocked(
+            "verified_otpu_unavailable",
+            "A verified OTPU runtime asset is not available.",
+            contract_series_count=ctx.contract_count,
+            asset=None,
+        )
+    binding = ctx.verified_otpu_binding()
+    if not bool(binding.get("ok")):
+        return ctx.blocked(
+            "verified_otpu_binding_mismatch",
+            str(binding.get("message") or "OTPU binding failed."),
+            contract_series_count=ctx.contract_count,
+            asset=ctx.exact_asset,
+        )
+    return (
+        ctx.decision(
+            selected_mode="otpu",
+            reason_code="explicit_verified_otpu",
+            message="Explicit OTPU mode selected the exact fixed binding.",
+            contract_series_count=ctx.contract_count,
+            asset=ctx.exact_asset,
+            fixed_binding_match=True,
+        ),
+        ctx.exact_asset,
+    )
+
+
+def _route_explicit_oth_json(ctx: _StyleRouteContext) -> tuple[dict[str, object], object | None]:
+    if not ctx.bi4f_scope:
+        return ctx.blocked(
+            "xps_non_in_situ_bi4f_scope_mismatch",
+            (
+                "The accepted XPS non-in-situ OTH+JSON asset is reviewed for Bi 4f only; "
+                "a different XPS region requires its own reviewed style and annotation contract."
+            ),
+            contract_series_count=ctx.contract_count,
+            asset=ctx.adaptive.asset,
+            candidate_assets_allowed=True,
+        )
+    complete, message = _adaptive_asset_complete(ctx.adaptive.get())
+    if not complete:
+        return ctx.blocked(
+            "adaptive_oth_json_unavailable",
+            message,
+            contract_series_count=ctx.contract_count,
+            asset=ctx.adaptive.asset,
+            candidate_assets_allowed=True,
+        )
+    if ctx.contract is None:
+        return ctx.blocked(
+            "adaptive_binding_contract_invalid",
+            ctx.contract_error,
+            contract_series_count=0,
+            asset=ctx.adaptive.asset,
+            candidate_assets_allowed=True,
+        )
+    explicit_source_validation = otpu_binding._strict_adaptive_source_validation(
+        ctx.contract,
+        ctx.headers,
+        ctx.rows,
+        ctx.source_pairs(),
+    )
+    if not bool(explicit_source_validation.get("ok")):
+        return ctx.blocked(
+            "adaptive_source_binding_invalid",
+            str(
+                explicit_source_validation.get("message")
+                or "Adaptive CSV binding is invalid."
+            ),
+            contract_series_count=ctx.contract_count,
+            asset=ctx.adaptive.asset,
+            candidate_assets_allowed=True,
+        )
+    return (
+        ctx.decision(
+            selected_mode="oth-json",
+            reason_code="explicit_adaptive_oth_json",
+            message="Explicit OTH+JSON mode selected the adaptive style path.",
+            contract_series_count=ctx.contract_count,
+            asset=ctx.adaptive.asset,
+            candidate_assets_allowed=True,
+        ),
+        ctx.adaptive.asset,
+    )
+
+
+def _route_auto_without_fixed_otpu(
+    ctx: _StyleRouteContext,
+) -> tuple[dict[str, object], object | None]:
+    complete, _message = _adaptive_asset_complete(ctx.adaptive.get())
+    if complete:
+        if not ctx.bi4f_scope:
+            return ctx.blocked(
+                "xps_non_in_situ_bi4f_scope_mismatch",
+                "The accepted XPS non-in-situ adaptive asset is reviewed for Bi 4f only.",
+                contract_series_count=ctx.contract_count,
+                asset=ctx.adaptive.asset,
+            )
+        return (
+            ctx.decision(
+                selected_mode="oth-json",
+                reason_code="accepted_adaptive_asset_without_fixed_otpu",
+                message="No fixed OTPU runtime exists; accepted adaptive OTH+JSON was selected.",
+                contract_series_count=ctx.contract_count,
+                asset=ctx.adaptive.asset,
+            ),
+            ctx.adaptive.asset,
+        )
+    if ctx.legacy_oth_asset is not None:
+        return (
+            ctx.decision(
+                selected_mode="legacy-oth",
+                reason_code="accepted_legacy_oth_runtime",
+                message="Accepted legacy OTH runtime behavior was preserved.",
+                contract_series_count=0,
+                asset=ctx.legacy_oth_asset,
+            ),
+            ctx.legacy_oth_asset,
+        )
+    if not ctx.asset_only:
+        return (
+            ctx.decision(
+                selected_mode="existing-template",
+                reason_code="no_project_runtime_asset",
+                message="No project runtime asset was selected; existing template resolution remains active.",
+                contract_series_count=0,
+                asset=None,
+            ),
+            None,
+        )
+    return ctx.blocked(
+        "asset_only_runtime_asset_unavailable",
+        "Asset-only mode requires a verified OTPU or accepted adaptive OTH+JSON asset.",
+        contract_series_count=0,
+        asset=None,
+    )
+
+
+def _route_auto_fixed_binding_mismatch(
+    ctx: _StyleRouteContext,
+    binding: dict[str, object],
+) -> tuple[dict[str, object], object | None]:
+    """Fixed series count, but the verified OTPU binding failed."""
+    product = ctx.product
+    if product.product_key in {"UV-vis DRS", "Tauc", "XRD"}:
+        source_validation = otpu_binding._strict_adaptive_source_validation(
+            ctx.contract,
+            ctx.headers,
+            ctx.rows,
+            ctx.source_pairs(),
+        )
+        adaptive_complete, adaptive_error = _adaptive_asset_complete(ctx.adaptive.get())
+        if source_validation.get("ok") and adaptive_complete:
+            return (
+                ctx.decision(
+                    selected_mode="oth-json",
+                    reason_code=(
+                        "fixed_cardinality_semantics_select_adaptive_xrd"
+                        if product.product_key == "XRD"
+                        else "fixed_cardinality_semantics_select_adaptive_uvvis"
+                    ),
+                    message=(
+                        "Current XRD shared-X columns carry one final reference-card role but "
+                        "do not carry the reviewed fixed multi-book/layer binding; accepted OTH+JSON was selected."
+                        if product.product_key == "XRD"
+                        else "Current UV-vis columns are valid spectra but do not carry the "
+                        "reviewed hidden/visible fixed-template roles; accepted OTH+JSON was selected."
+                    ),
+                    contract_series_count=ctx.contract_count,
+                    asset=ctx.adaptive.asset,
+                ),
+                ctx.adaptive.asset,
+            )
+        if source_validation.get("ok") and not adaptive_complete:
+            binding = {
+                **binding,
+                "message": str(binding.get("message") or "OTPU binding failed.")
+                + f" Adaptive route unavailable: {adaptive_error}",
+            }
+    return ctx.blocked(
+        "fixed_cardinality_semantic_binding_mismatch",
+        str(binding.get("message") or "OTPU binding failed."),
+        contract_series_count=ctx.contract_count,
+        asset=ctx.exact_asset,
+    )
+
+
+def _route_auto_cardinality_mismatch(
+    ctx: _StyleRouteContext,
+) -> tuple[dict[str, object], object | None]:
+    """Series count differs from the fixed contract: only adaptive OTH+JSON can apply."""
+    source_pairs = ctx.source_pairs()
+    if not ctx.bi4f_scope:
+        return ctx.blocked(
+            "xps_non_in_situ_bi4f_scope_mismatch",
+            "The accepted XPS non-in-situ adaptive asset is reviewed for Bi 4f only.",
+            contract_series_count=ctx.contract_count,
+            asset=ctx.adaptive.asset,
+        )
+    source_validation = otpu_binding._strict_adaptive_source_validation(
+        ctx.contract,
+        ctx.headers,
+        ctx.rows,
+        source_pairs,
+    )
+    if not bool(source_validation.get("ok")):
+        return ctx.blocked(
+            "cardinality_and_semantic_binding_mismatch",
+            str(source_validation.get("message") or "CSV binding is invalid."),
+            contract_series_count=ctx.contract_count,
+            asset=ctx.exact_asset,
+        )
+    complete, adaptive_error = _adaptive_asset_complete(ctx.adaptive.get())
+    if not complete:
+        return ctx.blocked(
+            "cardinality_mismatch_without_accepted_adaptive_asset",
+            adaptive_error,
+            contract_series_count=ctx.contract_count,
+            asset=ctx.exact_asset,
+        )
+    return (
+        ctx.decision(
+            selected_mode="oth-json",
+            reason_code="auto_series_cardinality_mismatch_only",
+            message=(
+                "The current CSV is semantically valid and differs from the fixed OTPU "
+                "contract only in series cardinality; accepted adaptive OTH+JSON was selected."
+            ),
+            contract_series_count=ctx.contract_count,
+            asset=ctx.adaptive.asset,
+        ),
+        ctx.adaptive.asset,
+    )
+
+
+def _route_auto(ctx: _StyleRouteContext) -> tuple[dict[str, object], object | None]:
+    if ctx.exact_asset is None:
+        return _route_auto_without_fixed_otpu(ctx)
+    if ctx.contract is None:
+        return ctx.blocked(
+            "fixed_binding_contract_invalid",
+            ctx.contract_error,
+            contract_series_count=0,
+            asset=ctx.exact_asset,
+        )
+    if ctx.current_count == ctx.contract_count:
+        binding = ctx.verified_otpu_binding()
+        if not bool(binding.get("ok")):
+            return _route_auto_fixed_binding_mismatch(ctx, binding)
+        return (
+            ctx.decision(
+                selected_mode="otpu",
+                reason_code="auto_exact_fixed_binding_match",
+                message="Current CSV exactly matches the fixed OTPU binding contract.",
+                contract_series_count=ctx.contract_count,
+                asset=ctx.exact_asset,
+                fixed_binding_match=True,
+            ),
+            ctx.exact_asset,
+        )
+    return _route_auto_cardinality_mismatch(ctx)
+
+
 def _resolve_origin_style_execution_route(
     project_root: Path,
     product: ProductContext,
@@ -423,439 +792,48 @@ def _resolve_origin_style_execution_route(
             legacy_oth_asset = exact_asset
         exact_asset = None
 
-    adaptive_asset = None
-    adaptive_resolved = False
-    adaptive_error = ""
-
-    def get_adaptive_asset():
-        nonlocal adaptive_asset, adaptive_resolved, adaptive_error
-        if not adaptive_resolved:
-            adaptive_resolved = True
-            try:
-                adaptive_asset = _origin_style_registry_mod.resolve_origin_adaptive_style_asset(
-                    project_root,
-                    product.product_key,
-                    allow_candidate=mode == "oth-json",
-                )
-            except (OSError, ValueError) as exc:
-                adaptive_error = str(exc)
-        return adaptive_asset
+    ctx = _StyleRouteContext(
+        product=product,
+        mode=mode,
+        asset_only=asset_only,
+        headers=headers,
+        rows=rows,
+        plot_pairs=plot_pairs,
+        current_count=current_count,
+        exact_asset=exact_asset,
+        legacy_oth_asset=legacy_oth_asset,
+        adaptive=_AdaptiveAssetLookup(
+            project_root,
+            product.product_key,
+            allow_candidate=mode == "oth-json",
+        ),
+    )
 
     # A matching fixed binding has no dependency on the adaptive candidate.
     if mode == "oth-json" or (mode == "auto" and exact_asset is None):
-        get_adaptive_asset()
-        if mode == "oth-json" and adaptive_error:
-            return (
-                _style_execution_decision(
-                    product,
-                    requested_mode=mode,
-                    selected_mode="blocked",
-                    reason_code="adaptive_asset_registry_invalid",
-                    message=adaptive_error,
-                    current_series_count=current_count,
-                    contract_series_count=0,
-                    asset=None,
-                    ok=False,
-                    candidate_assets_allowed=True,
-                ),
-                None,
+        ctx.adaptive.get()
+        if mode == "oth-json" and ctx.adaptive.error:
+            return ctx.blocked(
+                "adaptive_asset_registry_invalid",
+                ctx.adaptive.error,
+                contract_series_count=0,
+                asset=None,
+                candidate_assets_allowed=True,
             )
 
-    contract_asset = exact_asset or adaptive_asset
-    contract, contract_error = _binding_contract_for_asset(
+    contract_asset = exact_asset or ctx.adaptive.asset
+    ctx.contract, ctx.contract_error = _binding_contract_for_asset(
         product.product_key,
         contract_asset,
     )
-    contract_count = int(getattr(contract, "source_series_count", 0) or 0)
-    xps_non_in_situ_bi4f_scope = bool(
+    ctx.contract_count = int(getattr(ctx.contract, "source_series_count", 0) or 0)
+    ctx.bi4f_scope = bool(
         product.product_key != "XPS_non_in_situ"
         or re.search(r"\bBi\s*4f\b", str(product.graph_title), re.IGNORECASE)
     )
 
     if mode == "otpu":
-        if exact_asset is None:
-            decision = _style_execution_decision(
-                product,
-                requested_mode=mode,
-                selected_mode="blocked",
-                reason_code="verified_otpu_unavailable",
-                message="A verified OTPU runtime asset is not available.",
-                current_series_count=current_count,
-                contract_series_count=contract_count,
-                asset=None,
-                ok=False,
-            )
-            return decision, None
-        try:
-            binding = otpu_binding._prepare_verified_otpu_binding(
-                product,
-                headers,
-                rows,
-                contract_path=getattr(exact_asset, "binding_contract_path", None),
-            )
-        except (OSError, ValueError) as exc:
-            binding = {"ok": False, "message": str(exc)}
-        if not bool(binding.get("ok")):
-            return (
-                _style_execution_decision(
-                    product,
-                    requested_mode=mode,
-                    selected_mode="blocked",
-                    reason_code="verified_otpu_binding_mismatch",
-                    message=str(binding.get("message") or "OTPU binding failed."),
-                    current_series_count=current_count,
-                    contract_series_count=contract_count,
-                    asset=exact_asset,
-                    ok=False,
-                ),
-                None,
-            )
-        return (
-            _style_execution_decision(
-                product,
-                requested_mode=mode,
-                selected_mode="otpu",
-                reason_code="explicit_verified_otpu",
-                message="Explicit OTPU mode selected the exact fixed binding.",
-                current_series_count=current_count,
-                contract_series_count=contract_count,
-                asset=exact_asset,
-                fixed_binding_match=True,
-            ),
-            exact_asset,
-        )
-
+        return _route_explicit_otpu(ctx)
     if mode == "oth-json":
-        if not xps_non_in_situ_bi4f_scope:
-            return (
-                _style_execution_decision(
-                    product,
-                    requested_mode=mode,
-                    selected_mode="blocked",
-                    reason_code="xps_non_in_situ_bi4f_scope_mismatch",
-                    message=(
-                        "The accepted XPS non-in-situ OTH+JSON asset is reviewed for Bi 4f only; "
-                        "a different XPS region requires its own reviewed style and annotation contract."
-                    ),
-                    current_series_count=current_count,
-                    contract_series_count=contract_count,
-                    asset=adaptive_asset,
-                    ok=False,
-                    candidate_assets_allowed=True,
-                ),
-                None,
-            )
-        complete, message = _adaptive_asset_complete(get_adaptive_asset())
-        if not complete:
-            return (
-                _style_execution_decision(
-                    product,
-                    requested_mode=mode,
-                    selected_mode="blocked",
-                    reason_code="adaptive_oth_json_unavailable",
-                    message=message,
-                    current_series_count=current_count,
-                    contract_series_count=contract_count,
-                    asset=adaptive_asset,
-                    ok=False,
-                    candidate_assets_allowed=True,
-                ),
-                None,
-            )
-        if contract is None:
-            return (
-                _style_execution_decision(
-                    product,
-                    requested_mode=mode,
-                    selected_mode="blocked",
-                    reason_code="adaptive_binding_contract_invalid",
-                    message=contract_error,
-                    current_series_count=current_count,
-                    contract_series_count=0,
-                    asset=adaptive_asset,
-                    ok=False,
-                    candidate_assets_allowed=True,
-                ),
-                None,
-            )
-        explicit_source_validation = otpu_binding._strict_adaptive_source_validation(
-            contract,
-            headers,
-            rows,
-            [(x_col - 1, y_col - 1) for x_col, y_col in plot_pairs],
-        )
-        if not bool(explicit_source_validation.get("ok")):
-            return (
-                _style_execution_decision(
-                    product,
-                    requested_mode=mode,
-                    selected_mode="blocked",
-                    reason_code="adaptive_source_binding_invalid",
-                    message=str(
-                        explicit_source_validation.get("message")
-                        or "Adaptive CSV binding is invalid."
-                    ),
-                    current_series_count=current_count,
-                    contract_series_count=contract_count,
-                    asset=adaptive_asset,
-                    ok=False,
-                    candidate_assets_allowed=True,
-                ),
-                None,
-            )
-        return (
-            _style_execution_decision(
-                product,
-                requested_mode=mode,
-                selected_mode="oth-json",
-                reason_code="explicit_adaptive_oth_json",
-                message="Explicit OTH+JSON mode selected the adaptive style path.",
-                current_series_count=current_count,
-                contract_series_count=contract_count,
-                asset=adaptive_asset,
-                candidate_assets_allowed=True,
-            ),
-            adaptive_asset,
-        )
-
-    if exact_asset is None:
-        complete, _message = _adaptive_asset_complete(get_adaptive_asset())
-        if complete:
-            if not xps_non_in_situ_bi4f_scope:
-                return (
-                    _style_execution_decision(
-                        product,
-                        requested_mode=mode,
-                        selected_mode="blocked",
-                        reason_code="xps_non_in_situ_bi4f_scope_mismatch",
-                        message=(
-                            "The accepted XPS non-in-situ adaptive asset is reviewed for Bi 4f only."
-                        ),
-                        current_series_count=current_count,
-                        contract_series_count=contract_count,
-                        asset=adaptive_asset,
-                        ok=False,
-                    ),
-                    None,
-                )
-            return (
-                _style_execution_decision(
-                    product,
-                    requested_mode=mode,
-                    selected_mode="oth-json",
-                    reason_code="accepted_adaptive_asset_without_fixed_otpu",
-                    message="No fixed OTPU runtime exists; accepted adaptive OTH+JSON was selected.",
-                    current_series_count=current_count,
-                    contract_series_count=contract_count,
-                    asset=adaptive_asset,
-                ),
-                adaptive_asset,
-            )
-        if legacy_oth_asset is not None:
-            return (
-                _style_execution_decision(
-                    product,
-                    requested_mode=mode,
-                    selected_mode="legacy-oth",
-                    reason_code="accepted_legacy_oth_runtime",
-                    message="Accepted legacy OTH runtime behavior was preserved.",
-                    current_series_count=current_count,
-                    contract_series_count=0,
-                    asset=legacy_oth_asset,
-                ),
-                legacy_oth_asset,
-            )
-        if not asset_only:
-            return (
-                _style_execution_decision(
-                    product,
-                    requested_mode=mode,
-                    selected_mode="existing-template",
-                    reason_code="no_project_runtime_asset",
-                    message="No project runtime asset was selected; existing template resolution remains active.",
-                    current_series_count=current_count,
-                    contract_series_count=0,
-                    asset=None,
-                ),
-                None,
-            )
-        return (
-            _style_execution_decision(
-                product,
-                requested_mode=mode,
-                selected_mode="blocked",
-                reason_code="asset_only_runtime_asset_unavailable",
-                message="Asset-only mode requires a verified OTPU or accepted adaptive OTH+JSON asset.",
-                current_series_count=current_count,
-                contract_series_count=0,
-                asset=None,
-                ok=False,
-            ),
-            None,
-        )
-    if contract is None:
-        return (
-            _style_execution_decision(
-                product,
-                requested_mode=mode,
-                selected_mode="blocked",
-                reason_code="fixed_binding_contract_invalid",
-                message=contract_error,
-                current_series_count=current_count,
-                contract_series_count=0,
-                asset=exact_asset,
-                ok=False,
-            ),
-            None,
-        )
-    if current_count == contract_count:
-        try:
-            binding = otpu_binding._prepare_verified_otpu_binding(
-                product,
-                headers,
-                rows,
-                contract_path=getattr(exact_asset, "binding_contract_path", None),
-            )
-        except (OSError, ValueError) as exc:
-            binding = {"ok": False, "message": str(exc)}
-        if not bool(binding.get("ok")):
-            if product.product_key in {"UV-vis DRS", "Tauc", "XRD"}:
-                source_validation = otpu_binding._strict_adaptive_source_validation(
-                    contract,
-                    headers,
-                    rows,
-                    [(x_col - 1, y_col - 1) for x_col, y_col in plot_pairs],
-                )
-                adaptive_complete, adaptive_error = _adaptive_asset_complete(get_adaptive_asset())
-                if source_validation.get("ok") and adaptive_complete:
-                    return (
-                        _style_execution_decision(
-                            product,
-                            requested_mode=mode,
-                            selected_mode="oth-json",
-                            reason_code=(
-                                "fixed_cardinality_semantics_select_adaptive_xrd"
-                                if product.product_key == "XRD"
-                                else "fixed_cardinality_semantics_select_adaptive_uvvis"
-                            ),
-                            message=(
-                                "Current XRD shared-X columns carry one final reference-card role but "
-                                "do not carry the reviewed fixed multi-book/layer binding; accepted OTH+JSON was selected."
-                                if product.product_key == "XRD"
-                                else "Current UV-vis columns are valid spectra but do not carry the "
-                                "reviewed hidden/visible fixed-template roles; accepted OTH+JSON was selected."
-                            ),
-                            current_series_count=current_count,
-                            contract_series_count=contract_count,
-                            asset=adaptive_asset,
-                        ),
-                        adaptive_asset,
-                    )
-                if source_validation.get("ok") and not adaptive_complete:
-                    binding = {
-                        **binding,
-                        "message": str(binding.get("message") or "OTPU binding failed.")
-                        + f" Adaptive route unavailable: {adaptive_error}",
-                    }
-            return (
-                _style_execution_decision(
-                    product,
-                    requested_mode=mode,
-                    selected_mode="blocked",
-                    reason_code="fixed_cardinality_semantic_binding_mismatch",
-                    message=str(binding.get("message") or "OTPU binding failed."),
-                    current_series_count=current_count,
-                    contract_series_count=contract_count,
-                    asset=exact_asset,
-                    ok=False,
-                ),
-                None,
-            )
-        return (
-            _style_execution_decision(
-                product,
-                requested_mode=mode,
-                selected_mode="otpu",
-                reason_code="auto_exact_fixed_binding_match",
-                message="Current CSV exactly matches the fixed OTPU binding contract.",
-                current_series_count=current_count,
-                contract_series_count=contract_count,
-                asset=exact_asset,
-                fixed_binding_match=True,
-            ),
-            exact_asset,
-        )
-
-    source_pairs = [
-        (x_col - 1, y_col - 1) for x_col, y_col in plot_pairs
-    ]
-    if not xps_non_in_situ_bi4f_scope:
-        return (
-            _style_execution_decision(
-                product,
-                requested_mode=mode,
-                selected_mode="blocked",
-                reason_code="xps_non_in_situ_bi4f_scope_mismatch",
-                message=(
-                    "The accepted XPS non-in-situ adaptive asset is reviewed for Bi 4f only."
-                ),
-                current_series_count=current_count,
-                contract_series_count=contract_count,
-                asset=adaptive_asset,
-                ok=False,
-            ),
-            None,
-        )
-    source_validation = otpu_binding._strict_adaptive_source_validation(
-        contract,
-        headers,
-        rows,
-        source_pairs,
-    )
-    if not bool(source_validation.get("ok")):
-        return (
-            _style_execution_decision(
-                product,
-                requested_mode=mode,
-                selected_mode="blocked",
-                reason_code="cardinality_and_semantic_binding_mismatch",
-                message=str(source_validation.get("message") or "CSV binding is invalid."),
-                current_series_count=current_count,
-                contract_series_count=contract_count,
-                asset=exact_asset,
-                ok=False,
-            ),
-            None,
-        )
-    complete, adaptive_error = _adaptive_asset_complete(get_adaptive_asset())
-    if not complete:
-        return (
-            _style_execution_decision(
-                product,
-                requested_mode=mode,
-                selected_mode="blocked",
-                reason_code="cardinality_mismatch_without_accepted_adaptive_asset",
-                message=adaptive_error,
-                current_series_count=current_count,
-                contract_series_count=contract_count,
-                asset=exact_asset,
-                ok=False,
-            ),
-            None,
-        )
-    return (
-        _style_execution_decision(
-            product,
-            requested_mode=mode,
-            selected_mode="oth-json",
-            reason_code="auto_series_cardinality_mismatch_only",
-            message=(
-                "The current CSV is semantically valid and differs from the fixed OTPU "
-                "contract only in series cardinality; accepted adaptive OTH+JSON was selected."
-            ),
-            current_series_count=current_count,
-            contract_series_count=contract_count,
-            asset=adaptive_asset,
-        ),
-        adaptive_asset,
-    )
+        return _route_explicit_oth_json(ctx)
+    return _route_auto(ctx)
