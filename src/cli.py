@@ -18,15 +18,16 @@ DEFAULT_ORIGIN_SKILL_DIR = Path(".agents") / "skills" / "originpro-graph-export"
 DEFAULT_XRD_REFERENCE_OPJU = Path("templates") / "origin_styles" / "reference_opju" / "XRD.opju"
 
 
-def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="run.py")
-    subparsers = parser.add_subparsers(dest="command", required=True)
+def _add_eis_fit_review_parser(subparsers: argparse._SubParsersAction) -> None:
     eis_fit = subparsers.add_parser("eis-fit-review", help="explicit EIS circuit fit and Origin review copy; measured points retained")
     eis_fit.add_argument("--metadata", type=Path, required=True, action="append", help="existing selected EIS package metadata; repeat for multiple projects")
     eis_fit.add_argument("--output-root", type=Path)
     eis_fit.add_argument("--with-origin", action="store_true")
     eis_fit.add_argument("--force", action="store_true")
     eis_fit.add_argument("--compare-models", action="store_true", help="explicit one/two relaxation candidate comparison; improve component R2 under a 5 percent relative-error guard")
+
+
+def _add_chi_electrochem_parser(subparsers: argparse._SubParsersAction) -> None:
     chi = subparsers.add_parser("chi-electrochem", help="copy/classify CHI EIS and calculate explicit Cs Mott-Schottky batches")
     chi.add_argument("--input-dir", type=Path, required=True)
     chi.add_argument("--output-root", type=Path)
@@ -40,6 +41,9 @@ def build_parser() -> argparse.ArgumentParser:
     chi.add_argument("--workbook-node", type=Path, help="Node runtime for the existing artifact-tool workbook exporter")
     chi.add_argument("--node-modules", type=Path, help="bundled Node packages; read only")
     chi.add_argument("--historical-workbook", type=Path, help="read-only provenance for the verified Cs model")
+
+
+def _add_gc_calibration_parser(subparsers: argparse._SubParsersAction) -> None:
     gc = subparsers.add_parser("gc-calibration", help="process explicitly selected GC standard blocks; optional single OPJU with one graph per analyte")
     gc.add_argument("--source", type=Path, required=True)
     gc.add_argument("--sheet", required=True, help="explicit selected concentration/peak-area worksheet")
@@ -48,11 +52,16 @@ def build_parser() -> argparse.ArgumentParser:
     gc.add_argument("--output-root", type=Path)
     gc.add_argument("--with-origin", action="store_true")
     gc.add_argument("--plot-only", action="store_true", help="plot the existing selected worksheet directly; skip processed CSV exports; implies Origin")
+
+
+def _add_scan_parser(subparsers: argparse._SubParsersAction) -> None:
     scan = subparsers.add_parser("scan")
     scan.add_argument("--input")
     scan.add_argument("--config", type=Path, help="explicit project config; defaults to optional config/default.yaml")
     scan.add_argument("--output-root", type=Path, help="optional output root; defaults to local/env/default config")
 
+
+def _add_process_parser(subparsers: argparse._SubParsersAction) -> None:
     process = subparsers.add_parser("process")
     process.add_argument("--input")
     process.add_argument("--source", type=Path, action="append", help="explicit file to process directly with --only-type; repeat for multiple files; no directory scan")
@@ -77,6 +86,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     process.add_argument("--include-ambiguous", action="store_true", help="allow MANUAL_REVIEW queue items to be processed")
 
+
+def _add_triage_parser(subparsers: argparse._SubParsersAction) -> None:
     triage = subparsers.add_parser("triage")
     triage.add_argument("--input")
     triage.add_argument("--config", type=Path, help="explicit project config; defaults to optional config/default.yaml")
@@ -88,6 +99,8 @@ def build_parser() -> argparse.ArgumentParser:
     triage.add_argument("--force-refresh", action="store_true", help="compatibility option; triage already refreshes all selected inputs on each run")
     triage.add_argument("--dry-run", action="store_true")
 
+
+def _add_origin_test_parser(subparsers: argparse._SubParsersAction) -> None:
     origin_test = subparsers.add_parser("origin-test")
     origin_test.add_argument(
         "--force",
@@ -95,6 +108,8 @@ def build_parser() -> argparse.ArgumentParser:
         help="replace fixed-name smoke-test artifacts after all safety preflights",
     )
 
+
+def _add_template_format_products_parser(subparsers: argparse._SubParsersAction) -> None:
     template_format = subparsers.add_parser(
         "template-format-products",
         help=(
@@ -155,6 +170,8 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
 
+
+def _add_export_origin_style_assets_parser(subparsers: argparse._SubParsersAction) -> None:
     origin_style_assets = subparsers.add_parser(
         "export-origin-style-assets",
         help="harvest quarantined Origin style candidates for independent replay validation",
@@ -172,6 +189,8 @@ def build_parser() -> argparse.ArgumentParser:
         help="launch isolated Origin and create candidate assets; this does not validate them for runtime use",
     )
 
+
+def _add_origin_style_asset_replay_parser(subparsers: argparse._SubParsersAction) -> None:
     origin_style_replay = subparsers.add_parser(
         "origin-style-asset-replay",
         help=(
@@ -183,6 +202,8 @@ def build_parser() -> argparse.ArgumentParser:
     origin_style_replay.add_argument("--output-dir", type=Path, required=True, help="single output folder for replay products")
     origin_style_replay.add_argument("--with-origin", action="store_true", help="launch isolated Origin and export comparison products")
 
+
+def _add_origin_batch_parser(subparsers: argparse._SubParsersAction) -> None:
     origin_batch = subparsers.add_parser(
         "origin-batch",
         help="plan Origin exports from a package manifest; dry-run by default and never launches Origin unless explicitly executed",
@@ -197,6 +218,8 @@ def build_parser() -> argparse.ArgumentParser:
     origin_batch.add_argument("--report-md", type=Path, help="optional Markdown report path under the configured output root")
     origin_batch.add_argument("--output-root", type=Path, help="optional output root; defaults to local/env/default config")
 
+
+def _add_manifest_normalize_parser(subparsers: argparse._SubParsersAction) -> None:
     manifest_normalize = subparsers.add_parser(
         "manifest-normalize",
         help="normalize a material collection index into an origin-batch-compatible manifest without processing data",
@@ -207,6 +230,8 @@ def build_parser() -> argparse.ArgumentParser:
     manifest_normalize.add_argument("--output-md", type=Path)
     manifest_normalize.add_argument("--output-root", type=Path, help="optional output root; defaults to local/env/default config")
 
+
+def _add_reviewed_queue_parser(subparsers: argparse._SubParsersAction) -> None:
     reviewed_queue = subparsers.add_parser(
         "reviewed-queue",
         help="build a dry-run queue plan from user-reviewed result package audit proposal decisions; never launches Origin or process",
@@ -220,6 +245,8 @@ def build_parser() -> argparse.ArgumentParser:
     reviewed_queue.add_argument("--report-md", type=Path, help="optional Markdown report path under the configured output root")
     reviewed_queue.add_argument("--output-root", type=Path, help="optional output root; defaults to local/env/default config")
 
+
+def _add_auto_queue_parser(subparsers: argparse._SubParsersAction) -> None:
     auto_queue = subparsers.add_parser(
         "auto-queue",
         help="dry-run a no-Origin candidate queue from current AUTO_PROCESS items, excluding locked result package processed hashes",
@@ -233,6 +260,8 @@ def build_parser() -> argparse.ArgumentParser:
     auto_queue.add_argument("--queue-out", type=Path)
     auto_queue.add_argument("--output-root", type=Path, help="optional output root; defaults to local/env/default config")
 
+
+def _add_xps_heterojunction_stacked_parser(subparsers: argparse._SubParsersAction) -> None:
     xps_stacked = subparsers.add_parser(
         "xps-heterojunction-stacked",
         help="build BOBC/BC and CWO/BC fitted XPS stacked comparison outputs",
@@ -251,6 +280,8 @@ def build_parser() -> argparse.ArgumentParser:
         help="explicitly overwrite every preflighted output owned by this XPS run",
     )
 
+
+def _add_xrd_overlay_parser(subparsers: argparse._SubParsersAction) -> None:
     xrd_overlay = subparsers.add_parser(
         "xrd-overlay",
         help="build a user-reviewed XRD overlay with BiCu-10, BiOBr0.5Cl0.5, CuWO4, and CuWO4 reference-card sticks",
@@ -276,6 +307,8 @@ def build_parser() -> argparse.ArgumentParser:
         help="explicitly overwrite every preflighted output owned by this timestamped XRD run",
     )
 
+
+def _add_xrd_analyze_parser(subparsers: argparse._SubParsersAction) -> None:
     xrd_analysis = subparsers.add_parser(
         "xrd-analyze",
         help="process one exported XRD dataset and generate Jade/ICSD phase-match candidates without Origin or plotting",
@@ -296,6 +329,8 @@ def build_parser() -> argparse.ArgumentParser:
     xrd_analysis.add_argument("--output-root", type=Path, help="external output root; defaults to configured output root")
     xrd_analysis.add_argument("--force", action="store_true", help="replace this command's preflighted output files")
 
+
+def _add_xrd_no_card_overlay_parser(subparsers: argparse._SubParsersAction) -> None:
     xrd_no_card = subparsers.add_parser(
         "xrd-no-card-overlay",
         help="build a user-reviewed no-card XRD overlay from one directory or explicit XRD text sources",
@@ -321,6 +356,8 @@ def build_parser() -> argparse.ArgumentParser:
     xrd_no_card.add_argument("--timestamp", help="optional run timestamp for reproducible output paths")
     xrd_no_card.add_argument("--force", action="store_true", help="overwrite an existing run with the same timestamp/output stem")
 
+
+def _add_jeol_epr_decode_parser(subparsers: argparse._SubParsersAction) -> None:
     jeol_epr = subparsers.add_parser(
         "jeol-epr-decode",
         help="decode verified JEOL JES-FA/JES-X3 cAcqu cwESR files to data-only .xlsx tables",
@@ -335,6 +372,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     jeol_epr.add_argument("roots", nargs="+", type=Path, help="raw JEOL EPR folders to scan recursively")
 
+
+def _add_hplc_openlab_export_parser(subparsers: argparse._SubParsersAction) -> None:
     hplc_openlab = subparsers.add_parser(
         "hplc-openlab-export",
         help="decode Agilent OpenLab .rslt/.dx/.rx raw LC data into one data-only Excel workbook",
@@ -383,6 +422,8 @@ def build_parser() -> argparse.ArgumentParser:
         help="per-result-set Agilent Processing Server timeout (default: 600)",
     )
 
+
+def _add_epr_overlay_parser(subparsers: argparse._SubParsersAction) -> None:
     epr_overlay = subparsers.add_parser(
         "epr-overlay",
         help="build JEOL EPR condition-group overlay tables and optional Origin figures from verified Excel exports",
@@ -399,9 +440,17 @@ def build_parser() -> argparse.ArgumentParser:
     epr_overlay.add_argument("--report-json", type=Path)
     epr_overlay.add_argument("--report-md", type=Path)
 
+
+def _add_deps_audit_parser(subparsers: argparse._SubParsersAction) -> None:
     subparsers.add_parser("deps-audit")
+
+
+def _add_validate_parser(subparsers: argparse._SubParsersAction) -> None:
     validation = subparsers.add_parser("validate")
     validation.add_argument("--scope", choices=("full", "runtime"), default="full", help="full includes historical outputs; runtime checks software/config/assets only")
+
+
+def _add_readiness_parser(subparsers: argparse._SubParsersAction) -> None:
     readiness = subparsers.add_parser("readiness", help="check current project artifacts and dry-run safety state")
     readiness.add_argument("--scope", choices=("full", "runtime"), default="full", help="full includes historical jobs; runtime checks the matching runtime validation report")
     readiness.add_argument("--expected-locked-result-count", type=int, default=167)
@@ -432,490 +481,600 @@ def build_parser() -> argparse.ArgumentParser:
     readiness.add_argument("--report-json", type=Path)
     readiness.add_argument("--report-md", type=Path)
 
+
+def _add_origin_governance_parser(subparsers: argparse._SubParsersAction) -> None:
     origin_governance = subparsers.add_parser(
         "origin-governance",
         help="generate Origin plotting governance reports without processing data",
     )
     origin_governance.add_argument("--skill-dir", type=Path, default=DEFAULT_ORIGIN_SKILL_DIR)
     origin_governance.add_argument("--package-dir", type=Path)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="run.py")
+    subparsers = parser.add_subparsers(dest="command", required=True)
+    _add_eis_fit_review_parser(subparsers)
+    _add_chi_electrochem_parser(subparsers)
+    _add_gc_calibration_parser(subparsers)
+    _add_scan_parser(subparsers)
+    _add_process_parser(subparsers)
+    _add_triage_parser(subparsers)
+    _add_origin_test_parser(subparsers)
+    _add_template_format_products_parser(subparsers)
+    _add_export_origin_style_assets_parser(subparsers)
+    _add_origin_style_asset_replay_parser(subparsers)
+    _add_origin_batch_parser(subparsers)
+    _add_manifest_normalize_parser(subparsers)
+    _add_reviewed_queue_parser(subparsers)
+    _add_auto_queue_parser(subparsers)
+    _add_xps_heterojunction_stacked_parser(subparsers)
+    _add_xrd_overlay_parser(subparsers)
+    _add_xrd_analyze_parser(subparsers)
+    _add_xrd_no_card_overlay_parser(subparsers)
+    _add_jeol_epr_decode_parser(subparsers)
+    _add_hplc_openlab_export_parser(subparsers)
+    _add_epr_overlay_parser(subparsers)
+    _add_deps_audit_parser(subparsers)
+    _add_validate_parser(subparsers)
+    _add_readiness_parser(subparsers)
+    _add_origin_governance_parser(subparsers)
     return parser
+
+
+def _command_eis_fit_review(args: argparse.Namespace, project_root: Path) -> int:
+    from src.core.eis_fit_review import run_eis_fit_review
+    result = run_eis_fit_review(project_root, args.metadata, _resolve_cli_output_root(project_root, args),
+                                with_origin=args.with_origin, force=args.force, compare_models=args.compare_models)
+    import json
+    print(json.dumps({"packages": [{"output": p["output_root"], "origin_status": p["origin_status"]}
+                                  for p in result["packages"]]}, ensure_ascii=False))
+    return 0
+
+
+def _command_chi_electrochem(args: argparse.Namespace, project_root: Path) -> int:
+    from src.core.chi_electrochem import run_chi_electrochem, replot_chi_electrochem
+    if args.replot:
+        replot_chi_electrochem(project_root, _resolve_cli_output_root(project_root, args) / args.package_name,
+                              with_eis=args.with_eis, force=args.force)
+        return 0
+    if not args.workbook_node or not args.node_modules:
+        raise ValueError("Initial CHI processing requires --workbook-node and --node-modules")
+    result = run_chi_electrochem(project_root, input_dir=args.input_dir,
+                       output_root=_resolve_cli_output_root(project_root, args),
+                       package_name=args.package_name, with_origin=args.with_origin,
+                       resume=args.resume,
+                       make_zip=args.zip,
+                       workbook_node=args.workbook_node, node_modules=args.node_modules,
+                       historical_workbook=args.historical_workbook)
+    return 1 if result.get("origin_status") == "failed" else 0
+
+
+def _command_gc_calibration(args: argparse.Namespace, project_root: Path) -> int:
+    from src.core.gc_calibration import run_gc_calibration
+
+    run_gc_calibration(project_root, source=args.source, sheet_name=args.sheet,
+                       output_root=_resolve_cli_output_root(project_root, args),
+                       with_origin=args.with_origin, selection_note=args.selection_note,
+                       area_unit=args.area_unit, plot_only=args.plot_only)
+    return 0
+
+
+def _command_scan(args: argparse.Namespace, project_root: Path) -> int:
+    from src.scanner.scanner import scan_raw_data
+
+    config = _load_cli_project_config(project_root, args.config)
+    input_path = Path(args.input) if args.input else configured_path(project_root, config, "paths", "raw_data", "input/raw_data")
+    _validate_input_directory(input_path)
+    output_root = _resolve_cli_output_root(project_root, args)
+    ensure_output_path_separate_from_inputs(project_root, output_root, [input_path])
+    scan_raw_data(project_root, input_path, output_root=output_root)
+    return 0
+
+
+def _command_process(args: argparse.Namespace, project_root: Path) -> int:
+    from src.core.process import ProcessOptions, run_process
+
+    config = _load_cli_project_config(project_root, args.config)
+    input_path = Path(args.input) if args.input else configured_path(project_root, config, "paths", "raw_data", "input/raw_data")
+    if args.source:
+        if args.input:
+            raise ValueError("--source cannot be combined with --input; list the intended files explicitly.")
+        for source in args.source:
+            if not source.is_file():
+                raise ValueError(f"Explicit source is not an existing file: {source}")
+    else:
+        _validate_input_directory(input_path)
+    output_root = _resolve_cli_output_root(project_root, args)
+    ensure_output_path_separate_from_inputs(project_root, output_root, args.source or [input_path])
+    return run_process(
+        project_root,
+        input_path,
+        ProcessOptions(
+            no_origin=args.no_origin,
+            with_origin=args.with_origin,
+            only_type=args.only_type,
+            only_folder=args.only_folder,
+            fail_fast=args.fail_fast,
+            force=args.force,
+            from_queue=args.from_queue,
+            auto_select=args.auto_select,
+            include_ambiguous=args.include_ambiguous,
+            output_root=output_root,
+            sources=tuple(args.source or ()),
+        ),
+    )
+
+
+def _command_triage(args: argparse.Namespace, project_root: Path) -> int:
+    from src.core.triage import TriageOptions, run_triage
+
+    config = _load_cli_project_config(project_root, args.config)
+    input_path = Path(args.input) if args.input else configured_path(project_root, config, "paths", "raw_data", "input/raw_data")
+    _validate_input_directory(input_path)
+    output_root = _resolve_cli_output_root(project_root, args)
+    ensure_output_path_separate_from_inputs(project_root, output_root, [input_path])
+    run_triage(
+        project_root,
+        input_path,
+        TriageOptions(
+            only_type=args.only_type,
+            only_folder=args.only_folder,
+            min_confidence=args.min_confidence,
+            explain=args.explain,
+            force_refresh=args.force_refresh,
+            dry_run=args.dry_run,
+            output_root=output_root,
+        ),
+    )
+    return 0
+
+
+def _command_origin_test(args: argparse.Namespace, project_root: Path) -> int:
+    from src.origin.adapter import origin_smoke_test
+
+    result = origin_smoke_test(project_root, force=bool(args.force))
+    return 0 if result.ok else 1
+
+
+def _command_template_format_products(args: argparse.Namespace, project_root: Path) -> int:
+    from src.core.template_format_executor import (
+        TemplateFormatExecutorOptions,
+        run_template_format_executor,
+    )
+
+    result = run_template_format_executor(
+        project_root,
+        TemplateFormatExecutorOptions(
+            pairing_path=args.pairing,
+            output_root=args.output_root,
+            with_origin=bool(args.with_origin),
+            timestamp=args.timestamp,
+            f_drive_template_root=args.f_drive_template_root,
+            xps_reference_template_root=args.xps_reference_template_root,
+            xps_non_in_situ_template_root=args.xps_non_in_situ_template_root,
+            user_style_path=args.user_style,
+            asset_only=bool(args.asset_only),
+            exemplar_driven=bool(args.exemplar_driven),
+            compact_output=bool(args.compact_output),
+            only_type=args.only_type,
+            style_replay_report=args.style_replay_report,
+            origin_style_mode=args.origin_style_mode,
+            uvvis_bundle=bool(args.uvvis_bundle),
+            origin_workers=int(args.origin_workers or 0),
+        ),
+    )
+    print(f"run_root={result['run_root']}")
+    print(f"product_count={result['summary']['product_count']}")
+    print(f"success_count={result['summary'].get('success_count', result['summary'].get('accepted_count', 0))}")
+    print(f"blocked_count={result['summary']['blocked_count']}")
+    print(f"failed_count={result['summary']['failed_count']}")
+    if args.uvvis_bundle:
+        print(f"uvvis_bundle={result['uvvis_bundle']['origin_file']}")
+    summary = result["summary"]
+    accepted_count = int(summary.get("accepted_count", summary.get("success_count", 0)) or 0)
+    required_count = int(summary.get("required_product_count", 11) or 11)
+    return 0 if summary["product_count"] == required_count and accepted_count == required_count and summary["blocked_count"] == 0 and summary["failed_count"] == 0 else 1
+
+
+def _command_export_origin_style_assets(args: argparse.Namespace, project_root: Path) -> int:
+    from src.core.origin_style_assets import export_origin_style_assets
+
+    result = export_origin_style_assets(
+        project_root,
+        args.run_root,
+        asset_root=args.asset_root,
+        with_origin=bool(args.with_origin),
+        template_plan=args.template_plan,
+        template_opju=args.template_opju,
+        product_key=args.product_key,
+        data_type=args.data_type,
+        graph_page=args.graph_page,
+    )
+    print(f"asset_root={result['asset_root']}")
+    print(f"manifest={result['manifest']}")
+    print(f"planned_count={result['planned_count']}")
+    print(f"exported_count={result['exported_count']}")
+    print(f"failure_count={result['failure_count']}")
+    return 0 if result["planned_count"] > 0 and result["planned_count"] == result["exported_count"] and result["failure_count"] == 0 else 1
+
+
+def _command_origin_style_asset_replay(args: argparse.Namespace, project_root: Path) -> int:
+    from src.core.origin_style_assets import run_origin_style_asset_replay
+
+    configured_output_root = _resolve_cli_output_root(project_root, args)
+    output_dir = ensure_output_path_within_root(project_root, args.output_dir, configured_output_root)
+    ensure_output_path_separate_from_inputs(project_root, output_dir, ())
+    result = run_origin_style_asset_replay(
+        project_root,
+        args.template_plan if args.template_plan.is_absolute() else project_root / args.template_plan,
+        output_dir,
+        with_origin=bool(args.with_origin),
+    )
+    print(f"output_dir={result['output_dir']}")
+    print(f"planned_count={result['planned_count']}")
+    print(f"compared_count={result['compared_count']}")
+    print(f"self_replay_count={result.get('self_replay_count', 0)}")
+    print(f"failure_count={result['failure_count']}")
+    return 0 if result["planned_count"] > 0 and result["planned_count"] == result["compared_count"] and result["failure_count"] == 0 else 1
+
+
+def _command_origin_batch(args: argparse.Namespace, project_root: Path) -> int:
+    from src.core.origin_batch import OriginBatchOptions, run_origin_batch
+
+    return run_origin_batch(
+        project_root,
+        OriginBatchOptions(
+            manifest=args.manifest,
+            dry_run=args.dry_run or not args.execute,
+            execute=args.execute,
+            with_origin=args.with_origin,
+            only_type=args.only_type,
+            only_missing=args.only_missing,
+            report_json=args.report_json,
+            report_md=args.report_md,
+            output_root=_resolve_cli_output_root(project_root, args),
+        ),
+    )
+
+
+def _command_manifest_normalize(args: argparse.Namespace, project_root: Path) -> int:
+    from src.core.manifest_normalizer import normalize_material_collection_manifest
+
+    output_root = _resolve_cli_output_root(project_root, args)
+    reports = output_root / "reports"
+    normalize_material_collection_manifest(
+        args.manifest if args.manifest.is_absolute() else project_root / args.manifest,
+        project_root,
+        output_dir=reports,
+        output_root=output_root,
+        output_csv=args.output_csv,
+        output_json=args.output_json,
+        output_md=args.output_md,
+    )
+    return 0
+
+
+def _command_reviewed_queue(args: argparse.Namespace, project_root: Path) -> int:
+    from src.core.reviewed_queue import ReviewedQueueOptions, run_reviewed_queue
+
+    return run_reviewed_queue(
+        project_root,
+        ReviewedQueueOptions(
+            proposals=args.proposals,
+            decisions=args.decisions,
+            write_template=args.write_template,
+            dry_run=True,
+            template_out=args.template_out,
+            report_json=args.report_json,
+            report_md=args.report_md,
+            output_root=_resolve_cli_output_root(project_root, args),
+        ),
+    )
+
+
+def _command_auto_queue(args: argparse.Namespace, project_root: Path) -> int:
+    from src.core.auto_queue import AutoQueueOptions, run_auto_queue
+
+    return run_auto_queue(
+        project_root,
+        AutoQueueOptions(
+            queue=args.queue,
+            workspace_root=args.workspace_root,
+            processed_index=args.processed_index,
+            report_json=args.report_json,
+            report_md=args.report_md,
+            queue_out=args.queue_out,
+            only_type=args.only_type,
+            output_root=_resolve_cli_output_root(project_root, args),
+        ),
+    )
+
+
+def _command_xps_heterojunction_stacked(args: argparse.Namespace, project_root: Path) -> int:
+    from src.core.xps_heterojunction import (
+        XpsHeterojunctionOptions,
+        discover_default_xps_sample_files,
+        run_xps_heterojunction_stacked,
+    )
+
+    if args.bobc is None and args.cwo is None and args.bc is None:
+        sample_files, notes = discover_default_xps_sample_files(project_root, include_bc_candidate=not args.no_bc_candidate)
+    else:
+        sample_files = {
+            "BOBC": list(args.bobc or []),
+            "CWO": list(args.cwo or []),
+            "BC": list(args.bc or []),
+        }
+        _validate_explicit_xps_input_files(sample_files)
+        notes = []
+    if args.output_dir is None:
+        output_dir = _resolve_cli_output_root(project_root, args) / "xps_heterojunction_stacked"
+    else:
+        output_dir = _resolve_cli_output_directory_arg(project_root, args.output_dir)
+    xps_inputs = [path for paths in sample_files.values() for path in paths]
+    ensure_output_path_separate_from_inputs(project_root, output_dir, xps_inputs)
+    result = run_xps_heterojunction_stacked(
+        project_root,
+        sample_files,
+        XpsHeterojunctionOptions(
+            output_dir=output_dir,
+            with_origin=bool(args.with_origin),
+            force=bool(args.force),
+        ),
+        pre_manual_review=notes,
+    )
+    figures = result.get("figures", [])
+    if not figures:
+        return 1
+    if args.with_origin and any(figure.get("status") != "success" for figure in figures):
+        return 1
+    return 0
+
+
+def _command_xrd_overlay(args: argparse.Namespace, project_root: Path) -> int:
+    from src.core.xrd_overlay import XrdOverlayOptions, run_xrd_overlay
+
+    result = run_xrd_overlay(
+        project_root,
+        XrdOverlayOptions(
+            bicu_source=args.bicu_source,
+            bobc_source=args.bobc_source,
+            cwo_source=args.cwo_source,
+            cwo_card=args.cwo_card,
+            reference_opju=args.reference_opju,
+            output_root=_resolve_cli_output_root(project_root, args),
+            with_origin=bool(args.with_origin),
+            timestamp=args.timestamp,
+            force=bool(args.force),
+        ),
+    )
+    print(f"run_root={result['run_root']}")
+    print(f"processed_data={result['processed_data']}")
+    print(f"metadata={result['metadata']}")
+    print(f"origin_file={result['origin_file']}")
+    print(f"figure_tif={result['figure_tif']}")
+    print(f"preview_png={result['preview_png']}")
+    return 0 if (not args.with_origin or bool(result["origin_status"].get("ok"))) else 1
+
+
+def _command_xrd_analyze(args: argparse.Namespace, project_root: Path) -> int:
+    from src.core.xrd_analysis import XrdAnalysisOptions, run_xrd_analysis
+
+    result = run_xrd_analysis(
+        project_root,
+        XrdAnalysisOptions(
+            source=args.source,
+            database_dir=args.database_dir,
+            database_stem=args.database_stem,
+            card_ids=tuple(args.card_id),
+            card_queries=tuple(args.card_query),
+            full_library_screen=bool(args.full_library_screen),
+            query_limit=args.query_limit,
+            result_limit=args.result_limit,
+            wavelength_angstrom=args.wavelength,
+            peak_prominence_normalized=args.prominence,
+            minimum_peak_distance_deg=args.distance_deg,
+            card_tolerance_deg=args.card_tolerance,
+            minimum_card_relative_intensity=args.min_card_intensity,
+            output_root=_resolve_cli_output_root(project_root, args),
+            force=bool(args.force),
+        ),
+    )
+    print(f"processed_data={result['processed_data']}")
+    print(f"metadata={result['metadata']}")
+    print(f"card_match_candidates={result['card_match_candidates']}")
+    return 0 if result["ok"] else 1
+
+
+def _command_xrd_no_card_overlay(args: argparse.Namespace, project_root: Path) -> int:
+    from src.core.xrd_no_card_overlay import (
+        XrdNoCardOverlayOptions,
+        discover_xrd_text_sources,
+        run_xrd_no_card_overlay,
+    )
+
+    sources = list(args.source or [])
+    if args.input_dir is not None:
+        sources.extend(discover_xrd_text_sources(args.input_dir))
+    if not sources:
+        raise ValueError("xrd-no-card-overlay requires --input-dir or at least one --source")
+    result = run_xrd_no_card_overlay(
+        project_root,
+        XrdNoCardOverlayOptions(
+            sources=tuple(sources),
+            labels=tuple(args.labels or ()),
+            output_root=_resolve_cli_output_root(project_root, args),
+            with_origin=bool(args.with_origin),
+            timestamp=args.timestamp,
+            output_stem=args.output_stem,
+            reference_opju=args.reference_opju,
+            reference_graph=args.reference_graph,
+            force=bool(args.force),
+        ),
+    )
+    print(f"run_root={result['run_root']}")
+    print(f"processed_data={result['processed_data']}")
+    print(f"metadata={result['metadata']}")
+    print(f"origin_file={result['origin_file']}")
+    print(f"figure_tif={result['figure_tif']}")
+    print(f"preview_png={result['preview_png']}")
+    return 0 if (not args.with_origin or bool(result["origin_status"].get("ok"))) else 1
+
+
+def _command_hplc_openlab_export(args: argparse.Namespace, project_root: Path) -> int:
+    from src.core.hplc_openlab import (
+        HplcOpenLabExportOptions,
+        run_hplc_openlab_export,
+    )
+
+    _validate_input_directory(args.input)
+    output_root = _resolve_cli_output_root(project_root, args)
+    builder_workdir = ensure_output_path_within_root(project_root, args.builder_workdir, output_root)
+    ensure_output_path_separate_from_inputs(project_root, output_root, [args.input])
+    result = run_hplc_openlab_export(
+        project_root,
+        HplcOpenLabExportOptions(
+            input_root=args.input,
+            since=args.since,
+            output_root=output_root,
+            node_exe=args.node_exe,
+            builder_workdir=builder_workdir,
+            output_name=args.output_name,
+            force=bool(args.force),
+            vendor_reprocess=bool(args.vendor_reprocess),
+            vendor_runtime_bin=args.vendor_runtime_bin,
+            vendor_bridge_exe=args.vendor_bridge_exe,
+            vendor_processing_method=args.vendor_processing_method,
+            vendor_timeout_seconds=args.vendor_timeout_seconds,
+        ),
+    )
+    print(f"workbook={result['workbook']}")
+    print(f"workbook_count={len(result['workbooks'])}")
+    print(f"injections={result['summary']['selected_injection_count']}")
+    print(f"result_sets={result['summary']['result_set_count']}")
+    print(f"raw_signal_points={result['summary']['signal_point_count']}")
+    return 0
+
+
+def _command_jeol_epr_decode(args: argparse.Namespace, project_root: Path) -> int:
+    from src.core.epr_jeol import export_jeol_cwesr_to_xlsx
+
+    output_root = _resolve_cli_output_directory_arg(project_root, args.out)
+    reference_dir = args.reference_dir if args.reference_dir is None or args.reference_dir.is_absolute() else project_root / args.reference_dir
+    protected_inputs = [*args.roots]
+    if reference_dir is not None:
+        protected_inputs.append(reference_dir)
+    ensure_output_path_separate_from_inputs(project_root, output_root, protected_inputs)
+    report_xlsx = _resolve_cli_output_file(project_root, args.report_xlsx, output_root) if args.report_xlsx is not None else None
+    result = export_jeol_cwesr_to_xlsx(
+        args.roots,
+        output_root,
+        reference_dir=reference_dir,
+        report_xlsx=report_xlsx,
+        force=bool(args.force),
+    )
+    print(f"exported_xlsx={result['exported_xlsx']}")
+    return 0 if int(result.get("exported_xlsx", 0) or 0) > 0 else 1
+
+
+def _command_epr_overlay(args: argparse.Namespace, project_root: Path) -> int:
+    from src.core.epr_overlay import EprOverlayOptions, run_epr_overlay
+
+    reference_dir = args.reference_dir if args.reference_dir is None or args.reference_dir.is_absolute() else project_root / args.reference_dir
+    return run_epr_overlay(
+        project_root,
+        EprOverlayOptions(
+            reference_dir=reference_dir,
+            output_root=_resolve_cli_output_root(project_root, args),
+            group=args.group,
+            with_origin=bool(args.with_origin),
+            force=bool(args.force),
+            normalize=bool(args.normalize),
+            smooth_window=int(args.smooth_window),
+            background=None if args.background == "none" else args.background,
+            report_json=args.report_json,
+            report_md=args.report_md,
+        ),
+    )
+
+
+def _command_deps_audit(args: argparse.Namespace, project_root: Path) -> int:
+    from src.core.deps import dependency_audit
+
+    code, _ = dependency_audit(project_root)
+    return code
+
+
+def _command_validate(args: argparse.Namespace, project_root: Path) -> int:
+    from src.core.validate import validate
+
+    return validate(project_root, scope=args.scope)
+
+
+def _command_readiness(args: argparse.Namespace, project_root: Path) -> int:
+    from src.core.readiness import ReadinessOptions, run_readiness
+
+    return run_readiness(
+        project_root,
+        ReadinessOptions(
+            scope=args.scope,
+            expected_locked_result_count=args.expected_locked_result_count,
+            workspace_root=args.workspace_root,
+            f_drive_backup=args.f_drive_backup,
+            locked_result_package=args.locked_result_package,
+            strict_artifacts=args.strict_artifacts,
+            check_legacy_project_path=not args.skip_legacy_project_path_check,
+            desktop_review_xlsx=None if args.no_desktop_review_xlsx else args.desktop_review_xlsx,
+            report_json=args.report_json,
+            report_md=args.report_md,
+        ),
+    )
+
+
+def _command_origin_governance(args: argparse.Namespace, project_root: Path) -> int:
+    from src.core.origin_governance import run_origin_governance
+
+    run_origin_governance(project_root, skill_dir=args.skill_dir, package_dir=args.package_dir)
+    return 0
+
+
+_COMMAND_HANDLERS = {
+    "eis-fit-review": _command_eis_fit_review,
+    "chi-electrochem": _command_chi_electrochem,
+    "gc-calibration": _command_gc_calibration,
+    "scan": _command_scan,
+    "process": _command_process,
+    "triage": _command_triage,
+    "origin-test": _command_origin_test,
+    "template-format-products": _command_template_format_products,
+    "export-origin-style-assets": _command_export_origin_style_assets,
+    "origin-style-asset-replay": _command_origin_style_asset_replay,
+    "origin-batch": _command_origin_batch,
+    "manifest-normalize": _command_manifest_normalize,
+    "reviewed-queue": _command_reviewed_queue,
+    "auto-queue": _command_auto_queue,
+    "xps-heterojunction-stacked": _command_xps_heterojunction_stacked,
+    "xrd-overlay": _command_xrd_overlay,
+    "xrd-analyze": _command_xrd_analyze,
+    "xrd-no-card-overlay": _command_xrd_no_card_overlay,
+    "hplc-openlab-export": _command_hplc_openlab_export,
+    "jeol-epr-decode": _command_jeol_epr_decode,
+    "epr-overlay": _command_epr_overlay,
+    "deps-audit": _command_deps_audit,
+    "validate": _command_validate,
+    "readiness": _command_readiness,
+    "origin-governance": _command_origin_governance,
+}
 
 
 @project_config_scope()
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     project_root = Path.cwd()
-
-    if args.command == "eis-fit-review":
-        from src.core.eis_fit_review import run_eis_fit_review
-        result = run_eis_fit_review(project_root, args.metadata, _resolve_cli_output_root(project_root, args),
-                                    with_origin=args.with_origin, force=args.force, compare_models=args.compare_models)
-        import json
-        print(json.dumps({"packages": [{"output": p["output_root"], "origin_status": p["origin_status"]}
-                                      for p in result["packages"]]}, ensure_ascii=False))
-        return 0
-
-    if args.command == "chi-electrochem":
-        from src.core.chi_electrochem import run_chi_electrochem, replot_chi_electrochem
-        if args.replot:
-            replot_chi_electrochem(project_root, _resolve_cli_output_root(project_root, args) / args.package_name,
-                                  with_eis=args.with_eis, force=args.force)
-            return 0
-        if not args.workbook_node or not args.node_modules:
-            raise ValueError("Initial CHI processing requires --workbook-node and --node-modules")
-        result = run_chi_electrochem(project_root, input_dir=args.input_dir,
-                           output_root=_resolve_cli_output_root(project_root, args),
-                           package_name=args.package_name, with_origin=args.with_origin,
-                           resume=args.resume,
-                           make_zip=args.zip,
-                           workbook_node=args.workbook_node, node_modules=args.node_modules,
-                           historical_workbook=args.historical_workbook)
-        return 1 if result.get("origin_status") == "failed" else 0
-
-    if args.command == "gc-calibration":
-        from src.core.gc_calibration import run_gc_calibration
-
-        run_gc_calibration(project_root, source=args.source, sheet_name=args.sheet,
-                           output_root=_resolve_cli_output_root(project_root, args),
-                           with_origin=args.with_origin, selection_note=args.selection_note,
-                           area_unit=args.area_unit, plot_only=args.plot_only)
-        return 0
-
-    if args.command == "scan":
-        from src.scanner.scanner import scan_raw_data
-
-        config = _load_cli_project_config(project_root, args.config)
-        input_path = Path(args.input) if args.input else configured_path(project_root, config, "paths", "raw_data", "input/raw_data")
-        _validate_input_directory(input_path)
-        output_root = _resolve_cli_output_root(project_root, args)
-        ensure_output_path_separate_from_inputs(project_root, output_root, [input_path])
-        scan_raw_data(project_root, input_path, output_root=output_root)
-        return 0
-    if args.command == "process":
-        from src.core.process import ProcessOptions, run_process
-
-        config = _load_cli_project_config(project_root, args.config)
-        input_path = Path(args.input) if args.input else configured_path(project_root, config, "paths", "raw_data", "input/raw_data")
-        if args.source:
-            if args.input:
-                raise ValueError("--source cannot be combined with --input; list the intended files explicitly.")
-            for source in args.source:
-                if not source.is_file():
-                    raise ValueError(f"Explicit source is not an existing file: {source}")
-        else:
-            _validate_input_directory(input_path)
-        output_root = _resolve_cli_output_root(project_root, args)
-        ensure_output_path_separate_from_inputs(project_root, output_root, args.source or [input_path])
-        return run_process(
-            project_root,
-            input_path,
-            ProcessOptions(
-                no_origin=args.no_origin,
-                with_origin=args.with_origin,
-                only_type=args.only_type,
-                only_folder=args.only_folder,
-                fail_fast=args.fail_fast,
-                force=args.force,
-                from_queue=args.from_queue,
-                auto_select=args.auto_select,
-                include_ambiguous=args.include_ambiguous,
-                output_root=output_root,
-                sources=tuple(args.source or ()),
-            ),
-        )
-    if args.command == "triage":
-        from src.core.triage import TriageOptions, run_triage
-
-        config = _load_cli_project_config(project_root, args.config)
-        input_path = Path(args.input) if args.input else configured_path(project_root, config, "paths", "raw_data", "input/raw_data")
-        _validate_input_directory(input_path)
-        output_root = _resolve_cli_output_root(project_root, args)
-        ensure_output_path_separate_from_inputs(project_root, output_root, [input_path])
-        run_triage(
-            project_root,
-            input_path,
-            TriageOptions(
-                only_type=args.only_type,
-                only_folder=args.only_folder,
-                min_confidence=args.min_confidence,
-                explain=args.explain,
-                force_refresh=args.force_refresh,
-                dry_run=args.dry_run,
-                output_root=output_root,
-            ),
-        )
-        return 0
-    if args.command == "origin-test":
-        from src.origin.adapter import origin_smoke_test
-
-        result = origin_smoke_test(project_root, force=bool(args.force))
-        return 0 if result.ok else 1
-    if args.command == "template-format-products":
-        from src.core.template_format_executor import (
-            TemplateFormatExecutorOptions,
-            run_template_format_executor,
-        )
-
-        result = run_template_format_executor(
-            project_root,
-            TemplateFormatExecutorOptions(
-                pairing_path=args.pairing,
-                output_root=args.output_root,
-                with_origin=bool(args.with_origin),
-                timestamp=args.timestamp,
-                f_drive_template_root=args.f_drive_template_root,
-                xps_reference_template_root=args.xps_reference_template_root,
-                xps_non_in_situ_template_root=args.xps_non_in_situ_template_root,
-                user_style_path=args.user_style,
-                asset_only=bool(args.asset_only),
-                exemplar_driven=bool(args.exemplar_driven),
-                compact_output=bool(args.compact_output),
-                only_type=args.only_type,
-                style_replay_report=args.style_replay_report,
-                origin_style_mode=args.origin_style_mode,
-                uvvis_bundle=bool(args.uvvis_bundle),
-                origin_workers=int(args.origin_workers or 0),
-            ),
-        )
-        print(f"run_root={result['run_root']}")
-        print(f"product_count={result['summary']['product_count']}")
-        print(f"success_count={result['summary'].get('success_count', result['summary'].get('accepted_count', 0))}")
-        print(f"blocked_count={result['summary']['blocked_count']}")
-        print(f"failed_count={result['summary']['failed_count']}")
-        if args.uvvis_bundle:
-            print(f"uvvis_bundle={result['uvvis_bundle']['origin_file']}")
-        summary = result["summary"]
-        accepted_count = int(summary.get("accepted_count", summary.get("success_count", 0)) or 0)
-        required_count = int(summary.get("required_product_count", 11) or 11)
-        return 0 if summary["product_count"] == required_count and accepted_count == required_count and summary["blocked_count"] == 0 and summary["failed_count"] == 0 else 1
-    if args.command == "export-origin-style-assets":
-        from src.core.origin_style_assets import export_origin_style_assets
-
-        result = export_origin_style_assets(
-            project_root,
-            args.run_root,
-            asset_root=args.asset_root,
-            with_origin=bool(args.with_origin),
-            template_plan=args.template_plan,
-            template_opju=args.template_opju,
-            product_key=args.product_key,
-            data_type=args.data_type,
-            graph_page=args.graph_page,
-        )
-        print(f"asset_root={result['asset_root']}")
-        print(f"manifest={result['manifest']}")
-        print(f"planned_count={result['planned_count']}")
-        print(f"exported_count={result['exported_count']}")
-        print(f"failure_count={result['failure_count']}")
-        return 0 if result["planned_count"] > 0 and result["planned_count"] == result["exported_count"] and result["failure_count"] == 0 else 1
-    if args.command == "origin-style-asset-replay":
-        from src.core.origin_style_assets import run_origin_style_asset_replay
-
-        configured_output_root = _resolve_cli_output_root(project_root, args)
-        output_dir = ensure_output_path_within_root(project_root, args.output_dir, configured_output_root)
-        ensure_output_path_separate_from_inputs(project_root, output_dir, ())
-        result = run_origin_style_asset_replay(
-            project_root,
-            args.template_plan if args.template_plan.is_absolute() else project_root / args.template_plan,
-            output_dir,
-            with_origin=bool(args.with_origin),
-        )
-        print(f"output_dir={result['output_dir']}")
-        print(f"planned_count={result['planned_count']}")
-        print(f"compared_count={result['compared_count']}")
-        print(f"self_replay_count={result.get('self_replay_count', 0)}")
-        print(f"failure_count={result['failure_count']}")
-        return 0 if result["planned_count"] > 0 and result["planned_count"] == result["compared_count"] and result["failure_count"] == 0 else 1
-    if args.command == "origin-batch":
-        from src.core.origin_batch import OriginBatchOptions, run_origin_batch
-
-        return run_origin_batch(
-            project_root,
-            OriginBatchOptions(
-                manifest=args.manifest,
-                dry_run=args.dry_run or not args.execute,
-                execute=args.execute,
-                with_origin=args.with_origin,
-                only_type=args.only_type,
-                only_missing=args.only_missing,
-                report_json=args.report_json,
-                report_md=args.report_md,
-                output_root=_resolve_cli_output_root(project_root, args),
-            ),
-        )
-    if args.command == "manifest-normalize":
-        from src.core.manifest_normalizer import normalize_material_collection_manifest
-
-        output_root = _resolve_cli_output_root(project_root, args)
-        reports = output_root / "reports"
-        normalize_material_collection_manifest(
-            args.manifest if args.manifest.is_absolute() else project_root / args.manifest,
-            project_root,
-            output_dir=reports,
-            output_root=output_root,
-            output_csv=args.output_csv,
-            output_json=args.output_json,
-            output_md=args.output_md,
-        )
-        return 0
-    if args.command == "reviewed-queue":
-        from src.core.reviewed_queue import ReviewedQueueOptions, run_reviewed_queue
-
-        return run_reviewed_queue(
-            project_root,
-            ReviewedQueueOptions(
-                proposals=args.proposals,
-                decisions=args.decisions,
-                write_template=args.write_template,
-                dry_run=True,
-                template_out=args.template_out,
-                report_json=args.report_json,
-                report_md=args.report_md,
-                output_root=_resolve_cli_output_root(project_root, args),
-            ),
-        )
-    if args.command == "auto-queue":
-        from src.core.auto_queue import AutoQueueOptions, run_auto_queue
-
-        return run_auto_queue(
-            project_root,
-            AutoQueueOptions(
-                queue=args.queue,
-                workspace_root=args.workspace_root,
-                processed_index=args.processed_index,
-                report_json=args.report_json,
-                report_md=args.report_md,
-                queue_out=args.queue_out,
-                only_type=args.only_type,
-                output_root=_resolve_cli_output_root(project_root, args),
-            ),
-        )
-    if args.command == "xps-heterojunction-stacked":
-        from src.core.xps_heterojunction import (
-            XpsHeterojunctionOptions,
-            discover_default_xps_sample_files,
-            run_xps_heterojunction_stacked,
-        )
-
-        if args.bobc is None and args.cwo is None and args.bc is None:
-            sample_files, notes = discover_default_xps_sample_files(project_root, include_bc_candidate=not args.no_bc_candidate)
-        else:
-            sample_files = {
-                "BOBC": list(args.bobc or []),
-                "CWO": list(args.cwo or []),
-                "BC": list(args.bc or []),
-            }
-            _validate_explicit_xps_input_files(sample_files)
-            notes = []
-        if args.output_dir is None:
-            output_dir = _resolve_cli_output_root(project_root, args) / "xps_heterojunction_stacked"
-        else:
-            output_dir = _resolve_cli_output_directory_arg(project_root, args.output_dir)
-        xps_inputs = [path for paths in sample_files.values() for path in paths]
-        ensure_output_path_separate_from_inputs(project_root, output_dir, xps_inputs)
-        result = run_xps_heterojunction_stacked(
-            project_root,
-            sample_files,
-            XpsHeterojunctionOptions(
-                output_dir=output_dir,
-                with_origin=bool(args.with_origin),
-                force=bool(args.force),
-            ),
-            pre_manual_review=notes,
-        )
-        figures = result.get("figures", [])
-        if not figures:
-            return 1
-        if args.with_origin and any(figure.get("status") != "success" for figure in figures):
-            return 1
-        return 0
-    if args.command == "xrd-overlay":
-        from src.core.xrd_overlay import XrdOverlayOptions, run_xrd_overlay
-
-        result = run_xrd_overlay(
-            project_root,
-            XrdOverlayOptions(
-                bicu_source=args.bicu_source,
-                bobc_source=args.bobc_source,
-                cwo_source=args.cwo_source,
-                cwo_card=args.cwo_card,
-                reference_opju=args.reference_opju,
-                output_root=_resolve_cli_output_root(project_root, args),
-                with_origin=bool(args.with_origin),
-                timestamp=args.timestamp,
-                force=bool(args.force),
-            ),
-        )
-        print(f"run_root={result['run_root']}")
-        print(f"processed_data={result['processed_data']}")
-        print(f"metadata={result['metadata']}")
-        print(f"origin_file={result['origin_file']}")
-        print(f"figure_tif={result['figure_tif']}")
-        print(f"preview_png={result['preview_png']}")
-        return 0 if (not args.with_origin or bool(result["origin_status"].get("ok"))) else 1
-    if args.command == "xrd-analyze":
-        from src.core.xrd_analysis import XrdAnalysisOptions, run_xrd_analysis
-
-        result = run_xrd_analysis(
-            project_root,
-            XrdAnalysisOptions(
-                source=args.source,
-                database_dir=args.database_dir,
-                database_stem=args.database_stem,
-                card_ids=tuple(args.card_id),
-                card_queries=tuple(args.card_query),
-                full_library_screen=bool(args.full_library_screen),
-                query_limit=args.query_limit,
-                result_limit=args.result_limit,
-                wavelength_angstrom=args.wavelength,
-                peak_prominence_normalized=args.prominence,
-                minimum_peak_distance_deg=args.distance_deg,
-                card_tolerance_deg=args.card_tolerance,
-                minimum_card_relative_intensity=args.min_card_intensity,
-                output_root=_resolve_cli_output_root(project_root, args),
-                force=bool(args.force),
-            ),
-        )
-        print(f"processed_data={result['processed_data']}")
-        print(f"metadata={result['metadata']}")
-        print(f"card_match_candidates={result['card_match_candidates']}")
-        return 0 if result["ok"] else 1
-    if args.command == "xrd-no-card-overlay":
-        from src.core.xrd_no_card_overlay import (
-            XrdNoCardOverlayOptions,
-            discover_xrd_text_sources,
-            run_xrd_no_card_overlay,
-        )
-
-        sources = list(args.source or [])
-        if args.input_dir is not None:
-            sources.extend(discover_xrd_text_sources(args.input_dir))
-        if not sources:
-            raise ValueError("xrd-no-card-overlay requires --input-dir or at least one --source")
-        result = run_xrd_no_card_overlay(
-            project_root,
-            XrdNoCardOverlayOptions(
-                sources=tuple(sources),
-                labels=tuple(args.labels or ()),
-                output_root=_resolve_cli_output_root(project_root, args),
-                with_origin=bool(args.with_origin),
-                timestamp=args.timestamp,
-                output_stem=args.output_stem,
-                reference_opju=args.reference_opju,
-                reference_graph=args.reference_graph,
-                force=bool(args.force),
-            ),
-        )
-        print(f"run_root={result['run_root']}")
-        print(f"processed_data={result['processed_data']}")
-        print(f"metadata={result['metadata']}")
-        print(f"origin_file={result['origin_file']}")
-        print(f"figure_tif={result['figure_tif']}")
-        print(f"preview_png={result['preview_png']}")
-        return 0 if (not args.with_origin or bool(result["origin_status"].get("ok"))) else 1
-    if args.command == "hplc-openlab-export":
-        from src.core.hplc_openlab import (
-            HplcOpenLabExportOptions,
-            run_hplc_openlab_export,
-        )
-
-        _validate_input_directory(args.input)
-        output_root = _resolve_cli_output_root(project_root, args)
-        builder_workdir = ensure_output_path_within_root(project_root, args.builder_workdir, output_root)
-        ensure_output_path_separate_from_inputs(project_root, output_root, [args.input])
-        result = run_hplc_openlab_export(
-            project_root,
-            HplcOpenLabExportOptions(
-                input_root=args.input,
-                since=args.since,
-                output_root=output_root,
-                node_exe=args.node_exe,
-                builder_workdir=builder_workdir,
-                output_name=args.output_name,
-                force=bool(args.force),
-                vendor_reprocess=bool(args.vendor_reprocess),
-                vendor_runtime_bin=args.vendor_runtime_bin,
-                vendor_bridge_exe=args.vendor_bridge_exe,
-                vendor_processing_method=args.vendor_processing_method,
-                vendor_timeout_seconds=args.vendor_timeout_seconds,
-            ),
-        )
-        print(f"workbook={result['workbook']}")
-        print(f"workbook_count={len(result['workbooks'])}")
-        print(f"injections={result['summary']['selected_injection_count']}")
-        print(f"result_sets={result['summary']['result_set_count']}")
-        print(f"raw_signal_points={result['summary']['signal_point_count']}")
-        return 0
-    if args.command == "jeol-epr-decode":
-        from src.core.epr_jeol import export_jeol_cwesr_to_xlsx
-
-        output_root = _resolve_cli_output_directory_arg(project_root, args.out)
-        reference_dir = args.reference_dir if args.reference_dir is None or args.reference_dir.is_absolute() else project_root / args.reference_dir
-        protected_inputs = [*args.roots]
-        if reference_dir is not None:
-            protected_inputs.append(reference_dir)
-        ensure_output_path_separate_from_inputs(project_root, output_root, protected_inputs)
-        report_xlsx = _resolve_cli_output_file(project_root, args.report_xlsx, output_root) if args.report_xlsx is not None else None
-        result = export_jeol_cwesr_to_xlsx(
-            args.roots,
-            output_root,
-            reference_dir=reference_dir,
-            report_xlsx=report_xlsx,
-            force=bool(args.force),
-        )
-        print(f"exported_xlsx={result['exported_xlsx']}")
-        return 0 if int(result.get("exported_xlsx", 0) or 0) > 0 else 1
-    if args.command == "epr-overlay":
-        from src.core.epr_overlay import EprOverlayOptions, run_epr_overlay
-
-        reference_dir = args.reference_dir if args.reference_dir is None or args.reference_dir.is_absolute() else project_root / args.reference_dir
-        return run_epr_overlay(
-            project_root,
-            EprOverlayOptions(
-                reference_dir=reference_dir,
-                output_root=_resolve_cli_output_root(project_root, args),
-                group=args.group,
-                with_origin=bool(args.with_origin),
-                force=bool(args.force),
-                normalize=bool(args.normalize),
-                smooth_window=int(args.smooth_window),
-                background=None if args.background == "none" else args.background,
-                report_json=args.report_json,
-                report_md=args.report_md,
-            ),
-        )
-    if args.command == "deps-audit":
-        from src.core.deps import dependency_audit
-
-        code, _ = dependency_audit(project_root)
-        return code
-    if args.command == "validate":
-        from src.core.validate import validate
-
-        return validate(project_root, scope=args.scope)
-    if args.command == "readiness":
-        from src.core.readiness import ReadinessOptions, run_readiness
-
-        return run_readiness(
-            project_root,
-            ReadinessOptions(
-                scope=args.scope,
-                expected_locked_result_count=args.expected_locked_result_count,
-                workspace_root=args.workspace_root,
-                f_drive_backup=args.f_drive_backup,
-                locked_result_package=args.locked_result_package,
-                strict_artifacts=args.strict_artifacts,
-                check_legacy_project_path=not args.skip_legacy_project_path_check,
-                desktop_review_xlsx=None if args.no_desktop_review_xlsx else args.desktop_review_xlsx,
-                report_json=args.report_json,
-                report_md=args.report_md,
-            ),
-        )
-    if args.command == "origin-governance":
-        from src.core.origin_governance import run_origin_governance
-
-        run_origin_governance(project_root, skill_dir=args.skill_dir, package_dir=args.package_dir)
-        return 0
+    handler = _COMMAND_HANDLERS.get(args.command)
+    if handler is not None:
+        return handler(args, project_root)
     raise AssertionError(f"Unhandled command: {args.command}")
 
 
