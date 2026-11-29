@@ -150,6 +150,44 @@ def compare_style_snapshots(
     missing: list[str] = []
     compared = 0
     matched = 0
+    count_compared, count_matched = _compare_structure_counts(exemplar, product, issues)
+    compared += count_compared
+    matched += count_matched
+    group_compared, group_matched = _compare_required_field_groups(
+        exemplar_values, product_values, tolerance, issues, missing
+    )
+    compared += group_compared
+    matched += group_matched
+    series_compared, series_matched = _compare_plot_series_styles(exemplar, product, issues, missing)
+    compared += series_compared
+    matched += series_matched
+    line_widths = _compare_plot_line_widths(exemplar, product, required_line_width_pt, issues, missing)
+    axis_bold, no_overlap = _check_axis_title_policy(product, require_axis_title_bold, issues)
+
+    failed = any(issue.severity == "fail" for issue in issues)
+    status = "pass" if not failed else "fail"
+    if issues and not failed:
+        status = "review"
+    return ConformanceReport(
+        status=status,
+        compared_fields=compared,
+        matched_fields=matched,
+        missing_fields=missing,
+        issues=issues,
+        plot_line_width_origin_units=line_widths,
+        axis_title_bold=axis_bold,
+        axis_title_no_overlap_check=no_overlap,
+        product_closer_than_v1=product_closer_than_v1,
+    )
+
+
+def _compare_structure_counts(
+    exemplar: OpjuStyleSnapshot | dict[str, Any],
+    product: OpjuStyleSnapshot | dict[str, Any],
+    issues: list[ConformanceIssue],
+) -> tuple[int, int]:
+    compared = 0
+    matched = 0
     for field_name in ("layer_count", "plot_count"):
         expected_count = _snapshot_count(exemplar, field_name)
         if expected_count <= 0:
@@ -169,6 +207,18 @@ def compare_style_snapshots(
                     message=f"product {field_name} differs from exemplar",
                 )
             )
+    return compared, matched
+
+
+def _compare_required_field_groups(
+    exemplar_values: dict[str, float],
+    product_values: dict[str, float],
+    tolerance: float,
+    issues: list[ConformanceIssue],
+    missing: list[str],
+) -> tuple[int, int]:
+    compared = 0
+    matched = 0
     for category, fields in REQUIRED_FIELD_GROUPS.items():
         for field_name in fields:
             if field_name not in exemplar_values:
@@ -224,7 +274,17 @@ def compare_style_snapshots(
                         ),
                     )
                 )
+    return compared, matched
 
+
+def _compare_plot_series_styles(
+    exemplar: OpjuStyleSnapshot | dict[str, Any],
+    product: OpjuStyleSnapshot | dict[str, Any],
+    issues: list[ConformanceIssue],
+    missing: list[str],
+) -> tuple[int, int]:
+    compared = 0
+    matched = 0
     for field_name, tolerance_kind in (
         ("plot_colors", "exact"),
         ("plot_line_colors", "exact"),
@@ -286,7 +346,16 @@ def compare_style_snapshots(
                         message=f"product {field_name} differs from exemplar",
                     )
                 )
+    return compared, matched
 
+
+def _compare_plot_line_widths(
+    exemplar: OpjuStyleSnapshot | dict[str, Any],
+    product: OpjuStyleSnapshot | dict[str, Any],
+    required_line_width_pt: float | None,
+    issues: list[ConformanceIssue],
+    missing: list[str],
+) -> list[float]:
     line_widths = _plot_widths(product)
     if not line_widths:
         missing.append("product:plot_line_widths")
@@ -350,7 +419,14 @@ def compare_style_snapshots(
                     ),
                 )
             )
+    return line_widths
 
+
+def _check_axis_title_policy(
+    product: OpjuStyleSnapshot | dict[str, Any],
+    require_axis_title_bold: bool,
+    issues: list[ConformanceIssue],
+) -> tuple[bool, str]:
     axis_bold = _axis_titles_bold(product)
     if require_axis_title_bold and not axis_bold:
         issues.append(
@@ -376,22 +452,7 @@ def compare_style_snapshots(
                 message="axis title position readback suggests possible tick-label overlap",
             )
         )
-
-    failed = any(issue.severity == "fail" for issue in issues)
-    status = "pass" if not failed else "fail"
-    if issues and not failed:
-        status = "review"
-    return ConformanceReport(
-        status=status,
-        compared_fields=compared,
-        matched_fields=matched,
-        missing_fields=missing,
-        issues=issues,
-        plot_line_width_origin_units=line_widths,
-        axis_title_bold=axis_bold,
-        axis_title_no_overlap_check=no_overlap,
-        product_closer_than_v1=product_closer_than_v1,
-    )
+    return axis_bold, no_overlap
 
 
 def _snapshot_count(snapshot: OpjuStyleSnapshot | dict[str, Any], field_name: str) -> int:

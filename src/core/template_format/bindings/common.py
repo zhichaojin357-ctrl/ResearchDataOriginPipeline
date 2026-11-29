@@ -28,199 +28,14 @@ def _strict_adaptive_source_validation(
     if not source_pairs:
         failures.append("processed CSV has no strictly recognized plot pairs")
     if layout == "paired_xy_columns":
-        x_suffix = str(schema.get("x_header_suffix") or "")
-        y_suffix = str(schema.get("y_header_suffix") or "")
-        if not x_suffix or not y_suffix:
-            failures.append("paired-X/Y contract lacks semantic header suffixes")
-        identities: list[str] = []
-        for series_index, (x_index, y_index) in enumerate(source_pairs, start=1):
-            if min(x_index, y_index) < 0 or max(x_index, y_index) >= len(headers):
-                failures.append(f"series {series_index} references unavailable columns")
-                continue
-            x_header = str(headers[x_index]).strip()
-            y_header = str(headers[y_index]).strip()
-            x_identity = (
-                x_header[: -len(x_suffix)] if x_suffix and x_header.endswith(x_suffix) else ""
-            )
-            y_identity = (
-                y_header[: -len(y_suffix)] if y_suffix and y_header.endswith(y_suffix) else ""
-            )
-            if not x_identity or x_identity != y_identity:
-                failures.append(
-                    f"series {series_index} X/Y headers do not match the contracted suffixes and identity"
-                )
-            identities.append(x_identity.casefold())
-        nonempty = [value for value in identities if value]
-        if len(nonempty) != len(set(nonempty)):
-            failures.append("processed source series identities are not unique")
+        _adaptive_paired_xy_failures(schema, headers, source_pairs, failures)
     elif layout == "shared_x_y_columns":
-        expected_x = str(schema.get("x_header") or "")
-        if expected_x and (not headers or str(headers[0]).strip() != expected_x):
-            failures.append(f"shared X header must be {expected_x!r}")
-        y_suffix = str(schema.get("y_header_suffix") or "")
-        y_headers = [str(headers[y_index]).strip() for _x_index, y_index in source_pairs]
-        if y_suffix and any(not value.endswith(y_suffix) for value in y_headers):
-            failures.append(f"shared-X Y headers must end with {y_suffix!r}")
-        if any(not value for value in y_headers) or len(
-            {value.casefold() for value in y_headers}
-        ) != len(y_headers):
-            failures.append("shared-X Y headers must be nonempty and unique")
+        _adaptive_shared_x_failures(schema, headers, source_pairs, failures)
     elif layout == "three_sample_independent_x_with_seven_roles":
-        x_suffix = str(schema.get("x_header_suffix") or "")
-        if x_suffix != "_binding_energy_eV":
-            failures.append("XPS adaptive contract lacks the reviewed sample-local X suffix")
-        if len(headers) < 8 or len(headers) % 8 != 0:
-            failures.append("XPS adaptive source must contain complete 8-column sample groups")
-        sample_count = len(headers) // 8
-        expected_pairs: list[tuple[int, int]] = []
-        identities: list[str] = []
-        for sample_index in range(sample_count):
-            x_index = sample_index * 8
-            first = x_index + 1
-            x_header = str(headers[x_index]).strip()
-            identity = (
-                x_header[: -len(x_suffix)]
-                if x_suffix and x_header.casefold().endswith(x_suffix.casefold())
-                else ""
-            )
-            if not identity:
-                failures.append(
-                    f"XPS sample group {sample_index + 1} lacks a sample-local binding-energy header"
-                )
-            for role_index, role_suffix in enumerate(
-                VERIFIED_XPS_IN_SITU_ROLE_SUFFIXES
-            ):
-                y_index = first + role_index
-                expected_pairs.append((x_index, y_index))
-                if y_index >= len(headers):
-                    continue
-                y_header = str(headers[y_index]).strip()
-                expected_header = identity + role_suffix
-                if not identity or y_header.casefold() != expected_header.casefold():
-                    failures.append(
-                        f"XPS sample group {sample_index + 1} role {role_index + 1} "
-                        "does not match the reviewed sample identity and role order"
-                    )
-            identities.append(identity.casefold())
-        if source_pairs != expected_pairs:
-            failures.append("XPS adaptive plot pairs do not follow the reviewed seven-role order")
-        nonempty = [value for value in identities if value]
-        if len(nonempty) != len(set(nonempty)):
-            failures.append("XPS adaptive sample identities must be nonempty and unique")
-        for sample_index in range(sample_count):
-            x_index = sample_index * 8
-            first = x_index + 1
-            bounds = _paired_numeric_row_bounds(rows, x_index, first)
-            if bounds is None:
-                continue
-            row_from, row_to = bounds
-            component_order = xps_policies._xps_in_situ_component_source_order(
-                rows,
-                x_index,
-                first + 1,
-                first + 3,
-                row_from=row_from,
-                row_to=row_to,
-            )
-            if component_order != (first + 1, first + 3):
-                failures.append(
-                    f"XPS sample group {sample_index + 1} components are not ordered higher-binding-energy first"
-                )
-            for row_index in range(row_from - 1, row_to):
-                background_values = [
-                    _finite_numeric_value(rows[row_index][column_index])
-                    for column_index in (first + 2, first + 4, first + 5)
-                ]
-                if any(value is None for value in background_values) or len(
-                    set(background_values)
-                ) != 1:
-                    failures.append(
-                        f"XPS sample group {sample_index + 1} fill baselines and background differ"
-                    )
-                    break
+        _adaptive_xps_in_situ_header_failures(schema, headers, source_pairs, failures)
+        _adaptive_xps_in_situ_row_failures(headers, rows, failures)
     elif layout == "two_sample_shared_x_with_nine_roles":
-        if str(schema.get("region_scope") or "") != "Bi 4f only":
-            failures.append(
-                "XPS non-in-situ adaptive contract is not explicitly scoped to the reviewed Bi 4f region"
-            )
-        if not headers or str(headers[0]).strip() != "binding_energy_eV":
-            failures.append("XPS non-in-situ adaptive source requires shared binding_energy_eV")
-        if len(headers) < 10 or (len(headers) - 1) % 9 != 0:
-            failures.append("XPS non-in-situ adaptive source must contain complete nine-role sample groups")
-        sample_count = max(0, (len(headers) - 1) // 9)
-        expected_pairs = [(0, y_index) for y_index in range(1, len(headers))]
-        if source_pairs != expected_pairs:
-            failures.append("XPS non-in-situ adaptive plot pairs must use the shared X and reviewed role order")
-        identities: list[str] = []
-        for sample_index in range(sample_count):
-            first = 1 + sample_index * 9
-            identity = ""
-            for role_index, role_suffix in enumerate(
-                VERIFIED_XPS_NON_IN_SITU_ROLE_SUFFIXES
-            ):
-                y_index = first + role_index
-                if y_index >= len(headers):
-                    continue
-                y_header = str(headers[y_index]).strip()
-                current_identity = (
-                    y_header[: -len(role_suffix)]
-                    if y_header.casefold().endswith(role_suffix.casefold())
-                    else ""
-                )
-                if not current_identity:
-                    failures.append(
-                        f"XPS non-in-situ sample group {sample_index + 1} role "
-                        f"{role_index + 1} does not match {role_suffix!r}"
-                    )
-                elif not identity:
-                    identity = current_identity
-                elif current_identity.casefold() != identity.casefold():
-                    failures.append(
-                        f"XPS non-in-situ sample group {sample_index + 1} mixes sample identities"
-                    )
-            identities.append(identity.casefold())
-            group_bounds = [
-                _paired_numeric_row_bounds(rows, 0, first + role_index)
-                for role_index in range(9)
-            ]
-            finite_bounds = [value for value in group_bounds if value is not None]
-            if len(finite_bounds) != 9:
-                failures.append(
-                    f"XPS non-in-situ sample group {sample_index + 1} has an empty role curve"
-                )
-                continue
-            if len(set(finite_bounds)) != 1:
-                failures.append(
-                    f"XPS non-in-situ sample group {sample_index + 1} role curves do not share row bounds"
-                )
-                continue
-            row_from, row_to = finite_bounds[0]
-            for row_index in range(row_from - 1, row_to):
-                values = [
-                    _finite_numeric_value(rows[row_index][column_index])
-                    for column_index in range(first, first + 9)
-                ]
-                if any(value is None for value in values):
-                    failures.append(
-                        f"XPS non-in-situ sample group {sample_index + 1} has an incomplete role curve"
-                    )
-                    break
-                component_1, baseline_1, line_1 = values[0:3]
-                component_2, baseline_2, line_2 = values[3:6]
-                background = values[7]
-                if (
-                    component_1 != line_1
-                    or component_2 != line_2
-                    or baseline_1 != background
-                    or baseline_2 != background
-                ):
-                    failures.append(
-                        f"XPS non-in-situ sample group {sample_index + 1} fill helpers do not match supplied components/background"
-                    )
-                    break
-        nonempty = [value for value in identities if value]
-        if len(nonempty) != len(set(nonempty)):
-            failures.append("XPS non-in-situ sample identities must be nonempty and unique")
+        _adaptive_xps_non_in_situ_failures(schema, headers, rows, source_pairs, failures)
     elif (
         layout == "multi_book_xy_pairs"
         and str(getattr(contract, "product_key", "") or "").casefold() == "xrd"
@@ -239,6 +54,281 @@ def _strict_adaptive_source_validation(
     else:
         failures.append(f"adaptive source layout is unsupported: {layout!r}")
 
+    _adaptive_series_value_failures(layout, rows, source_pairs, failures)
+    return {
+        "ok": not failures,
+        "status": "ready" if not failures else "invalid",
+        "layout": layout,
+        "source_series_count": len(source_pairs),
+        "failures": failures,
+        "message": (
+            "Current CSV is semantically valid; only series cardinality differs from the fixed contract."
+            if not failures
+            else "; ".join(failures)
+        ),
+    }
+
+
+def _adaptive_paired_xy_failures(
+    schema: dict[str, object],
+    headers: list[str],
+    source_pairs: list[tuple[int, int]],
+    failures: list[str],
+) -> None:
+    x_suffix = str(schema.get("x_header_suffix") or "")
+    y_suffix = str(schema.get("y_header_suffix") or "")
+    if not x_suffix or not y_suffix:
+        failures.append("paired-X/Y contract lacks semantic header suffixes")
+    identities: list[str] = []
+    for series_index, (x_index, y_index) in enumerate(source_pairs, start=1):
+        if min(x_index, y_index) < 0 or max(x_index, y_index) >= len(headers):
+            failures.append(f"series {series_index} references unavailable columns")
+            continue
+        x_header = str(headers[x_index]).strip()
+        y_header = str(headers[y_index]).strip()
+        x_identity = (
+            x_header[: -len(x_suffix)] if x_suffix and x_header.endswith(x_suffix) else ""
+        )
+        y_identity = (
+            y_header[: -len(y_suffix)] if y_suffix and y_header.endswith(y_suffix) else ""
+        )
+        if not x_identity or x_identity != y_identity:
+            failures.append(
+                f"series {series_index} X/Y headers do not match the contracted suffixes and identity"
+            )
+        identities.append(x_identity.casefold())
+    nonempty = [value for value in identities if value]
+    if len(nonempty) != len(set(nonempty)):
+        failures.append("processed source series identities are not unique")
+
+
+def _adaptive_shared_x_failures(
+    schema: dict[str, object],
+    headers: list[str],
+    source_pairs: list[tuple[int, int]],
+    failures: list[str],
+) -> None:
+    expected_x = str(schema.get("x_header") or "")
+    if expected_x and (not headers or str(headers[0]).strip() != expected_x):
+        failures.append(f"shared X header must be {expected_x!r}")
+    y_suffix = str(schema.get("y_header_suffix") or "")
+    y_headers = [str(headers[y_index]).strip() for _x_index, y_index in source_pairs]
+    if y_suffix and any(not value.endswith(y_suffix) for value in y_headers):
+        failures.append(f"shared-X Y headers must end with {y_suffix!r}")
+    if any(not value for value in y_headers) or len(
+        {value.casefold() for value in y_headers}
+    ) != len(y_headers):
+        failures.append("shared-X Y headers must be nonempty and unique")
+
+
+def _adaptive_xps_in_situ_header_failures(
+    schema: dict[str, object],
+    headers: list[str],
+    source_pairs: list[tuple[int, int]],
+    failures: list[str],
+) -> None:
+    x_suffix = str(schema.get("x_header_suffix") or "")
+    if x_suffix != "_binding_energy_eV":
+        failures.append("XPS adaptive contract lacks the reviewed sample-local X suffix")
+    if len(headers) < 8 or len(headers) % 8 != 0:
+        failures.append("XPS adaptive source must contain complete 8-column sample groups")
+    sample_count = len(headers) // 8
+    expected_pairs: list[tuple[int, int]] = []
+    identities: list[str] = []
+    for sample_index in range(sample_count):
+        x_index = sample_index * 8
+        first = x_index + 1
+        x_header = str(headers[x_index]).strip()
+        identity = (
+            x_header[: -len(x_suffix)]
+            if x_suffix and x_header.casefold().endswith(x_suffix.casefold())
+            else ""
+        )
+        if not identity:
+            failures.append(
+                f"XPS sample group {sample_index + 1} lacks a sample-local binding-energy header"
+            )
+        for role_index, role_suffix in enumerate(
+            VERIFIED_XPS_IN_SITU_ROLE_SUFFIXES
+        ):
+            y_index = first + role_index
+            expected_pairs.append((x_index, y_index))
+            if y_index >= len(headers):
+                continue
+            y_header = str(headers[y_index]).strip()
+            expected_header = identity + role_suffix
+            if not identity or y_header.casefold() != expected_header.casefold():
+                failures.append(
+                    f"XPS sample group {sample_index + 1} role {role_index + 1} "
+                    "does not match the reviewed sample identity and role order"
+                )
+        identities.append(identity.casefold())
+    if source_pairs != expected_pairs:
+        failures.append("XPS adaptive plot pairs do not follow the reviewed seven-role order")
+    nonempty = [value for value in identities if value]
+    if len(nonempty) != len(set(nonempty)):
+        failures.append("XPS adaptive sample identities must be nonempty and unique")
+
+
+def _adaptive_xps_in_situ_row_failures(
+    headers: list[str],
+    rows: list[list[object]],
+    failures: list[str],
+) -> None:
+    sample_count = len(headers) // 8
+    for sample_index in range(sample_count):
+        x_index = sample_index * 8
+        first = x_index + 1
+        bounds = _paired_numeric_row_bounds(rows, x_index, first)
+        if bounds is None:
+            continue
+        row_from, row_to = bounds
+        component_order = xps_policies._xps_in_situ_component_source_order(
+            rows,
+            x_index,
+            first + 1,
+            first + 3,
+            row_from=row_from,
+            row_to=row_to,
+        )
+        if component_order != (first + 1, first + 3):
+            failures.append(
+                f"XPS sample group {sample_index + 1} components are not ordered higher-binding-energy first"
+            )
+        for row_index in range(row_from - 1, row_to):
+            background_values = [
+                _finite_numeric_value(rows[row_index][column_index])
+                for column_index in (first + 2, first + 4, first + 5)
+            ]
+            if any(value is None for value in background_values) or len(
+                set(background_values)
+            ) != 1:
+                failures.append(
+                    f"XPS sample group {sample_index + 1} fill baselines and background differ"
+                )
+                break
+
+
+def _adaptive_xps_non_in_situ_failures(
+    schema: dict[str, object],
+    headers: list[str],
+    rows: list[list[object]],
+    source_pairs: list[tuple[int, int]],
+    failures: list[str],
+) -> None:
+    if str(schema.get("region_scope") or "") != "Bi 4f only":
+        failures.append(
+            "XPS non-in-situ adaptive contract is not explicitly scoped to the reviewed Bi 4f region"
+        )
+    if not headers or str(headers[0]).strip() != "binding_energy_eV":
+        failures.append("XPS non-in-situ adaptive source requires shared binding_energy_eV")
+    if len(headers) < 10 or (len(headers) - 1) % 9 != 0:
+        failures.append("XPS non-in-situ adaptive source must contain complete nine-role sample groups")
+    sample_count = max(0, (len(headers) - 1) // 9)
+    expected_pairs = [(0, y_index) for y_index in range(1, len(headers))]
+    if source_pairs != expected_pairs:
+        failures.append("XPS non-in-situ adaptive plot pairs must use the shared X and reviewed role order")
+    identities: list[str] = []
+    for sample_index in range(sample_count):
+        first = 1 + sample_index * 9
+        identity = _adaptive_xps_non_in_situ_group_identity(
+            headers, sample_index, first, failures
+        )
+        identities.append(identity.casefold())
+        _adaptive_xps_non_in_situ_group_row_failures(
+            rows, sample_index, first, failures
+        )
+    nonempty = [value for value in identities if value]
+    if len(nonempty) != len(set(nonempty)):
+        failures.append("XPS non-in-situ sample identities must be nonempty and unique")
+
+
+def _adaptive_xps_non_in_situ_group_identity(
+    headers: list[str],
+    sample_index: int,
+    first: int,
+    failures: list[str],
+) -> str:
+    identity = ""
+    for role_index, role_suffix in enumerate(
+        VERIFIED_XPS_NON_IN_SITU_ROLE_SUFFIXES
+    ):
+        y_index = first + role_index
+        if y_index >= len(headers):
+            continue
+        y_header = str(headers[y_index]).strip()
+        current_identity = (
+            y_header[: -len(role_suffix)]
+            if y_header.casefold().endswith(role_suffix.casefold())
+            else ""
+        )
+        if not current_identity:
+            failures.append(
+                f"XPS non-in-situ sample group {sample_index + 1} role "
+                f"{role_index + 1} does not match {role_suffix!r}"
+            )
+        elif not identity:
+            identity = current_identity
+        elif current_identity.casefold() != identity.casefold():
+            failures.append(
+                f"XPS non-in-situ sample group {sample_index + 1} mixes sample identities"
+            )
+    return identity
+
+
+def _adaptive_xps_non_in_situ_group_row_failures(
+    rows: list[list[object]],
+    sample_index: int,
+    first: int,
+    failures: list[str],
+) -> None:
+    group_bounds = [
+        _paired_numeric_row_bounds(rows, 0, first + role_index)
+        for role_index in range(9)
+    ]
+    finite_bounds = [value for value in group_bounds if value is not None]
+    if len(finite_bounds) != 9:
+        failures.append(
+            f"XPS non-in-situ sample group {sample_index + 1} has an empty role curve"
+        )
+        return
+    if len(set(finite_bounds)) != 1:
+        failures.append(
+            f"XPS non-in-situ sample group {sample_index + 1} role curves do not share row bounds"
+        )
+        return
+    row_from, row_to = finite_bounds[0]
+    for row_index in range(row_from - 1, row_to):
+        values = [
+            _finite_numeric_value(rows[row_index][column_index])
+            for column_index in range(first, first + 9)
+        ]
+        if any(value is None for value in values):
+            failures.append(
+                f"XPS non-in-situ sample group {sample_index + 1} has an incomplete role curve"
+            )
+            break
+        component_1, baseline_1, line_1 = values[0:3]
+        component_2, baseline_2, line_2 = values[3:6]
+        background = values[7]
+        if (
+            component_1 != line_1
+            or component_2 != line_2
+            or baseline_1 != background
+            or baseline_2 != background
+        ):
+            failures.append(
+                f"XPS non-in-situ sample group {sample_index + 1} fill helpers do not match supplied components/background"
+            )
+            break
+
+
+def _adaptive_series_value_failures(
+    layout: str,
+    rows: list[list[object]],
+    source_pairs: list[tuple[int, int]],
+    failures: list[str],
+) -> None:
     for series_index, (x_index, y_index) in enumerate(source_pairs, start=1):
         for row in rows:
             x_value = _finite_numeric_value(row[x_index]) if x_index < len(row) else None
@@ -256,18 +346,6 @@ def _strict_adaptive_source_validation(
         bounds = _paired_numeric_row_bounds(rows, x_index, y_index)
         if bounds is None:
             failures.append(f"series {series_index} has no contiguous finite X/Y run")
-    return {
-        "ok": not failures,
-        "status": "ready" if not failures else "invalid",
-        "layout": layout,
-        "source_series_count": len(source_pairs),
-        "failures": failures,
-        "message": (
-            "Current CSV is semantically valid; only series cardinality differs from the fixed contract."
-            if not failures
-            else "; ".join(failures)
-        ),
-    }
 
 
 def _binding_failure(message: str, **extra: object) -> dict[str, object]:
