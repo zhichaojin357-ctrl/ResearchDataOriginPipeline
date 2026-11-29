@@ -137,27 +137,17 @@ def apply_mott_candidate_guides(
     ctx: PolicyContext,
     guide_snapshot: dict[str, object] | None,
 ) -> tuple[Policy, Failure]:
-    policy = legends_styles._apply_mott_schottky_candidate_guides(
-        ctx.operations,
-        ctx.graph_name,
-        ctx.product,
-        guide_snapshot,
-        series_count=len(ctx.plot_pairs),
+    policy = legends_styles._mott_guides_or_omission(
+        legends_styles._apply_mott_schottky_candidate_guides(
+            ctx.operations,
+            ctx.graph_name,
+            ctx.product,
+            guide_snapshot,
+            series_count=len(ctx.plot_pairs),
+        )
     )
-    if policy.get("applied"):
+    if policy.get("applied") or policy.get("guides_omitted"):
         return policy, None
-    if policy.get("reason") == "no_defensible_common_linear_window":
-        return {
-            **policy,
-            "status": "omitted",
-            "guides_omitted": True,
-            "manual_check_required": True,
-            "visible_claim": "none",
-            "message": (
-                "No common linear-window candidate passed the quality gate; "
-                "the native current-data curves are retained without fit guides."
-            ),
-        }, None
     return policy, ctx.failure(
         "Adaptive Mott-Schottky candidate guide construction failed.",
         mott_schottky_candidate_guides=policy,

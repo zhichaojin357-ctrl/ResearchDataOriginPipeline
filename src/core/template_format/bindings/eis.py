@@ -3,7 +3,6 @@ from __future__ import annotations
 from pathlib import Path
 from src.core.template_numeric import _paired_numeric_row_bounds
 from src.core.template_product_common import ProductContext
-from src.core.template_style_validation import REVIEWED_TEMPLATE_VISIBLE_PLOTS
 from src.origin.template_binding import validate_template_source_bindings
 from src.core.template_format import objects_io
 from src.core.template_format.bindings.common import (
@@ -57,20 +56,18 @@ def _prepare_verified_eis_otpu_binding(
     ):
         return {"ok": False, "message": "EIS contract must use eight ungrouped worksheets."}
 
+    # Every current curve is shown, including the slots the reviewed reference hides.
     legend_entries = [str(value).strip() for value in product.legend_entries]
-    visible_indices = REVIEWED_TEMPLATE_VISIBLE_PLOTS["EIS"]
-    if len(legend_entries) == len(visible_indices):
-        visible_legend_entries = legend_entries
-    elif len(legend_entries) >= max(visible_indices):
-        visible_legend_entries = [legend_entries[index - 1] for index in visible_indices]
-    else:
-        return {"ok": False, "message": "EIS requires current legend labels for slots 3-5."}
+    visible_indices = tuple(plot.plot_index for plot in contracted_plots)
+    if len(legend_entries) != len(visible_indices):
+        return {"ok": False, "message": "EIS requires one current legend label per curve."}
+    visible_legend_entries = legend_entries
     if (
         any(not value for value in visible_legend_entries)
         or len({value.casefold() for value in visible_legend_entries})
         != len(visible_legend_entries)
     ):
-        return {"ok": False, "message": "EIS slot-3-to-5 legend labels must be nonempty and unique."}
+        return {"ok": False, "message": "EIS legend labels must be nonempty and unique."}
 
     xy_ranges: list[dict[str, int]] = []
     sheets: list[dict[str, object]] = []

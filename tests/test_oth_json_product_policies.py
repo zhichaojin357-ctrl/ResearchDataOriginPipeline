@@ -50,7 +50,7 @@ def test_mott_guides_without_linear_window_are_omitted_not_failed(monkeypatch):
     monkeypatch.setattr(
         legends_styles,
         "_apply_mott_schottky_candidate_guides",
-        lambda *_a, **_k: {"applied": False, "reason": "no_defensible_common_linear_window"},
+        lambda *_a, **_k: {"applied": False, "reason": "no_defensible_linear_window"},
     )
     policy, failure = policies.apply_mott_candidate_guides(_ctx(), {})
     assert failure is None

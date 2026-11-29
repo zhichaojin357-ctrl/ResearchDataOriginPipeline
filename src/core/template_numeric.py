@@ -129,69 +129,178 @@ def _validate_verified_current_data(
     }
 
 
+MOTT_GUIDE_MIN_POINTS = 4
+MOTT_GUIDE_R_SQUARED_GATE = 0.98
+MOTT_GUIDE_R_SQUARED_TIE = 0.001
+MOTT_GUIDE_FOOT_SLOPE_FRACTION = 0.5
+MOTT_GUIDE_JUMP_STEP_FRACTION = 0.3
+MOTT_GUIDE_JUMP_RMS_FACTOR = 4.0
+
+
+def _mott_best_linear_window(points: list[tuple[float, float]]) -> dict[str, object] | None:
+    """Return the best straight segment on the rising side of one Mott-Schottky curve.
+
+    ``points`` are the displayed (potential, 1/C^2) points in potential order.
+    Leading points flatter than half the steepest step (the second-largest, so
+    a single jump cannot inflate it) are the dense low end of the curve and are
+    skipped.  Inside a window one interior point may be
+    dropped as a jump, but only when it lies far off the line through the others
+    (four times their scatter and at least 30% of one potential step).  Among
+    windows of at least four kept points that pass the R^2 gate, the best R^2
+    wins; a longer window wins a near tie.
+    """
+    if len(points) < MOTT_GUIDE_MIN_POINTS:
+        return None
+    peak = max(range(len(points)), key=lambda index: points[index][1])
+    rising = points[: peak + 1]
+    if len(rising) < MOTT_GUIDE_MIN_POINTS:
+        return None
+    steps = [
+        (rising[index + 1][1] - rising[index][1]) / (rising[index + 1][0] - rising[index][0])
+        for index in range(len(rising) - 1)
+    ]
+    # The second-largest step, so one jump cannot inflate the reference slope.
+    steepest = sorted(steps)[-2] if len(steps) >= 2 else steps[0]
+    if steepest <= 0:
+        return None
+    foot = 0
+    while foot < len(steps) and steps[foot] < MOTT_GUIDE_FOOT_SLOPE_FRACTION * steepest:
+        foot += 1
+
+    best: tuple[float, int, list[tuple[float, float]], tuple[float, float] | None, dict[str, float]] | None = None
+    candidates = []
+    for start in range(foot, len(rising)):
+        for stop in range(start + MOTT_GUIDE_MIN_POINTS, len(rising) + 1):
+            window = rising[start:stop]
+            options: list[tuple[list[tuple[float, float]], tuple[float, float] | None]] = [(window, None)]
+            if len(window) - 1 >= MOTT_GUIDE_MIN_POINTS:
+                options.extend(
+                    (window[:drop] + window[drop + 1 :], window[drop])
+                    for drop in range(1, len(window) - 1)
+                )
+            for kept, dropped in options:
+                fit = _linear_fit([point[0] for point in kept], [point[1] for point in kept])
+                if not fit or fit["slope"] <= 0 or fit["r_squared"] < MOTT_GUIDE_R_SQUARED_GATE:
+                    continue
+                if dropped is not None:
+                    residuals = [point[1] - (fit["slope"] * point[0] + fit["intercept"]) for point in kept]
+                    scatter = math.sqrt(sum(value * value for value in residuals) / len(residuals))
+                    jump = abs(dropped[1] - (fit["slope"] * dropped[0] + fit["intercept"]))
+                    step = min(kept[index + 1][0] - kept[index][0] for index in range(len(kept) - 1))
+                    if (
+                        jump < MOTT_GUIDE_JUMP_RMS_FACTOR * scatter
+                        or jump < MOTT_GUIDE_JUMP_STEP_FRACTION * fit["slope"] * step
+                    ):
+                        continue
+                candidates.append((fit["r_squared"], len(kept), kept, dropped, fit))
+    if not candidates:
+        return None
+    top = max(candidate[0] for candidate in candidates)
+    best = max(
+        (candidate for candidate in candidates if candidate[0] >= top - MOTT_GUIDE_R_SQUARED_TIE),
+        key=lambda candidate: (candidate[1], candidate[0]),
+    )
+    r_squared, _count, kept, dropped, fit = best
+    last = rising.index(kept[-1])
+    guide_x_end = rising[min(last + 1, len(rising) - 1)][0]
+    return {
+        "fit_potentials": [point[0] for point in kept],
+        "dropped_jump_potentials": [] if dropped is None else [dropped[0]],
+        "skipped_low_end_potentials": [point[0] for point in rising[:foot]],
+        "slope": fit["slope"],
+        "intercept": fit["intercept"],
+        "r_squared": r_squared,
+        "x_intercept": -fit["intercept"] / fit["slope"],
+        "guide_x_end": guide_x_end,
+        "kept_points": kept,
+    }
+
+
 def _mott_schottky_candidate_guides(
     headers: list[str],
     rows: list[list[object]],
     *,
     series_count: int,
 ) -> dict[str, object]:
+    """Fit candidate Mott-Schottky tangent guides, one per curve.
+
+    Each displayed curve (potential >= 0; column 0 is the shared potential) gets
+    its own best linear window.  When one common x-intercept still fits every
+    selected window within the R^2 gate, the guides converge on it and it is
+    the single annotation; otherwise each guide runs to its own intercept and
+    no single value is annotated.  Curves without a defensible window get no
+    guide.  Returns {} when no curve has one.
+    """
     if series_count < 1 or len(headers) < series_count + 1:
         return {}
-    numeric: list[tuple[float, list[float]]] = []
+    series_points: list[list[tuple[float, float]]] = [[] for _ in range(series_count)]
     for row in rows:
         if len(row) < series_count + 1:
             continue
         x_value = _finite_float(row[0])
-        y_values = [_finite_float(value) for value in row[1 : series_count + 1]]
-        if x_value is None or any(value is None for value in y_values):
+        if x_value is None or x_value < -1.0e-8:
             continue
-        numeric.append((x_value, [float(value) for value in y_values if value is not None]))
-    numeric.sort(key=lambda item: item[0])
-    if len(numeric) < 5 or any(numeric[index][0] >= numeric[index + 1][0] for index in range(len(numeric) - 1)):
+        for index in range(series_count):
+            y_value = _finite_float(row[index + 1])
+            if y_value is not None:
+                series_points[index].append((x_value, y_value))
+    series: list[dict[str, object]] = []
+    fitted: list[dict[str, object]] = []
+    for index, points in enumerate(series_points):
+        points.sort(key=lambda point: point[0])
+        window = _mott_best_linear_window(points)
+        record: dict[str, object] = {"header": headers[index + 1], "series_index": index + 1}
+        if window is None:
+            record["status"] = "no_defensible_linear_window"
+        else:
+            record.update({"status": "fitted", **{k: v for k, v in window.items() if k != "kept_points"}})
+            fitted.append({**record, "kept_points": window["kept_points"]})
+        series.append(record)
+    if not fitted:
         return {}
 
-    x_values = [item[0] for item in numeric]
-    series = [[item[1][series_index] for item in numeric] for series_index in range(series_count)]
-    rising_end = min(max(range(len(values)), key=values.__getitem__) for values in series)
-    window_size = 3
-    if rising_end + 1 < window_size:
-        return {}
-
-    best: tuple[tuple[float, float], int, list[dict[str, float]]] | None = None
-    for start in range(0, rising_end - window_size + 2):
-        stop = start + window_size
-        x_window = x_values[start:stop]
-        fits = [_linear_fit(x_window, values[start:stop]) for values in series]
-        if any(not fit or float(fit["slope"]) <= 0 for fit in fits):
-            continue
-        minimum_r_squared = min(float(fit["r_squared"]) for fit in fits)
-        mean_r_squared = sum(float(fit["r_squared"]) for fit in fits) / len(fits)
-        candidate = ((minimum_r_squared, mean_r_squared), start, fits)
-        if best is None or candidate[0] > best[0]:
-            best = candidate
-    if best is None:
-        return {}
-    _score, start, independent_fits = best
-    stop = start + window_size
-    x_window = x_values[start:stop]
-    y_windows = [values[start:stop] for values in series]
-    shared = _shared_x_intercept_fit(x_window, y_windows, full_x_span=x_values[-1] - x_values[0])
-    if not shared or min(float(value) for value in shared.get("r_squared", [])) < 0.98:
-        return {}
-
-    next_index = stop if stop <= rising_end else stop - 1
-    guide_x_end = x_values[next_index]
+    all_points = [point for points in series_points for point in points]
+    data_x_span = max(point[0] for point in all_points) - min(point[0] for point in all_points)
+    shared = (
+        _shared_x_intercept_fit(
+            [([point[0] for point in item["kept_points"]], [point[1] for point in item["kept_points"]]) for item in fitted],
+            full_x_span=data_x_span,
+        )
+        if len(fitted) >= 2
+        else {}
+    )
+    converging = bool(shared) and min(shared["r_squared"]) >= MOTT_GUIDE_R_SQUARED_GATE
+    guides: list[dict[str, object]] = []
+    for position, item in enumerate(fitted):
+        x_end = float(item["guide_x_end"])
+        if converging:
+            x_start = float(shared["x_intercept"])
+            y_end = float(shared["slopes"][position]) * (x_end - x_start)
+        else:
+            x_start = float(item["x_intercept"])
+            y_end = float(item["slope"]) * x_end + float(item["intercept"])
+        guides.append({"header": item["header"], "x_start": x_start, "x_end": x_end, "y_end": y_end})
+    if converging:
+        annotation_x = float(shared["x_intercept"])
+    elif len(fitted) == 1:
+        annotation_x = float(fitted[0]["x_intercept"])
+    else:
+        annotation_x = None
     return {
-        "series_headers": headers[1 : series_count + 1],
-        "linear_interval_candidate": [x_window[0], x_window[-1]],
-        "linear_fit_point_count": window_size,
-        "independent_linear_fits": independent_fits,
-        "shared_x_intercept_candidate": shared["x_intercept"],
-        "constrained_slopes": shared["slopes"],
-        "constrained_r_squared": shared["r_squared"],
-        "guide_x_end": guide_x_end,
-        "data_x_span": x_values[-1] - x_values[0],
-        "visible_y_max": max(max(values) for values in series),
+        "method": "per_curve_best_linear_window",
+        "mode": "shared_x_intercept" if converging else "independent_x_intercepts",
+        "series": series,
+        "fitted_series_count": len(fitted),
+        "unfitted_series": [item["header"] for item in series if item["status"] != "fitted"],
+        "shared_x_intercept_test": (
+            {"x_intercept": shared["x_intercept"], "r_squared": shared["r_squared"], "passed": converging}
+            if shared
+            else {"passed": False}
+        ),
+        "annotation_x_intercept": annotation_x,
+        "guides": guides,
+        "data_x_span": data_x_span,
+        "visible_y_max": max(point[1] for point in all_points),
     }
 
 
@@ -212,40 +321,43 @@ def _linear_fit(x_values: list[float], y_values: list[float]) -> dict[str, float
 
 
 def _shared_x_intercept_fit(
-    x_values: list[float],
-    y_series: list[list[float]],
+    series: list[tuple[list[float], list[float]]],
     *,
     full_x_span: float,
 ) -> dict[str, object]:
-    if len(x_values) < 3 or full_x_span <= 0 or any(len(values) != len(x_values) for values in y_series):
+    """Fit lines with free slopes through one common x-intercept left of all points."""
+    if (
+        full_x_span <= 0
+        or not series
+        or any(len(x_values) < 3 or len(x_values) != len(y_values) for x_values, y_values in series)
+    ):
         return {}
-    upper = x_values[0] - max(full_x_span * 1e-6, abs(x_values[-1] - x_values[0]) * 0.01)
-    lower = x_values[0] - 5.0 * full_x_span
+    first_x = min(min(x_values) for x_values, _ in series)
+    last_x = max(max(x_values) for x_values, _ in series)
+    upper = first_x - max(full_x_span * 1e-6, abs(last_x - first_x) * 0.01)
+    lower = first_x - 5.0 * full_x_span
     grid_count = 4000
     step = (upper - lower) / grid_count
 
-    # These totals depend only on the selected data window, not its candidate intercept.
-    means = [sum(values) / len(values) for values in y_series]
+    # These totals depend only on the selected points, not the candidate intercept.
     totals = [
-        sum((y_value - mean_y) ** 2 for y_value in values)
-        for values, mean_y in zip(y_series, means)
+        sum((y_value - sum(y_values) / len(y_values)) ** 2 for y_value in y_values)
+        for _x_values, y_values in series
     ]
 
     def evaluate(x_intercept: float) -> tuple[float, list[float], list[float]]:
-        offsets = [x_value - x_intercept for x_value in x_values]
-        denominator = sum(value * value for value in offsets)
-        if denominator <= 0:
-            return math.inf, [], []
         slopes: list[float] = []
         r_squared_values: list[float] = []
         objective = 0.0
-        for values, total in zip(y_series, totals):
-            slope = sum(offset * y_value for offset, y_value in zip(offsets, values)) / denominator
+        for (x_values, y_values), total in zip(series, totals):
+            offsets = [x_value - x_intercept for x_value in x_values]
+            denominator = sum(value * value for value in offsets)
+            if denominator <= 0 or total <= 0:
+                return math.inf, [], []
+            slope = sum(offset * y_value for offset, y_value in zip(offsets, y_values)) / denominator
             if slope <= 0:
                 return math.inf, [], []
-            residual = sum((y_value - slope * offset) ** 2 for offset, y_value in zip(offsets, values))
-            if total <= 0:
-                return math.inf, [], []
+            residual = sum((y_value - slope * offset) ** 2 for offset, y_value in zip(offsets, y_values))
             objective += residual / total
             slopes.append(slope)
             r_squared_values.append(1.0 - residual / total)

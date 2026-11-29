@@ -7,6 +7,7 @@ import re
 
 from src.core.template_numeric import _finite_float
 from src.core.template_numeric import _finite_numeric_value
+from src.core.template_numeric import _mott_schottky_candidate_guides
 from src.core.template_numeric import _padded_axis_bounds
 from src.core.template_numeric import _photocurrent_axis_series_match
 from src.core.template_numeric import _photocurrent_reference_xy_series
@@ -94,6 +95,12 @@ def _apply_mott_schottky_data_axis_range(
             y_values.append(y_value)
     if not pairs or not x_values:
         return {"applied": False, "reason": "mott_visible_points_unavailable"}
+    # Candidate tangent guides run down to the potential axis; keep where each
+    # one meets it inside the frame too.
+    guides = _mott_schottky_candidate_guides(headers, rows, series_count=len(pairs)).get("guides", [])
+    for guide in guides:
+        x_values.append(float(guide["x_start"]))
+        y_values.append(0.0)
     layout = reference_style_snapshot.get("layout_values") if isinstance(reference_style_snapshot, dict) else None
     template = {
         axis: (
@@ -111,7 +118,8 @@ def _apply_mott_schottky_data_axis_range(
     }
     record: dict[str, object] = {
         "applied": True,
-        "visible_point_count": len(x_values),
+        "visible_point_count": len(x_values) - len(guides),
+        "guide_axis_intercepts": [float(guide["x_start"]) for guide in guides],
         "source_x_min": extent["x"][0],
         "source_x_max": extent["x"][1],
         "source_y_min": extent["y"][0],

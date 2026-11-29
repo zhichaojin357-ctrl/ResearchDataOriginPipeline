@@ -127,8 +127,6 @@ def _prepare_verified_mott_otpu_binding(
                 if (x_value := _finite_numeric_value(rows[row_index - 1][0])) is not None
                 and x_value < -1.0e-8
             ]
-            if fixed_index <= 4
-            else []
         )
         xy_ranges.append(
             {

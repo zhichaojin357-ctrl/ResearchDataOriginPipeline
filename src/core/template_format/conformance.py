@@ -9,6 +9,7 @@ from src.core.template_numeric import _shared_x_contiguous_y_series
 from src.core.template_product_builder import _style_snapshot_axis_title_bold_required
 from src.core.template_product_common import ProductContext
 from src.core.template_style_validation import REVIEWED_TEMPLATE_VISIBLE_PLOTS
+from src.core.template_style_validation import EIS_TEMPLATE_SLOT_COUNT
 from src.core.template_style_validation import _adaptive_eis_style_cycle_snapshot
 from src.origin.user_style import ResolvedPlotStyle
 
@@ -112,6 +113,12 @@ def _verified_otpu_conformance_reference(
     *,
     data_range_changed: bool = False,
 ) -> dict[str, object]:
+    if product_key in REVIEWED_TEMPLATE_VISIBLE_PLOTS:
+        # Products show every current curve, including the template slots the
+        # reviewed reference graph hides.
+        visibility = reference_style.get("plot_visibility")
+        if isinstance(visibility, list) and visibility:
+            reference_style = {**reference_style, "plot_visibility": [1.0] * len(visibility)}
     if product_key in {"BET", "photocurrent", "UV-vis DRS", "Tauc"}:
         # Axis titles remain fixed reviewed content.  Axis ranges/coordinates
         # and the legend text are current-data dependent for adaptive products.
@@ -517,7 +524,7 @@ def _adaptive_eis_conformance_reference(
         for value in cycle_snapshot.get("plots", [])
         if isinstance(value, dict)
     ]
-    if len(plots) != len(REVIEWED_TEMPLATE_VISIBLE_PLOTS["EIS"]) or series_count <= 0:
+    if len(plots) != EIS_TEMPLATE_SLOT_COUNT or series_count <= 0:
         return result
     result = _cycle_plot_styles(result, plots, series_count)
     result["plot_count"] = series_count

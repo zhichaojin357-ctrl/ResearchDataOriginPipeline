@@ -23,6 +23,7 @@ from src.origin.operations import quote_labtalk
 from src.origin.style_registry import origin_style_file_sha256
 from src.origin.user_style import ResolvedPlotStyle
 from src.core.template_format import conformance as _conformance_mod
+from src.core.template_format import legends_styles
 from src.core.template_format import objects_io
 from src.core.template_format import otpu_binding
 from src.core.template_format import otpu_workbook
@@ -269,7 +270,7 @@ def _plot_verified_otpu_graph(operations: object, run: _VerifiedOtpuRun) -> dict
         )
     run.post_plot_style = post_plot_style
     run.render_refresh = objects_io._refresh_graph_for_export(operations, graph_name)
-    legend_layout = _origin_operations_mod.avoid_native_legend_overlap(operations, graph_name)
+    legend_layout = legends_styles._place_native_legend(operations, graph_name, product)
     if not getattr(legend_layout, "ok", False):
         return run.failure(
             getattr(legend_layout, "message", "native legend layout failed"),

@@ -442,10 +442,11 @@ def _apply_saved_theme_policies_and_legend(
         )
     )
     render_refresh = objects_io._refresh_graph_for_export(operations, graph_name)
-    legend_layout = (
-        _origin_operations_mod.avoid_native_legend_overlap(operations, graph_name, zero_based_column_plot=len(plot_pairs))
-        if adaptive_xrd
-        else _origin_operations_mod.avoid_native_legend_overlap(operations, graph_name)
+    legend_layout = legends_styles._place_native_legend(
+        operations,
+        graph_name,
+        product,
+        zero_based_column_plot=len(plot_pairs) if adaptive_xrd else None,
     )
     if not getattr(legend_layout, "ok", False):
         return {}, _plan_failure(

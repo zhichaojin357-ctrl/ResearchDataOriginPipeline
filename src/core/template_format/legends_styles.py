@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from pathlib import Path
 import re
 
@@ -13,6 +14,7 @@ from src.core.template_style_validation import _adaptive_eis_style_cycle_snapsho
 from src.core.template_style_validation import _xps_non_in_situ_adaptive_plot_format_contracts
 from src.origin import operations as _origin_operations_mod
 from src.origin.operations import quote_labtalk
+from src.origin.ops_mixins.common import OperationResult
 from src.origin.style_mimic import _origin_color_value_for_labtalk
 from src.origin.style_mimic import _origin_plot_color_for_labtalk
 from src.origin.text_format import origin_bold_text
@@ -102,31 +104,26 @@ def _apply_reviewed_template_plot_policy(
             "reason": "fixed_otpu_and_style_snapshot_preserve_native_plot_styles",
         }
     )
+    # Every current curve is shown, including the template slots the reviewed
+    # reference hides; each slot keeps its own reviewed style.
+    shown_indices = tuple(range(1, len(plot_names) + 1))
     visibility_commands: list[str] = []
-    for index in range(1, len(plot_names) + 1):
-        show = 1 if index in visible_indices else 0
-        command = f'win -a "{graph}"; layer.plot{index}.show={show};'
+    for index in shown_indices:
+        command = f'win -a "{graph}"; layer.plot{index}.show=1;'
         operations.run_labtalk(command)
         visibility_commands.append(command)
 
-    all_entries = list(product.legend_entries)
-    # Labels are one per current source; pick those bound to the visible
-    # reviewed slots (EIS 3-5 of 8).  Shorter lists are already visible-only.
-    entries = (
-        [all_entries[index - 1] for index in visible_indices]
-        if len(all_entries) >= max(visible_indices)
-        else all_entries[: len(visible_indices)]
-    )
-    if len(entries) != len(visible_indices):
+    entries = list(product.legend_entries)
+    if len(entries) != len(shown_indices):
         return {
             "applied": False,
             "reason": "legend_entry_count_mismatch",
-            "visible_indices": list(visible_indices),
+            "visible_indices": list(shown_indices),
             "legend_entries": entries,
         }
     legend_font_size = _reviewed_template_legend_font_size(snapshot, style)
     legend_com_text_refreshed = _origin_operations_mod.update_native_legend(
-        operations, graph_name, entries, plot_indices=visible_indices,
+        operations, graph_name, entries, plot_indices=shown_indices,
     ).ok
     objects_io._style_graph_object(
         operations,
@@ -139,14 +136,18 @@ def _apply_reviewed_template_plot_policy(
     if snapshot:
         _apply_exemplar_axis_title_text(operations, graph_name, snapshot)
     mott_guide_policy = (
-        _apply_mott_schottky_candidate_guides(operations, graph_name, product, snapshot)
+        _mott_guides_or_omission(
+            _apply_mott_schottky_candidate_guides(
+                operations, graph_name, product, snapshot, series_count=len(shown_indices),
+            )
+        )
         if product.product_key == "Mott-Schottky"
         else {"applied": False, "reason": "not_required_for_product"}
     )
     return {
         "applied": legend_com_text_refreshed,
-        "visible_indices": list(visible_indices),
-        "hidden_indices": [index for index in range(1, len(plot_names) + 1) if index not in visible_indices],
+        "visible_indices": list(shown_indices),
+        "hidden_indices": [],
         "legend_entries": entries,
         "legend_font_size": legend_font_size,
         "legend_line_samples_preserved": True,
@@ -180,15 +181,13 @@ def _refresh_reviewed_template_legend_com_text(
     graph_name: str,
     product: ProductContext,
 ) -> bool:
-    visible_indices = REVIEWED_TEMPLATE_VISIBLE_PLOTS.get(product.product_key)
-    if visible_indices is None:
+    if product.product_key not in REVIEWED_TEMPLATE_VISIBLE_PLOTS:
         return False
     entries = _plain_text_legend_entries(product)
-    if len(entries) != len(visible_indices):
+    if not entries:
         return False
-    return _origin_operations_mod.update_native_legend(
-        operations, graph_name, entries, plot_indices=visible_indices,
-    ).ok
+    # One entry per visible (that is, every current) curve.
+    return _origin_operations_mod.update_native_legend(operations, graph_name, entries).ok
 
 
 def _update_eis_native_legend(
@@ -204,11 +203,13 @@ def _update_eis_native_legend(
 ) -> dict[str, object]:
     if product.product_key != "EIS":
         return {"applied": False, "reason": "not_required_for_product"}
-    visible_indices = (
-        tuple(visible_plot_indices)
-        if visible_plot_indices is not None
-        else REVIEWED_TEMPLATE_VISIBLE_PLOTS["EIS"]
-    )
+    if visible_plot_indices is None:
+        # Every current curve is shown, including the template slots the
+        # reviewed reference hides.
+        plot_count = len(operations._plot_names(graph_name)) if hasattr(operations, "_plot_names") else 0
+        visible_plot_indices = tuple(range(1, plot_count + 1))
+        force_current_visibility = True
+    visible_indices = tuple(visible_plot_indices)
     entries = (
         [str(value).strip() for value in legend_entries]
         if legend_entries is not None
@@ -681,6 +682,23 @@ def _bold_native_linked_legend(
     return {"applied": True, "method": "bold_wrapper_preserving_origin_generated_links"}
 
 
+def _mott_guides_or_omission(policy: dict[str, object]) -> dict[str, object]:
+    """Treat curves with no defensible linear window as an omitted, flagged guide set."""
+    if policy.get("applied") or policy.get("reason") != "no_defensible_linear_window":
+        return policy
+    return {
+        **policy,
+        "status": "omitted",
+        "guides_omitted": True,
+        "manual_check_required": True,
+        "visible_claim": "none",
+        "message": (
+            "No curve has a linear window that passes the quality gate; "
+            "the native current-data curves are retained without fit guides."
+        ),
+    }
+
+
 def _apply_mott_schottky_candidate_guides(
     operations: object,
     graph_name: str,
@@ -698,15 +716,15 @@ def _apply_mott_schottky_candidate_guides(
         rows,
         series_count=series_count,
     )
-    if not candidate:
-        return {"applied": False, "reason": "no_defensible_common_linear_window"}
 
+    # The reference's own guides and intercept label never describe current
+    # data, so they are removed whether or not new guides can be drawn.
     graph = quote_labtalk(graph_name)
+    fit_names = " ".join(f"label -r rdop_mott_fit_{index};" for index in range(1, max(3, series_count) + 1))
     cleared = operations.run_labtalk(
         f'win -a "{graph}"; '
         "label -r Line3; label -r Line4; label -r Line5; label -r Text; "
-        "label -r rdop_mott_fit_1; label -r rdop_mott_fit_2; "
-        "label -r rdop_mott_fit_3; label -r rdop_mott_x_intercept;"
+        f"{fit_names} label -r rdop_mott_x_intercept;"
     )
     if not getattr(cleared, "ok", False):
         return {
@@ -714,16 +732,16 @@ def _apply_mott_schottky_candidate_guides(
             "reason": "template_candidate_guide_cleanup_failed",
             **candidate,
         }
-    x_intercept = float(candidate["shared_x_intercept_candidate"])
-    x_end = float(candidate["guide_x_end"])
+    if not candidate:
+        return {"applied": False, "reason": "no_defensible_linear_window"}
     line_results: list[dict[str, object]] = []
-    for index, slope in enumerate(candidate["constrained_slopes"], start=1):
+    for index, guide in enumerate(candidate["guides"], start=1):
         name = f"rdop_mott_fit_{index}"
-        y_end = float(slope) * (x_end - x_intercept)
+        x_start, x_end, y_end = (float(guide[key]) for key in ("x_start", "x_end", "y_end"))
         command = (
             f'win -a "{graph}"; label -r {name}; '
             f"draw -n {name} -w 3 -d 1 -l "
-            f"{{{objects_io._origin_number(x_intercept)},0,{objects_io._origin_number(x_end)},{objects_io._origin_number(y_end)}}}; "
+            f"{{{objects_io._origin_number(x_start)},0,{objects_io._origin_number(x_end)},{objects_io._origin_number(y_end)}}}; "
             f"{name}.color=color(128,128,128);"
         )
         result = operations.run_labtalk(command)
@@ -734,8 +752,45 @@ def _apply_mott_schottky_candidate_guides(
                 "failed_guide": index,
                 **candidate,
             }
-        line_results.append({"object_name": name, "slope": slope, "x_end": x_end, "y_end": y_end})
+        line_results.append({"object_name": name, **guide})
 
+    annotation = _draw_mott_intercept_annotation(operations, graph_name, snapshot, candidate)
+    if annotation.get("failed"):
+        return {
+            "applied": False,
+            "reason": "origin_candidate_intercept_label_creation_failed",
+            **annotation,
+            "guides_created": line_results,
+            **candidate,
+        }
+    return {
+        "applied": True,
+        "manual_check_required": True,
+        "visible_claim": (
+            "numeric x-intercept candidate only"
+            if annotation.get("annotation")
+            else "candidate tangent guides only; per-curve intercepts differ and are not annotated"
+        ),
+        "forbidden_automatic_claims": ["carrier type", "carrier density", "band-edge position"],
+        "annotation": annotation.get("annotation"),
+        "annotation_object": annotation.get("annotation_object"),
+        "guide_objects": line_results,
+        **candidate,
+    }
+
+
+def _draw_mott_intercept_annotation(
+    operations: object,
+    graph_name: str,
+    snapshot: dict[str, object],
+    candidate: dict[str, object],
+) -> dict[str, object]:
+    """Label the intercept when every drawn guide meets the axis at the same point."""
+    x_intercept = candidate.get("annotation_x_intercept")
+    if x_intercept is None:
+        return {"annotation": None, "annotation_object": None, "reason": "guides_do_not_share_one_intercept"}
+    x_intercept = float(x_intercept)
+    graph = quote_labtalk(graph_name)
     layout = snapshot.get("layout_values") if isinstance(snapshot, dict) else None
     x_span = objects_io._snapshot_axis_span(layout, "layer.x", fallback=float(candidate["data_x_span"]))
     y_max = objects_io._snapshot_axis_value(layout, "layer.y.to")
@@ -769,25 +824,12 @@ def _apply_mott_schottky_candidate_guides(
     com_required = getattr(operations, "app", None) is not None
     if not getattr(label_result, "ok", False) or (com_required and (not label_text_refreshed or not label_styled)):
         return {
-            "applied": False,
-            "reason": "origin_candidate_intercept_label_creation_failed",
+            "failed": True,
             "labtalk_created": bool(getattr(label_result, "ok", False)),
             "com_text_refreshed": label_text_refreshed,
             "com_style_applied": label_styled,
-            "guides_created": line_results,
-            **candidate,
         }
-    return {
-        "applied": True,
-        "method": "shared_intercept_three_point_linear_window_candidate",
-        "manual_check_required": True,
-        "visible_claim": "numeric x-intercept candidate only",
-        "forbidden_automatic_claims": ["carrier type", "carrier density", "band-edge position"],
-        "annotation": label_text,
-        "annotation_object": label_name,
-        "guides": line_results,
-        **candidate,
-    }
+    return {"annotation": label_text, "annotation_object": label_name}
 
 
 def _apply_cached_style_rich_text_policies(
@@ -950,8 +992,8 @@ def _plain_text_legend_policy(
 
 def _plain_text_legend_entries(product: ProductContext, exemplar_snapshot: object | None = None) -> list[str]:
     if product.product_key == "EIS":
-        entries = list(product.legend_entries)
-        return entries[2:5] if len(entries) >= 5 else entries
+        # One entry per current curve; every curve is shown.
+        return list(product.legend_entries)
     if product.product_key == "XRD":
         try:
             headers, _rows = objects_io._read_processed_csv(product.processed_data)
@@ -1049,3 +1091,79 @@ def _clean_exemplar_legend_entry(value: object) -> str:
     text = re.sub(r"\\+$", "", text).strip()
     text = text.strip(" /\t")
     return text
+
+
+# Products whose axis ranges already follow the current data may widen them so
+# a long native legend gets a free position (font, canvas and layer stay
+# fixed).  EIS widens both axes together, keeping its Nyquist proportions.
+LEGEND_ROOM_AXES: dict[str, tuple[str, ...]] = {"EIS": ("x", "y")}
+LEGEND_ROOM_STEP = 1.12
+LEGEND_ROOM_MAX_STEPS = 8
+
+
+def _place_native_legend(
+    operations: object,
+    graph_name: str,
+    product: ProductContext,
+    *,
+    zero_based_column_plot: int | None = None,
+) -> object:
+    """Ask Origin for a collision-free legend position, widening data axes when none exists."""
+    options = {} if zero_based_column_plot is None else {"zero_based_column_plot": zero_based_column_plot}
+    layout = _origin_operations_mod.avoid_native_legend_overlap(operations, graph_name, **options)
+    axes = LEGEND_ROOM_AXES.get(product.product_key, ())
+    payload = dict(getattr(layout, "payload", {}) or {})
+    app = getattr(operations, "app", None)
+    if getattr(layout, "ok", False) or not axes or payload.get("status") != 0 or app is None:
+        return layout
+    graph = quote_labtalk(graph_name)
+    original: dict[str, tuple[float, float]] = {}
+    for axis in axes:
+        read = operations.run_labtalk(
+            f'win -a "{graph}"; __rdop_room_from=layer.{axis}.from; __rdop_room_to=layer.{axis}.to;'
+        )
+        try:
+            low, high = float(app.LTVar("__rdop_room_from")), float(app.LTVar("__rdop_room_to"))
+        except (TypeError, ValueError, AttributeError):
+            return layout
+        if not getattr(read, "ok", False) or not (math.isfinite(low) and math.isfinite(high) and high > low):
+            return layout
+        original[axis] = (low, high)
+
+    def set_upper_ends(factor: float) -> dict[str, list[float]]:
+        commands: list[str] = []
+        ranges: dict[str, list[float]] = {}
+        for axis, (low, high) in original.items():
+            upper = low + (high - low) * factor
+            title, coordinate = ("xb", "x") if axis == "x" else ("yl", "y")
+            commands.append(f"layer.{axis}.to={objects_io._origin_number(upper)};")
+            commands.append(f"{title}.{coordinate}=(layer.{axis}.from+layer.{axis}.to)/2; {title}.attach=1;")
+            ranges[axis] = [low, upper]
+        operations.run_labtalk(f'win -a "{graph}"; ' + " ".join(commands) + " doc -uw;")
+        return ranges
+
+    for step in range(1, LEGEND_ROOM_MAX_STEPS + 1):
+        factor = LEGEND_ROOM_STEP ** step
+        ranges = set_upper_ends(factor)
+        layout = _origin_operations_mod.avoid_native_legend_overlap(operations, graph_name, **options)
+        if getattr(layout, "ok", False):
+            return OperationResult(
+                True,
+                f"{getattr(layout, 'message', 'Native legend placed')}; data axes widened to make room",
+                {
+                    **dict(getattr(layout, "payload", {}) or {}),
+                    "axes_widened_for_legend": ranges,
+                    "widening_factor": factor,
+                    "original_axis_ranges": {axis: list(bounds) for axis, bounds in original.items()},
+                },
+            )
+    set_upper_ends(1.0)
+    return OperationResult(
+        False,
+        getattr(layout, "message", "No collision-free native legend position is available"),
+        {
+            **dict(getattr(layout, "payload", {}) or {}),
+            "axis_widening_attempted_up_to": LEGEND_ROOM_STEP ** LEGEND_ROOM_MAX_STEPS,
+            "original_axis_ranges_restored": {axis: list(bounds) for axis, bounds in original.items()},
+        },
+    )

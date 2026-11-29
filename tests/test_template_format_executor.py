@@ -626,7 +626,7 @@ def _verified_eis_product_and_table(
     product = replace(
         _product(tmp_path, processed),
         product_key="EIS",
-        legend_entries=["Current sample 3", "Current sample 4", "Current sample 5"],
+        legend_entries=[f"Current sample {index}" for index in range(1, 9)],
     )
     contract_path = (
         Path(__file__).parents[1]
@@ -655,12 +655,9 @@ def test_verified_eis_otpu_binding_uses_eight_sheets_e_g_and_ungrouped_plots(
     assert result["book_name"] == "Book1"
     assert result["plot_type"] == "scatter"
     assert result["group_plots"] is False
-    assert result["visible_plot_indices"] == [3, 4, 5]
-    assert result["visible_legend_entries"] == [
-        "Current sample 3",
-        "Current sample 4",
-        "Current sample 5",
-    ]
+    # Every current curve is shown, not only the reviewed reference's slots 3-5.
+    assert result["visible_plot_indices"] == list(range(1, 9))
+    assert result["visible_legend_entries"] == [f"Current sample {index}" for index in range(1, 9)]
     assert len(result["sheets"]) == 8
     assert result["xy_ranges"] == [
         {
@@ -809,12 +806,10 @@ def test_verified_eis_post_plot_order_preserves_snapshot_style_then_fits_current
 
     def legend(*args: object, **_kwargs: object) -> dict[str, object]:
         assert [str(value) for value in args[2].legend_entries] == [
-            "Current sample 3",
-            "Current sample 4",
-            "Current sample 5",
+            f"Current sample {index}" for index in range(1, 9)
         ]
-        events.append("current_legend_3_5")
-        return {"applied": True, "visible_plot_indices": [3, 4, 5]}
+        events.append("current_legend_all_curves")
+        return {"applied": True, "visible_plot_indices": list(range(1, 9))}
 
     monkeypatch.setattr("src.origin.style_mimic.apply_style_snapshot", snapshot_apply)
     monkeypatch.setattr("src.core.template_format.axis_ranges._apply_embedded_snapshot_data_axis_range", axis_apply)
@@ -854,7 +849,7 @@ def test_verified_eis_post_plot_order_preserves_snapshot_style_then_fits_current
         "current_data_axis",
         "template_legend_anchor",
         "refresh",
-        "current_legend_3_5",
+        "current_legend_all_curves",
     ]
 
 
@@ -5029,7 +5024,7 @@ def test_preserved_line_sample_legend_is_formatted_without_removing_line_samples
     assert "legend.show=0" not in joined
 
 
-def test_reviewed_eis_plot_policy_restores_template_visibility_legend_and_axis_titles(tmp_path: Path, monkeypatch) -> None:
+def test_reviewed_eis_plot_policy_shows_every_curve_with_legend_and_axis_titles(tmp_path: Path, monkeypatch) -> None:
     native = {}
     _mock_native_legend(monkeypatch, native)
 
@@ -5037,10 +5032,11 @@ def test_reviewed_eis_plot_policy_restores_template_visibility_legend_and_axis_t
         def _plot_names(self, _graph_name: str) -> list[str]:
             return [f"Plot{index}" for index in range(1, 9)]
 
+    labels = ["CWO", "BOBC", "BiOBr0.5Cl0.5", "CuWO4", "BiCu-10", "B9-2", "B11", "B11-2"]
     product = replace(
         _product(tmp_path, tmp_path / "eis.csv"),
         product_key="EIS",
-        legend_entries=["BiOBr0.5Cl0.5", "CuWO4", "BiCu-10"],
+        legend_entries=labels,
     )
     ops = PlotOps()
     snapshot = {
@@ -5080,12 +5076,12 @@ def test_reviewed_eis_plot_policy_restores_template_visibility_legend_and_axis_t
 
     joined = "\n".join(ops.commands)
     assert policy["applied"] is True
-    assert policy["visible_indices"] == [3, 4, 5]
-    assert "layer.plot1.show=0" in joined
-    assert "layer.plot3.show=1" in joined
-    assert "layer.plot8.show=0" in joined
-    assert native["plot_indices"] == [3, 4, 5]
-    assert native["entries"] == ["BiOBr0.5Cl0.5", "CuWO4", "BiCu-10"]
+    assert policy["visible_indices"] == list(range(1, 9))
+    assert policy["hidden_indices"] == []
+    assert all(f"layer.plot{index}.show=1" in joined for index in range(1, 9))
+    assert "show=0" not in joined
+    assert native["plot_indices"] == list(range(1, 9))
+    assert native["entries"] == labels
     assert "label -s -xb" in joined
     assert "label -s -yl" in joined
     assert "set Plot1 -wp 0.5" in joined
@@ -5097,7 +5093,7 @@ def test_reviewed_eis_plot_policy_restores_template_visibility_legend_and_axis_t
     assert policy["plot_style"]["applied"] is True
 
 
-def test_reviewed_eis_plot_policy_maps_per_source_labels_to_visible_slots(tmp_path: Path, monkeypatch) -> None:
+def test_reviewed_eis_plot_policy_maps_one_label_per_curve(tmp_path: Path, monkeypatch) -> None:
     native = {}
     _mock_native_legend(monkeypatch, native)
 
@@ -5121,33 +5117,112 @@ def test_reviewed_eis_plot_policy_maps_per_source_labels_to_visible_slots(tmp_pa
     )
 
     assert policy["applied"] is True
-    assert native["plot_indices"] == [3, 4, 5]
-    assert native["entries"] == ["S3", "S4", "S5"]
+    assert native["plot_indices"] == list(range(1, 9))
+    assert native["entries"] == [f"S{index}" for index in range(1, 9)]
 
 
-def test_mott_candidate_guides_recover_reviewed_common_linear_window() -> None:
+def test_reviewed_eis_plot_policy_rejects_fewer_labels_than_curves(tmp_path: Path, monkeypatch) -> None:
+    native = {}
+    _mock_native_legend(monkeypatch, native)
+
+    class PlotOps(_FakeAxisOps):
+        def _plot_names(self, _graph_name: str) -> list[str]:
+            return [f"Plot{index}" for index in range(1, 9)]
+
+    product = replace(
+        _product(tmp_path, tmp_path / "eis.csv"),
+        product_key="EIS",
+        legend_entries=["S3", "S4", "S5"],
+    )
+
+    policy = _apply_reviewed_template_plot_policy(
+        PlotOps(),
+        "Graph1",
+        product,
+        {},
+        ResolvedPlotStyle(font_family="Arial", legend_font_size=28),
+        restore_plot_styles=False,
+    )
+
+    assert policy["applied"] is False
+    assert policy["reason"] == "legend_entry_count_mismatch"
+    assert native == {}
+
+
+def _reviewed_mott_rows(count: int) -> tuple[list[str], list[list[object]]]:
     data_snapshot_path = Path(__file__).parents[1] / "templates" / "origin_styles" / "data_snapshots" / "Mott_Schottky.json"
-    data_snapshot = json.loads(data_snapshot_path.read_text(encoding="utf-8"))
-    plots = data_snapshot["plots"][:3]
-    headers = ["potential_v", "1500_one_over_c_squared", "2000_one_over_c_squared", "2500_one_over_c_squared"]
+    plots = json.loads(data_snapshot_path.read_text(encoding="utf-8"))["plots"][:count]
+    headers = ["potential_v", *(f"{1500 + 500 * index}_one_over_c_squared" for index in range(count))]
     rows = [
         [plots[0]["x_values"][index], *(plot["y_values"][index] for plot in plots)]
         for index in range(len(plots[0]["x_values"]))
     ]
+    return headers, rows
+
+
+def test_mott_candidate_guides_fit_each_reviewed_curve_on_its_best_window() -> None:
+    headers, rows = _reviewed_mott_rows(5)
+
+    candidate = _mott_schottky_candidate_guides(headers, rows, series_count=5)
+
+    series = {item["header"][:4]: item for item in candidate["series"]}
+    assert all(item["status"] == "fitted" for item in candidate["series"])
+    assert all(item["r_squared"] >= 0.98 for item in candidate["series"])
+    # Only displayed (non-negative) potentials are fitted; the flat low end at
+    # 0 V is not part of any window.
+    assert all(min(item["fit_potentials"]) >= 0.05 - 1e-9 for item in candidate["series"])
+    assert series["1500"]["fit_potentials"] == pytest.approx([0.1, 0.15, 0.2, 0.25, 0.3])
+    # 3500 Hz has one isolated jump at 0.15 V, which is dropped.
+    assert series["3500"]["dropped_jump_potentials"] == pytest.approx([0.15])
+    assert series["1500"]["dropped_jump_potentials"] == []
+    # The five frequencies do not share one intercept within the R^2 gate, so
+    # each guide keeps its own and no single value is annotated.
+    assert candidate["mode"] == "independent_x_intercepts"
+    assert candidate["annotation_x_intercept"] is None
+    assert [round(item["x_intercept"], 2) for item in candidate["series"]] == [-0.93, -1.17, -1.23, -1.44, -1.71]
+    assert [guide["x_start"] for guide in candidate["guides"]] == [item["x_intercept"] for item in candidate["series"]]
+
+
+def test_mott_candidate_guides_skip_flat_low_end_and_drop_one_jump() -> None:
+    potentials = [round(0.05 * index, 2) for index in range(12)]
+    # Flat, dense low end; straight rise (x-intercept -1.0); one jump; a peak.
+    values = [5.30, 5.35] + [5.0 * (x + 1.0) for x in potentials[2:9]] + [7.10, 7.00, 6.80]
+    values[5] += 0.6
+    headers = ["potential_v", "a_one_over_c_squared"]
+    rows = [[x, y] for x, y in zip(potentials, values)]
+
+    candidate = _mott_schottky_candidate_guides(headers, rows, series_count=1)
+
+    fitted = candidate["series"][0]
+    assert fitted["skipped_low_end_potentials"] == pytest.approx([0.0])
+    assert fitted["dropped_jump_potentials"] == pytest.approx([potentials[5]])
+    assert fitted["x_intercept"] == pytest.approx(-1.0)
+    assert candidate["annotation_x_intercept"] == pytest.approx(-1.0)
+
+
+def test_mott_candidate_guides_converge_when_one_intercept_fits_every_curve() -> None:
+    potentials = [round(0.05 * index, 2) for index in range(10)]
+    slopes = (4.0, 5.0, 6.5)
+    headers = ["potential_v", *(f"s{index}_one_over_c_squared" for index in range(3))]
+    rows = [[x, *(slope * (x + 0.8) if x <= 0.3 else slope * 1.1 - x for slope in slopes)] for x in potentials]
 
     candidate = _mott_schottky_candidate_guides(headers, rows, series_count=3)
 
-    assert candidate["linear_interval_candidate"] == [0.15, 0.25]
-    assert candidate["linear_fit_point_count"] == 3
-    # Full-precision baseline from the reviewed data: no fitting formula or
-    # floating-point evaluation order may change during preparation refactors.
-    assert candidate["shared_x_intercept_candidate"] == -1.040673375074791
-    assert candidate["constrained_slopes"] == [
-        1316902770.681847, 1451898359.0528266, 1591859154.530034,
-    ]
-    assert candidate["constrained_r_squared"] == [
-        0.982756087496892, 0.999586596837406, 0.9906692855423053,
-    ]
+    assert candidate["mode"] == "shared_x_intercept"
+    assert candidate["annotation_x_intercept"] == pytest.approx(-0.8, abs=1e-6)
+    assert all(guide["x_start"] == candidate["annotation_x_intercept"] for guide in candidate["guides"])
+
+
+def test_mott_candidate_guides_skip_curves_without_a_rising_window() -> None:
+    potentials = [round(0.05 * index, 2) for index in range(10)]
+    headers = ["potential_v", "good_one_over_c_squared", "falling_one_over_c_squared"]
+    rows = [[x, 5.0 * (x + 1.0) if x <= 0.3 else 6.5 - x, 50.0 - x] for x in potentials]
+
+    candidate = _mott_schottky_candidate_guides(headers, rows, series_count=2)
+
+    assert candidate["unfitted_series"] == ["falling_one_over_c_squared"]
+    assert len(candidate["guides"]) == 1
+    assert _mott_schottky_candidate_guides(headers[:1] + headers[2:], [[r[0], r[2]] for r in rows], series_count=1) == {}
 
 
 def _verified_raman_product_and_table(
@@ -5630,7 +5705,8 @@ def test_verified_mott_workbook_uses_native_columns_and_reference_mask_state(
 
     assert result["ok"] is True
     assert result["masked_rows"] == [1, 2, 3, 4, 5]
-    assert result["masked_y_columns"] == [4, 6, 8, 10]
+    # All five curves are shown, so negative potentials are hidden on all five.
+    assert result["masked_y_columns"] == [4, 6, 8, 10, 12]
     assert len(operations.columns) == 12
     assert operations.columns[3] == [row[1] for row in rows]
     assert operations.columns[4] == [row[0] for row in rows]
@@ -5646,6 +5722,7 @@ def test_verified_mott_workbook_uses_native_columns_and_reference_mask_state(
         (6, [1, 2, 3, 4, 5]),
         (8, [1, 2, 3, 4, 5]),
         (10, [1, 2, 3, 4, 5]),
+        (12, [1, 2, 3, 4, 5]),
     ]
 
 
@@ -5702,7 +5779,7 @@ def test_reviewed_mott_policy_draws_data_dependent_candidate_guides(tmp_path: Pa
 
     class PlotOps(_FakeAxisOps):
         def _plot_names(self, _graph_name: str) -> list[str]:
-            return [f"Plot{index}" for index in range(1, 6)]
+            return [f"Plot{index}" for index in range(1, 4)]
 
     product = replace(
         _product(tmp_path, processed),
@@ -5733,14 +5810,52 @@ def test_reviewed_mott_policy_draws_data_dependent_candidate_guides(tmp_path: Pa
     guides = policy["mott_schottky_candidate_guides"]
     assert guides["applied"] is True
     assert guides["manual_check_required"] is True
-    assert guides["annotation"] == "-1.04 V"
+    # Each curve gets its own best-window guide; they do not meet at one point,
+    # so no single intercept value is written on the graph.
+    assert guides["mode"] == "independent_x_intercepts"
+    assert guides["annotation"] is None
     assert policy["legend_font_size"] == 28
     assert native["plot_indices"] == [1, 2, 3]
-    assert "draw -n rdop_mott_fit_1 -w 3 -d 1 -l" in joined
+    assert all(f"draw -n rdop_mott_fit_{index} -w 3 -d 1 -l" in joined for index in (1, 2, 3))
     assert "rdop_mott_fit_1.color=color(128,128,128)" in joined
     assert "label -a" not in joined
-    assert "label -n rdop_mott_x_intercept" in joined
-    assert "rdop_mott_x_intercept" in joined
+    assert "label -r Line3;" in joined
+    assert "label -n rdop_mott_x_intercept" not in joined
+
+
+def test_reviewed_mott_policy_shows_all_five_curves_with_a_guide_each(tmp_path: Path, monkeypatch) -> None:
+    native = {}
+    _mock_native_legend(monkeypatch, native)
+    headers, rows = _reviewed_mott_rows(5)
+    processed = tmp_path / "mott5.csv"
+    processed.write_text(
+        ",".join(headers) + "\n" + "\n".join(",".join(str(value) for value in row) for row in rows) + "\n",
+        encoding="utf-8",
+    )
+
+    class PlotOps(_FakeAxisOps):
+        def _plot_names(self, _graph_name: str) -> list[str]:
+            return [f"Plot{index}" for index in range(1, 6)]
+
+    labels = [f"{1500 + 500 * index}Hz BiOBr0.5Cl0.5" for index in range(5)]
+    product = replace(_product(tmp_path, processed), product_key="Mott-Schottky", legend_entries=labels)
+    ops = PlotOps()
+
+    policy = _apply_reviewed_template_plot_policy(
+        ops,
+        "Graph2",
+        product,
+        {"layout_values": {"layer.x.from": -2.0, "layer.x.to": 0.8, "layer.y.to": 2.7e9, "legend.fsize": 28}},
+        ResolvedPlotStyle(font_family="Arial", legend_font_size=28),
+        restore_plot_styles=False,
+    )
+
+    joined = "\n".join(ops.commands)
+    assert policy["visible_indices"] == [1, 2, 3, 4, 5]
+    assert all(f"layer.plot{index}.show=1" in joined for index in range(1, 6))
+    assert native["entries"] == labels
+    assert all(f"draw -n rdop_mott_fit_{index} " in joined for index in range(1, 6))
+    assert policy["mott_schottky_candidate_guides"]["fitted_series_count"] == 5
 
 
 def test_refresh_graph_for_export_forces_document_update_and_repaint() -> None:
@@ -5833,7 +5948,7 @@ def test_reviewed_legend_com_text_is_refreshed_after_legend_formatting(tmp_path:
     )
 
     assert policy["legend_com_text_refreshed_after_formatting"] is True
-    assert native["plot_indices"] == [3, 4, 5]
+    assert native["plot_indices"] == [1, 2, 3]
     assert native["entries"] == ["BiOBr0.5Cl0.5", "CuWO4", "BiCu-10"]
 
 
@@ -5885,6 +6000,9 @@ def test_eis_final_legend_uses_native_object_at_template_position(tmp_path: Path
     class Ops:
         app = App()
 
+        def _plot_names(self, _graph_name: str) -> list[str]:
+            return ["Plot1", "Plot2", "Plot3"]
+
         def run_labtalk(self, command: str) -> OperationResult:
             if "label -n rdop_reviewed_legend" in command:
                 objects["rdop_reviewed_legend"] = GraphObject("rdop_reviewed_legend", "x")
@@ -5910,7 +6028,9 @@ def test_eis_final_legend_uses_native_object_at_template_position(tmp_path: Path
     assert objects["Legend"].Left == 2641
     assert objects["Legend"].Top == 870
     assert "rdop_reviewed_legend" not in objects
-    assert native["plot_indices"] == [3, 4, 5]
+    # Every current curve is shown and listed.
+    assert native["plot_indices"] == [1, 2, 3]
+    assert policy["all_current_plots_visible"] is True
 
 
 @pytest.mark.parametrize("in_situ", [True, False])

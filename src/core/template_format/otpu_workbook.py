@@ -565,7 +565,9 @@ def _populate_mott_workbook(
         if math.isfinite(value) and value < -1.0e-8
     ]
     mask_columns: list[int] = []
-    for _x_col, y_col in VERIFIED_MOTT_DESTINATION_PAIRS[:4]:
+    # Every curve is shown, so negative potentials are hidden on every curve
+    # (the reviewed reference only masked the four slots it set up).
+    for _x_col, y_col in VERIFIED_MOTT_DESTINATION_PAIRS:
         mask_write = operations.set_worksheet_column_mask_rows(book_name, y_col, masked_rows)
         if not getattr(mask_write, "ok", False):
             return objects_io._verified_otpu_failure(mask_write, "Mott-Schottky worksheet mask-state write failed.")
@@ -1095,7 +1097,11 @@ def _style_verified_mott_post_plot(
             "reviewed_plot_policy": reviewed_policy,
         }
     guide_policy = reviewed_policy.get("mott_schottky_candidate_guides")
-    if not isinstance(guide_policy, dict) or not guide_policy.get("applied"):
+    # Omitted guides (no common linear window passed the quality gate) are
+    # recorded for manual check; any other guide failure stops the product.
+    if not isinstance(guide_policy, dict) or not (
+        guide_policy.get("applied") or guide_policy.get("guides_omitted")
+    ):
         return {
             "ok": False,
             "message": "Verified Mott-Schottky candidate guide construction failed.",
@@ -1487,7 +1493,7 @@ def _style_verified_eis_post_plot(
     if not legend_policy.get("applied"):
         return {
             "ok": False,
-            "message": "Verified EIS current legend for slots 3-5 failed.",
+            "message": "Verified EIS current legend failed.",
             "legend_policy": legend_policy,
         }
     return {

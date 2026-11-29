@@ -395,7 +395,7 @@ def _export_reference_opju_template_base(
         exemplar_snapshot,
         preserve_exemplar_style=preserve_exemplar_style,
     )
-    legend_layout = _origin_operations_mod.avoid_native_legend_overlap(operations, graph_name)
+    legend_layout = legends_styles._place_native_legend(operations, graph_name, product)
     if not getattr(legend_layout, "ok", False):
         return {
             "ok": False,
@@ -861,7 +861,7 @@ def _export_template_snapshot_fallback_product_with_origin(
     )
     operations.run_labtalk(f'win -a "{quote_labtalk(graph_name)}"; title.show=0;')
 
-    legend_layout = _origin_operations_mod.avoid_native_legend_overlap(operations, graph_name)
+    legend_layout = legends_styles._place_native_legend(operations, graph_name, product)
     if not getattr(legend_layout, "ok", False):
         return {
             "ok": False,

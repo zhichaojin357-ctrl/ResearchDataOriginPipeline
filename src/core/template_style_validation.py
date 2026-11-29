@@ -5,10 +5,13 @@ field comparison shared by those contracts is factored out.
 """
 from __future__ import annotations
 
+# Plot slots the reviewed reference graphs show.  Products show every current
+# curve; the slots hidden in the reference only contribute their own styles.
 REVIEWED_TEMPLATE_VISIBLE_PLOTS = {
     "EIS": (3, 4, 5),
     "Mott-Schottky": (1, 2, 3),
 }
+EIS_TEMPLATE_SLOT_COUNT = 8
 
 
 def _style_field_mismatches(
@@ -608,7 +611,7 @@ def _validate_adaptive_eis_reopened_plot_styles(
         _adaptive_eis_style_cycle_snapshot(reference_data),
         current_data,
         product_key="EIS",
-        reference_plot_count=len(REVIEWED_TEMPLATE_VISIBLE_PLOTS["EIS"]),
+        reference_plot_count=EIS_TEMPLATE_SLOT_COUNT,
         expected_plot_count=expected_plot_count,
     )
 
@@ -616,7 +619,12 @@ def _validate_adaptive_eis_reopened_plot_styles(
 def _adaptive_eis_style_cycle_snapshot(
     data_snapshot: dict[str, object],
 ) -> dict[str, object]:
-    """Return the three reviewed visible EIS marker styles in display order."""
+    """Return the reviewed EIS marker styles for current curves, in use order.
+
+    The three styles shown in the reviewed reference come first, so graphs with
+    up to three curves look exactly like it.  The template's other five slots
+    follow, giving up to eight curves distinct colours.
+    """
     raw_plots = data_snapshot.get("plots") if isinstance(data_snapshot, dict) else None
     plots = [dict(value) for value in raw_plots if isinstance(value, dict)] if isinstance(raw_plots, list) else []
     by_index = {
@@ -624,23 +632,25 @@ def _adaptive_eis_style_cycle_snapshot(
         for plot in plots
         if int(plot.get("layer_index") or 0) == 1
     }
-    visible = [
-        by_index[index]
-        for index in REVIEWED_TEMPLATE_VISIBLE_PLOTS["EIS"]
-        if index in by_index
-    ]
-    if len(visible) != len(REVIEWED_TEMPLATE_VISIBLE_PLOTS["EIS"]):
+    shown_first = REVIEWED_TEMPLATE_VISIBLE_PLOTS["EIS"]
+    order = [*shown_first, *(index for index in range(1, EIS_TEMPLATE_SLOT_COUNT + 1) if index not in shown_first)]
+    if any(index not in by_index for index in order):
         return {
             **dict(data_snapshot or {}),
             "status": "invalid",
             "plot_count": 0,
             "plots": [],
         }
+    # Number the cycle in use order (consumers sort by plot index) and keep
+    # each style's template slot for traceability.
     return {
         **data_snapshot,
         "status": "ready",
-        "plot_count": len(visible),
-        "plots": visible,
+        "plot_count": len(order),
+        "plots": [
+            {**by_index[slot], "plot_index": position, "template_plot_index": slot}
+            for position, slot in enumerate(order, start=1)
+        ],
     }
 
 
