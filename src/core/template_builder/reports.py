@@ -4,6 +4,7 @@ from __future__ import annotations
 import csv
 import json
 import re
+from dataclasses import dataclass
 from pathlib import Path
 
 from src.core.output_sanitizer import scrub_output_text
@@ -49,299 +50,509 @@ def _unfinished_or_unpaired_exemplar_report_items(roots: dict[str, Path]) -> lis
     return items
 
 
-def _write_template_preview_comparison(
+@dataclass
+class _PreviewImages:
+    """Resolved paths, metadata and side-by-side result for one product."""
+
+    product_type: str
+    reference: Path
+    generated: Path
+    side_by_side: Path
+    metadata: dict[str, object]
+    adaptive_detached_validation: dict[str, object]
+    adaptive_detached_asset: bool
+    reference_ok: bool
+    generated_ok: bool
+    ready: bool
+    message: str
+    image_metrics: dict[str, object]
+
+
+@dataclass
+class _PreviewDecision:
+    """Acceptance decision values derived for one product."""
+
+    template_plot_count: int
+    product_plot_count: int
+    plot_count_delta: int
+    style_match_ratio: object
+    preview_rms: object
+    saved_style_asset_mode: bool
+    replay_validation: dict[str, object]
+    embedded_snapshot_mode: bool
+    xrd_clean_rebuild_mode: bool
+    style_data_binding_status: str
+    strict_visual_match: bool
+    strict_status: str
+    strict_message: str
+    style_data_binding: dict[str, object]
+    asset_same_data_exact_validation: dict[str, object]
+    current_product_pixel_exact: dict[str, object]
+    same_data_exact: dict[str, object]
+    message: str
+
+
+def _build_preview_images(
     run_root: Path,
-    products: list[dict[str, object]],
+    product: dict[str, object],
+    comparisons: Path,
+    metadata_payloads: list[dict[str, object]],
+) -> _PreviewImages:
+    product_type = str(product.get("type") or product.get("product_key") or "unknown")
+    reference = _helpers_mod._resolve_run_relative_artifact(run_root, product.get("reference_preview_png"))
+    generated = _helpers_mod._resolve_run_relative_artifact(run_root, product.get("preview_png"))
+    side_by_side = comparisons / f"{safe_name(product_type)}_template_vs_generated.png"
+    metadata = _helpers_mod._read_template_product_metadata(product, run_root)
+    metadata_payloads.append(metadata)
+    origin_status = metadata.get("origin_status") if isinstance(metadata.get("origin_status"), dict) else {}
+    adaptive_detached_validation = _acceptance_mod._adaptive_oth_json_detached_acceptance(origin_status)
+    adaptive_detached_asset = bool(adaptive_detached_validation.get("ok"))
+    reference_ok = _acceptance_mod._independent_preview_path_available(reference, generated)
+    generated_ok = generated.exists() and generated.stat().st_size > 0
+    ready = False
+    message = ""
+    image_metrics: dict[str, object] = {}
+    if reference_ok and generated_ok:
+        try:
+            image_metrics = make_template_preview_comparison(reference, generated, side_by_side)
+            ready = side_by_side.exists() and side_by_side.stat().st_size > 0
+        except Exception as exc:
+            message = str(exc)
+    else:
+        missing = []
+        if not reference_ok:
+            missing.append("independent template preview missing")
+        if not generated_ok:
+            missing.append("generated preview missing")
+        message = "; ".join(missing)
+    return _PreviewImages(
+        product_type=product_type,
+        reference=reference,
+        generated=generated,
+        side_by_side=side_by_side,
+        metadata=metadata,
+        adaptive_detached_validation=adaptive_detached_validation,
+        adaptive_detached_asset=adaptive_detached_asset,
+        reference_ok=reference_ok,
+        generated_ok=generated_ok,
+        ready=ready,
+        message=message,
+        image_metrics=image_metrics,
+    )
+
+
+def _preview_strict_reasons(
+    product: dict[str, object],
+    images: _PreviewImages,
     *,
-    label_audit: dict[str, object] | None = None,
-    style_replay_evidence: dict[str, dict[str, object]] | None = None,
-) -> dict[str, object]:
-    reports = run_root / "reports"
-    comparisons = reports / "template_preview_comparisons"
-    comparisons.mkdir(parents=True, exist_ok=True)
-    items: list[dict[str, object]] = []
-    completeness_rows: list[dict[str, object]] = []
-    metadata_payloads: list[dict[str, object]] = []
-    for product in products:
-        product_type = str(product.get("type") or product.get("product_key") or "unknown")
-        reference = _helpers_mod._resolve_run_relative_artifact(run_root, product.get("reference_preview_png"))
-        generated = _helpers_mod._resolve_run_relative_artifact(run_root, product.get("preview_png"))
-        side_by_side = comparisons / f"{safe_name(product_type)}_template_vs_generated.png"
-        metadata = _helpers_mod._read_template_product_metadata(product, run_root)
-        metadata_payloads.append(metadata)
-        origin_status = metadata.get("origin_status") if isinstance(metadata.get("origin_status"), dict) else {}
-        adaptive_detached_validation = _acceptance_mod._adaptive_oth_json_detached_acceptance(origin_status)
-        adaptive_detached_asset = bool(adaptive_detached_validation.get("ok"))
-        reference_ok = _acceptance_mod._independent_preview_path_available(reference, generated)
-        generated_ok = generated.exists() and generated.stat().st_size > 0
-        ready = False
-        message = ""
-        image_metrics: dict[str, object] = {}
-        if reference_ok and generated_ok:
-            try:
-                image_metrics = make_template_preview_comparison(reference, generated, side_by_side)
-                ready = side_by_side.exists() and side_by_side.stat().st_size > 0
-            except Exception as exc:
-                message = str(exc)
-        else:
-            missing = []
-            if not reference_ok:
-                missing.append("independent template preview missing")
-            if not generated_ok:
-                missing.append("generated preview missing")
-            message = "; ".join(missing)
-        template_plot_count = _helpers_mod._template_plot_count(product, metadata)
-        product_plot_count = _helpers_mod._template_product_plot_count(product, metadata)
-        plot_count_delta = product_plot_count - template_plot_count
-        conformance = _helpers_mod._template_product_conformance(product, metadata)
-        style_match_ratio = _helpers_mod._template_style_match_ratio(conformance)
-        preview_rms = _models_mod._to_float(image_metrics.get("preview_rms"))
-        preview_review_reasons = _acceptance_mod._template_preview_review_reasons(
-            ready=ready,
-            preview_rms=preview_rms,
-            reference_size=str(image_metrics.get("reference_size") or ""),
-            generated_size=str(image_metrics.get("generated_size") or ""),
-        )
-        saved_style_asset_mode = _acceptance_mod._is_saved_style_asset_preview_product(product, metadata)
-        verified_graph_template_mode = _acceptance_mod._is_verified_graph_template_preview_product(
+    conformance: object,
+    plot_count_delta: int,
+    style_match_ratio: object,
+    preview_rms: object,
+    binding_evidence_ready: bool,
+    embedded_snapshot_mode: bool,
+    xrd_clean_rebuild_mode: bool,
+    saved_style_asset_mode: bool,
+    replay_validation: dict[str, object],
+) -> list[str]:
+    metadata = images.metadata
+    ready = images.ready
+    adaptive_detached_asset = images.adaptive_detached_asset
+    adaptive_detached_validation = images.adaptive_detached_validation
+    if embedded_snapshot_mode:
+        strict_reasons = _acceptance_mod._embedded_template_snapshot_strict_visual_reasons(
             product,
             metadata,
+            ready=ready,
+            plot_count_delta=plot_count_delta,
+            style_match_ratio=style_match_ratio,
+            preview_rms=preview_rms,
         )
-        replay_validation = (
-            (style_replay_evidence or {}).get(
-                _acceptance_mod._style_replay_key(product_type),
-                {
-                    "ok": False,
-                    "reason": "independent theme-application replay evidence was not supplied",
-                },
-            )
+    elif xrd_clean_rebuild_mode:
+        strict_reasons = _acceptance_mod._embedded_template_snapshot_strict_visual_reasons(
+            product,
+            metadata,
+            ready=ready,
+            plot_count_delta=plot_count_delta,
+            style_match_ratio=style_match_ratio,
+            preview_rms=preview_rms,
+            allowed_methods={"opju_template_snapshot_fallback_graph"},
+            mode_label="XRD clean graph rebuild",
+        )
+    else:
+        strict_reasons = _acceptance_mod._template_style_data_binding_reasons(
+            ready=binding_evidence_ready,
+            plot_count_delta=0 if adaptive_detached_asset else plot_count_delta,
+            style_match_ratio=style_match_ratio,
+            text_only_legend=_helpers_mod._template_text_only_legend_policy(product, metadata),
+        )
+    for reason in _acceptance_mod._template_conformance_acceptance_reasons(conformance):
+        if reason not in strict_reasons:
+            strict_reasons.append(reason)
+    if saved_style_asset_mode and not bool(replay_validation.get("ok")) and not adaptive_detached_asset:
+        strict_reasons.append(
+            "saved style asset lacks valid independent theme-application "
+            f"replay evidence: {replay_validation.get('reason', 'unknown reason')}"
+        )
+    plot_count_reason = f"plot count differs from template by {plot_count_delta}"
+    if plot_count_delta != 0 and not adaptive_detached_asset and plot_count_reason not in strict_reasons:
+        strict_reasons.append(plot_count_reason)
+    if (
+        bool(adaptive_detached_validation.get("applicable"))
+        and not adaptive_detached_asset
+    ):
+        strict_reasons.extend(
+            reason
+            for reason in adaptive_detached_validation.get("reasons", [])
+            if reason not in strict_reasons
+        )
+    return strict_reasons
+
+
+def _preview_strict_status(
+    strict_visual_match: bool,
+    *,
+    embedded_snapshot_mode: bool,
+    xrd_clean_rebuild_mode: bool,
+    adaptive_detached_asset: bool,
+) -> str:
+    if embedded_snapshot_mode:
+        return "embedded_template_snapshot_match" if strict_visual_match else "blocked_embedded_template_snapshot"
+    if xrd_clean_rebuild_mode:
+        return "xrd_clean_graph_rebuild_match" if strict_visual_match else "blocked_xrd_clean_graph_rebuild"
+    if adaptive_detached_asset:
+        return "adaptive_oth_json_style_match" if strict_visual_match else "blocked_adaptive_oth_json"
+    return "strict_visual_match" if strict_visual_match else "blocked_not_one_to_one"
+
+
+def _preview_exactness_evidence(
+    saved_style_asset_mode: bool,
+    replay_validation: dict[str, object],
+) -> tuple[dict[str, object], dict[str, object], dict[str, object]]:
+    asset_same_data_exact_validation = {
+        "status": (
+            "verified"
+            if saved_style_asset_mode and bool(replay_validation.get("ok"))
+            else ("invalid" if saved_style_asset_mode else "not_supplied")
+        ),
+        "asset_runtime_use_allowed": bool(
+            saved_style_asset_mode and replay_validation.get("ok")
+        ),
+        "comparison_scope": (
+            "fresh_project_same_data"
+            if saved_style_asset_mode and bool(replay_validation.get("ok"))
+            else "not_evaluated"
+        ),
+        "reason": str(
+            replay_validation.get("reason")
             if saved_style_asset_mode
-            else {"ok": True, "reason": "not_required_for_this_template_mode"}
+            else "same-data exact replay evidence was not supplied for this real-data product"
+        ),
+    }
+    current_product_pixel_exact = {
+        "status": "not_evaluated",
+        "claim_allowed": False,
+        "comparison_scope": "current_product",
+        "reason": (
+            "This product contains current processed data. A historical same-data style-asset "
+            "validation cannot prove that this product is pixel-identical to the reference-data preview."
+        ),
+    }
+    # Compatibility alias.  It intentionally describes the current product,
+    # not the historical validation attached to the reusable style asset.
+    same_data_exact = dict(current_product_pixel_exact)
+    return asset_same_data_exact_validation, current_product_pixel_exact, same_data_exact
+
+
+def _preview_message(
+    images: _PreviewImages,
+    *,
+    validated_detached_asset: bool,
+    strict_message: str,
+) -> str:
+    ready = images.ready
+    adaptive_detached_asset = images.adaptive_detached_asset
+    message = images.message
+    if adaptive_detached_asset and not ready:
+        message = (
+            "runtime reference preview was not generated; detached variable-structure "
+            "OTH+JSON passed current CSV/save-reopen/native-600dpi/style readback validation"
         )
-        validated_graph_template_asset = bool(
-            verified_graph_template_mode and replay_validation.get("ok")
+    elif validated_detached_asset and not ready:
+        message = (
+            "runtime reference preview was not generated; the detached OTPU uses its "
+            "accepted independent same-data validation evidence"
         )
-        validated_detached_asset = validated_graph_template_asset or adaptive_detached_asset
-        binding_evidence_ready = ready or validated_detached_asset
-        embedded_snapshot_mode = _acceptance_mod._is_embedded_template_snapshot_preview_product(product, metadata)
-        xrd_clean_rebuild_mode = _acceptance_mod._is_xrd_clean_rebuild_preview_product(product, metadata)
-        if embedded_snapshot_mode:
-            strict_reasons = _acceptance_mod._embedded_template_snapshot_strict_visual_reasons(
-                product,
-                metadata,
-                ready=ready,
-                plot_count_delta=plot_count_delta,
-                style_match_ratio=style_match_ratio,
-                preview_rms=preview_rms,
-            )
-        elif xrd_clean_rebuild_mode:
-            strict_reasons = _acceptance_mod._embedded_template_snapshot_strict_visual_reasons(
-                product,
-                metadata,
-                ready=ready,
-                plot_count_delta=plot_count_delta,
-                style_match_ratio=style_match_ratio,
-                preview_rms=preview_rms,
-                allowed_methods={"opju_template_snapshot_fallback_graph"},
-                mode_label="XRD clean graph rebuild",
-            )
-        else:
-            strict_reasons = _acceptance_mod._template_style_data_binding_reasons(
-                ready=binding_evidence_ready,
-                plot_count_delta=0 if adaptive_detached_asset else plot_count_delta,
-                style_match_ratio=style_match_ratio,
-                text_only_legend=_helpers_mod._template_text_only_legend_policy(product, metadata),
-            )
-        for reason in _acceptance_mod._template_conformance_acceptance_reasons(conformance):
-            if reason not in strict_reasons:
-                strict_reasons.append(reason)
-        if saved_style_asset_mode and not bool(replay_validation.get("ok")) and not adaptive_detached_asset:
-            strict_reasons.append(
-                "saved style asset lacks valid independent theme-application "
-                f"replay evidence: {replay_validation.get('reason', 'unknown reason')}"
-            )
-        plot_count_reason = f"plot count differs from template by {plot_count_delta}"
-        if plot_count_delta != 0 and not adaptive_detached_asset and plot_count_reason not in strict_reasons:
-            strict_reasons.append(plot_count_reason)
-        if (
-            bool(adaptive_detached_validation.get("applicable"))
-            and not adaptive_detached_asset
-        ):
-            strict_reasons.extend(
-                reason
-                for reason in adaptive_detached_validation.get("reasons", [])
-                if reason not in strict_reasons
-            )
-        # Different current data normally produce different pixels.  Once a
-        # detached style asset has independent same-data exact validation,
-        # reference/current preview RMS remains a manual-review signal and
-        # must not be reinterpreted as a style/data-binding failure.
-        validated_asset_rms_is_diagnostic = bool(
-            (saved_style_asset_mode and replay_validation.get("ok"))
-            or adaptive_detached_asset
-        )
-        style_data_binding_status = (
-            "blocked"
-            if strict_reasons
-            else (
-                "review_required"
-                if preview_review_reasons and not validated_asset_rms_is_diagnostic
-                else "matched"
-            )
-        )
-        style_data_binding_match = style_data_binding_status == "matched"
-        strict_visual_match = style_data_binding_match
-        if embedded_snapshot_mode:
-            strict_status = "embedded_template_snapshot_match" if strict_visual_match else "blocked_embedded_template_snapshot"
-        elif xrd_clean_rebuild_mode:
-            strict_status = "xrd_clean_graph_rebuild_match" if strict_visual_match else "blocked_xrd_clean_graph_rebuild"
-        elif adaptive_detached_asset:
-            strict_status = "adaptive_oth_json_style_match" if strict_visual_match else "blocked_adaptive_oth_json"
-        else:
-            strict_status = "strict_visual_match" if strict_visual_match else "blocked_not_one_to_one"
-        style_data_binding = {
-            "status": style_data_binding_status,
-            "match": style_data_binding_match,
-            "blocking_reasons": list(strict_reasons),
-            "review_reasons": list(preview_review_reasons),
-            "preview_review_is_diagnostic_only": validated_asset_rms_is_diagnostic,
-            "preview_comparison_ready": ready,
-            "runtime_reference_preview_required": not validated_detached_asset,
-            "preview_rms": preview_rms,
-            "preview_rms_role": "diagnostic_only_not_exact_evidence",
-            "plot_structure_pass": adaptive_detached_asset or plot_count_delta == 0,
-            "adaptive_oth_json_validation": adaptive_detached_validation,
-            "style_conformance_pass": not _acceptance_mod._template_conformance_acceptance_reasons(conformance),
-        }
-        asset_same_data_exact_validation = {
-            "status": (
-                "verified"
-                if saved_style_asset_mode and bool(replay_validation.get("ok"))
-                else ("invalid" if saved_style_asset_mode else "not_supplied")
-            ),
-            "asset_runtime_use_allowed": bool(
-                saved_style_asset_mode and replay_validation.get("ok")
-            ),
-            "comparison_scope": (
-                "fresh_project_same_data"
-                if saved_style_asset_mode and bool(replay_validation.get("ok"))
-                else "not_evaluated"
-            ),
-            "reason": str(
-                replay_validation.get("reason")
-                if saved_style_asset_mode
-                else "same-data exact replay evidence was not supplied for this real-data product"
-            ),
-        }
-        current_product_pixel_exact = {
-            "status": "not_evaluated",
-            "claim_allowed": False,
-            "comparison_scope": "current_product",
-            "reason": (
-                "This product contains current processed data. A historical same-data style-asset "
-                "validation cannot prove that this product is pixel-identical to the reference-data preview."
-            ),
-        }
-        # Compatibility alias.  It intentionally describes the current product,
-        # not the historical validation attached to the reusable style asset.
-        same_data_exact = dict(current_product_pixel_exact)
-        if adaptive_detached_asset and not ready:
-            message = (
-                "runtime reference preview was not generated; detached variable-structure "
-                "OTH+JSON passed current CSV/save-reopen/native-600dpi/style readback validation"
-            )
-        elif validated_detached_asset and not ready:
-            message = (
-                "runtime reference preview was not generated; the detached OTPU uses its "
-                "accepted independent same-data validation evidence"
-            )
-        strict_message = "; ".join([*strict_reasons, *preview_review_reasons])
-        if strict_message and message:
-            message = f"{message}; {strict_message}"
-        elif strict_message:
-            message = strict_message
-        product["template_preview_comparison_png"] = _relative_to_run(run_root, side_by_side) if ready else ""
-        product["template_preview_comparison_ready"] = ready
-        product["template_plot_count"] = template_plot_count
-        product["product_plot_count"] = product_plot_count
-        product["plot_count_delta"] = plot_count_delta
-        product["preview_rms"] = preview_rms
-        product["style_match_ratio"] = style_match_ratio
-        product["independent_style_replay"] = replay_validation
-        product["evidence_schema_version"] = 2
-        product["style_data_binding"] = style_data_binding
-        product["asset_same_data_exact_validation"] = asset_same_data_exact_validation
-        product["current_product_pixel_exact"] = current_product_pixel_exact
-        product["same_data_exact"] = same_data_exact
-        product["one_to_one_exact_match"] = False
-        product["strict_visual_match"] = strict_visual_match
-        product["strict_visual_match_deprecated"] = True
-        product["strict_status"] = strict_status
-        previous_visual_acceptance = product.get("visual_acceptance")
-        if previous_visual_acceptance is None:
-            previous_visual_acceptance = product.get("status") == "accepted"
-        product["visual_acceptance"] = bool(previous_visual_acceptance) and strict_visual_match
-        if label_audit is not None and not _acceptance_mod._label_audit_passes(label_audit):
-            product["visual_acceptance"] = False
-            if product.get("status") == "accepted":
-                product["status"] = "blocked"
-            product["notes"] = _acceptance_mod._append_template_acceptance_note(
-                product.get("notes"),
-                "no-label audit failed",
-            )
-        if not strict_visual_match:
-            if product.get("status") == "accepted":
-                product["status"] = "blocked"
-            detail = strict_message or "template/generated preview comparison did not pass"
-            product["notes"] = _acceptance_mod._append_template_acceptance_note(
-                product.get("notes"),
-                f"style_data_binding_{style_data_binding_status}: {detail}",
-            )
-        items.append(
+    if strict_message and message:
+        message = f"{message}; {strict_message}"
+    elif strict_message:
+        message = strict_message
+    return message
+
+
+def _preview_style_data_binding(
+    *,
+    status: str,
+    match: bool,
+    strict_reasons: list[str],
+    preview_review_reasons: list[str],
+    diagnostic_only: bool,
+    ready: bool,
+    validated_detached_asset: bool,
+    preview_rms: object,
+    plot_count_delta: int,
+    adaptive_detached_asset: bool,
+    adaptive_detached_validation: dict[str, object],
+    conformance: object,
+) -> dict[str, object]:
+    return {
+        "status": status,
+        "match": match,
+        "blocking_reasons": list(strict_reasons),
+        "review_reasons": list(preview_review_reasons),
+        "preview_review_is_diagnostic_only": diagnostic_only,
+        "preview_comparison_ready": ready,
+        "runtime_reference_preview_required": not validated_detached_asset,
+        "preview_rms": preview_rms,
+        "preview_rms_role": "diagnostic_only_not_exact_evidence",
+        "plot_structure_pass": adaptive_detached_asset or plot_count_delta == 0,
+        "adaptive_oth_json_validation": adaptive_detached_validation,
+        "style_conformance_pass": not _acceptance_mod._template_conformance_acceptance_reasons(conformance),
+    }
+
+
+def _decide_preview_acceptance(
+    product: dict[str, object],
+    images: _PreviewImages,
+    style_replay_evidence: dict[str, dict[str, object]] | None,
+) -> _PreviewDecision:
+    metadata = images.metadata
+    ready = images.ready
+    adaptive_detached_asset = images.adaptive_detached_asset
+    adaptive_detached_validation = images.adaptive_detached_validation
+    image_metrics = images.image_metrics
+    template_plot_count = _helpers_mod._template_plot_count(product, metadata)
+    product_plot_count = _helpers_mod._template_product_plot_count(product, metadata)
+    plot_count_delta = product_plot_count - template_plot_count
+    conformance = _helpers_mod._template_product_conformance(product, metadata)
+    style_match_ratio = _helpers_mod._template_style_match_ratio(conformance)
+    preview_rms = _models_mod._to_float(image_metrics.get("preview_rms"))
+    preview_review_reasons = _acceptance_mod._template_preview_review_reasons(
+        ready=ready,
+        preview_rms=preview_rms,
+        reference_size=str(image_metrics.get("reference_size") or ""),
+        generated_size=str(image_metrics.get("generated_size") or ""),
+    )
+    saved_style_asset_mode = _acceptance_mod._is_saved_style_asset_preview_product(product, metadata)
+    verified_graph_template_mode = _acceptance_mod._is_verified_graph_template_preview_product(
+        product,
+        metadata,
+    )
+    replay_validation = (
+        (style_replay_evidence or {}).get(
+            _acceptance_mod._style_replay_key(images.product_type),
             {
-                "type": product_type,
-                "status": product.get("status", ""),
-                "visual_acceptance": bool(product.get("visual_acceptance")),
-                "reference_preview_png": _relative_to_run(run_root, reference) if reference_ok else "",
-                "generated_preview_png": _relative_to_run(run_root, generated) if generated_ok else "",
-                "side_by_side_png": _relative_to_run(run_root, side_by_side) if ready else "",
-                "ready": ready,
-                "template_plot_count": template_plot_count,
-                "product_plot_count": product_plot_count,
-                "plot_count_delta": plot_count_delta,
-                "style_match_ratio": style_match_ratio,
-                "preview_rms": preview_rms,
-                "reference_size": image_metrics.get("reference_size", ""),
-                "generated_size": image_metrics.get("generated_size", ""),
-                "strict_visual_match": strict_visual_match,
-                "strict_status": strict_status,
-                "strict_visual_match_deprecated": True,
-                "style_data_binding": style_data_binding,
-                "asset_same_data_exact_validation": asset_same_data_exact_validation,
-                "current_product_pixel_exact": current_product_pixel_exact,
-                "same_data_exact": same_data_exact,
-                "one_to_one_exact_match": False,
-                "saved_style_asset_mode": saved_style_asset_mode,
-                "independent_style_replay": replay_validation,
-                "embedded_template_snapshot_mode": embedded_snapshot_mode,
-                "xrd_clean_graph_rebuild_mode": xrd_clean_rebuild_mode,
-                "adaptive_oth_json_mode": adaptive_detached_asset,
-                "message": message,
-            }
+                "ok": False,
+                "reason": "independent theme-application replay evidence was not supplied",
+            },
         )
-        source_files = _helpers_mod._template_source_files_for_completeness(metadata)
-        completeness_rows.append(
-            {
-                "type": product_type,
-                "template_plot_count": template_plot_count,
-                "product_plot_count": product_plot_count,
-                "missing_plot_count": max(template_plot_count - product_plot_count, 0),
-                "source_file_count": len(source_files),
-                "source_files": source_files,
-                "policy": "No missing series, reference cards, Tauc transforms, or scientific annotations are fabricated.",
-            }
+        if saved_style_asset_mode
+        else {"ok": True, "reason": "not_required_for_this_template_mode"}
+    )
+    validated_graph_template_asset = bool(
+        verified_graph_template_mode and replay_validation.get("ok")
+    )
+    validated_detached_asset = validated_graph_template_asset or adaptive_detached_asset
+    binding_evidence_ready = ready or validated_detached_asset
+    embedded_snapshot_mode = _acceptance_mod._is_embedded_template_snapshot_preview_product(product, metadata)
+    xrd_clean_rebuild_mode = _acceptance_mod._is_xrd_clean_rebuild_preview_product(product, metadata)
+    strict_reasons = _preview_strict_reasons(
+        product,
+        images,
+        conformance=conformance,
+        plot_count_delta=plot_count_delta,
+        style_match_ratio=style_match_ratio,
+        preview_rms=preview_rms,
+        binding_evidence_ready=binding_evidence_ready,
+        embedded_snapshot_mode=embedded_snapshot_mode,
+        xrd_clean_rebuild_mode=xrd_clean_rebuild_mode,
+        saved_style_asset_mode=saved_style_asset_mode,
+        replay_validation=replay_validation,
+    )
+    # Different current data normally produce different pixels.  Once a
+    # detached style asset has independent same-data exact validation,
+    # reference/current preview RMS remains a manual-review signal and
+    # must not be reinterpreted as a style/data-binding failure.
+    validated_asset_rms_is_diagnostic = bool(
+        (saved_style_asset_mode and replay_validation.get("ok"))
+        or adaptive_detached_asset
+    )
+    style_data_binding_status = (
+        "blocked"
+        if strict_reasons
+        else (
+            "review_required"
+            if preview_review_reasons and not validated_asset_rms_is_diagnostic
+            else "matched"
         )
-    audit = {
+    )
+    style_data_binding_match = style_data_binding_status == "matched"
+    strict_visual_match = style_data_binding_match
+    strict_status = _preview_strict_status(
+        strict_visual_match,
+        embedded_snapshot_mode=embedded_snapshot_mode,
+        xrd_clean_rebuild_mode=xrd_clean_rebuild_mode,
+        adaptive_detached_asset=adaptive_detached_asset,
+    )
+    style_data_binding = _preview_style_data_binding(
+        status=style_data_binding_status,
+        match=style_data_binding_match,
+        strict_reasons=strict_reasons,
+        preview_review_reasons=preview_review_reasons,
+        diagnostic_only=validated_asset_rms_is_diagnostic,
+        ready=ready,
+        validated_detached_asset=validated_detached_asset,
+        preview_rms=preview_rms,
+        plot_count_delta=plot_count_delta,
+        adaptive_detached_asset=adaptive_detached_asset,
+        adaptive_detached_validation=adaptive_detached_validation,
+        conformance=conformance,
+    )
+    (
+        asset_same_data_exact_validation,
+        current_product_pixel_exact,
+        same_data_exact,
+    ) = _preview_exactness_evidence(saved_style_asset_mode, replay_validation)
+    strict_message = "; ".join([*strict_reasons, *preview_review_reasons])
+    message = _preview_message(
+        images,
+        validated_detached_asset=validated_detached_asset,
+        strict_message=strict_message,
+    )
+    return _PreviewDecision(
+        template_plot_count=template_plot_count,
+        product_plot_count=product_plot_count,
+        plot_count_delta=plot_count_delta,
+        style_match_ratio=style_match_ratio,
+        preview_rms=preview_rms,
+        saved_style_asset_mode=saved_style_asset_mode,
+        replay_validation=replay_validation,
+        embedded_snapshot_mode=embedded_snapshot_mode,
+        xrd_clean_rebuild_mode=xrd_clean_rebuild_mode,
+        style_data_binding_status=style_data_binding_status,
+        strict_visual_match=strict_visual_match,
+        strict_status=strict_status,
+        strict_message=strict_message,
+        style_data_binding=style_data_binding,
+        asset_same_data_exact_validation=asset_same_data_exact_validation,
+        current_product_pixel_exact=current_product_pixel_exact,
+        same_data_exact=same_data_exact,
+        message=message,
+    )
+
+
+def _apply_preview_decision_to_product(
+    run_root: Path,
+    product: dict[str, object],
+    images: _PreviewImages,
+    decision: _PreviewDecision,
+    label_audit: dict[str, object] | None,
+) -> None:
+    strict_visual_match = decision.strict_visual_match
+    product["template_preview_comparison_png"] = (
+        _relative_to_run(run_root, images.side_by_side) if images.ready else ""
+    )
+    product["template_preview_comparison_ready"] = images.ready
+    product["template_plot_count"] = decision.template_plot_count
+    product["product_plot_count"] = decision.product_plot_count
+    product["plot_count_delta"] = decision.plot_count_delta
+    product["preview_rms"] = decision.preview_rms
+    product["style_match_ratio"] = decision.style_match_ratio
+    product["independent_style_replay"] = decision.replay_validation
+    product["evidence_schema_version"] = 2
+    product["style_data_binding"] = decision.style_data_binding
+    product["asset_same_data_exact_validation"] = decision.asset_same_data_exact_validation
+    product["current_product_pixel_exact"] = decision.current_product_pixel_exact
+    product["same_data_exact"] = decision.same_data_exact
+    product["one_to_one_exact_match"] = False
+    product["strict_visual_match"] = strict_visual_match
+    product["strict_visual_match_deprecated"] = True
+    product["strict_status"] = decision.strict_status
+    previous_visual_acceptance = product.get("visual_acceptance")
+    if previous_visual_acceptance is None:
+        previous_visual_acceptance = product.get("status") == "accepted"
+    product["visual_acceptance"] = bool(previous_visual_acceptance) and strict_visual_match
+    if label_audit is not None and not _acceptance_mod._label_audit_passes(label_audit):
+        product["visual_acceptance"] = False
+        if product.get("status") == "accepted":
+            product["status"] = "blocked"
+        product["notes"] = _acceptance_mod._append_template_acceptance_note(
+            product.get("notes"),
+            "no-label audit failed",
+        )
+    if not strict_visual_match:
+        if product.get("status") == "accepted":
+            product["status"] = "blocked"
+        detail = decision.strict_message or "template/generated preview comparison did not pass"
+        product["notes"] = _acceptance_mod._append_template_acceptance_note(
+            product.get("notes"),
+            f"style_data_binding_{decision.style_data_binding_status}: {detail}",
+        )
+
+
+def _preview_item_row(
+    run_root: Path,
+    product: dict[str, object],
+    images: _PreviewImages,
+    decision: _PreviewDecision,
+) -> dict[str, object]:
+    return {
+        "type": images.product_type,
+        "status": product.get("status", ""),
+        "visual_acceptance": bool(product.get("visual_acceptance")),
+        "reference_preview_png": _relative_to_run(run_root, images.reference) if images.reference_ok else "",
+        "generated_preview_png": _relative_to_run(run_root, images.generated) if images.generated_ok else "",
+        "side_by_side_png": _relative_to_run(run_root, images.side_by_side) if images.ready else "",
+        "ready": images.ready,
+        "template_plot_count": decision.template_plot_count,
+        "product_plot_count": decision.product_plot_count,
+        "plot_count_delta": decision.plot_count_delta,
+        "style_match_ratio": decision.style_match_ratio,
+        "preview_rms": decision.preview_rms,
+        "reference_size": images.image_metrics.get("reference_size", ""),
+        "generated_size": images.image_metrics.get("generated_size", ""),
+        "strict_visual_match": decision.strict_visual_match,
+        "strict_status": decision.strict_status,
+        "strict_visual_match_deprecated": True,
+        "style_data_binding": decision.style_data_binding,
+        "asset_same_data_exact_validation": decision.asset_same_data_exact_validation,
+        "current_product_pixel_exact": decision.current_product_pixel_exact,
+        "same_data_exact": decision.same_data_exact,
+        "one_to_one_exact_match": False,
+        "saved_style_asset_mode": decision.saved_style_asset_mode,
+        "independent_style_replay": decision.replay_validation,
+        "embedded_template_snapshot_mode": decision.embedded_snapshot_mode,
+        "xrd_clean_graph_rebuild_mode": decision.xrd_clean_rebuild_mode,
+        "adaptive_oth_json_mode": images.adaptive_detached_asset,
+        "message": decision.message,
+    }
+
+
+def _preview_completeness_row(images: _PreviewImages, decision: _PreviewDecision) -> dict[str, object]:
+    source_files = _helpers_mod._template_source_files_for_completeness(images.metadata)
+    return {
+        "type": images.product_type,
+        "template_plot_count": decision.template_plot_count,
+        "product_plot_count": decision.product_plot_count,
+        "missing_plot_count": max(decision.template_plot_count - decision.product_plot_count, 0),
+        "source_file_count": len(source_files),
+        "source_files": source_files,
+        "policy": "No missing series, reference cards, Tauc transforms, or scientific annotations are fabricated.",
+    }
+
+
+def _preview_comparison_audit(items: list[dict[str, object]]) -> dict[str, object]:
+    return {
         "ready_count": sum(1 for item in items if item["ready"]),
         "strict_match_count": sum(1 for item in items if item["strict_visual_match"]),
         "style_data_binding_match_count": sum(
@@ -355,15 +566,14 @@ def _write_template_preview_comparison(
         "policy": "Real-data style/data-binding acceptance is separate from same-data exact replay. Preview RMS for different or unverified data is diagnostic and never proves one-to-one replication.",
         "no_fabrication_policy": "Missing reference-format series are reported as data gaps, not silently created from preview images or copied annotations.",
     }
-    _synchronize_template_product_acceptance_artifacts(
-        run_root,
-        products,
-        audit,
-        label_audit=label_audit,
-        metadata_payloads=metadata_payloads,
-    )
-    (reports / "template_preview_comparison.json").write_text(json.dumps(audit, ensure_ascii=False, indent=2), encoding="utf-8")
-    _write_template_data_completeness(reports / "template_data_completeness.md", run_root, completeness_rows)
+
+
+def _write_preview_comparison_markdown(
+    path: Path,
+    run_root: Path,
+    audit: dict[str, object],
+    items: list[dict[str, object]],
+) -> None:
     lines = [
         "# Template preview comparison audit",
         "",
@@ -396,7 +606,39 @@ def _write_template_preview_comparison(
                 message=str(item["message"]).replace("|", "/"),
             )
         )
-    (reports / "template_preview_comparison.md").write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
+    path.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
+
+
+def _write_template_preview_comparison(
+    run_root: Path,
+    products: list[dict[str, object]],
+    *,
+    label_audit: dict[str, object] | None = None,
+    style_replay_evidence: dict[str, dict[str, object]] | None = None,
+) -> dict[str, object]:
+    reports = run_root / "reports"
+    comparisons = reports / "template_preview_comparisons"
+    comparisons.mkdir(parents=True, exist_ok=True)
+    items: list[dict[str, object]] = []
+    completeness_rows: list[dict[str, object]] = []
+    metadata_payloads: list[dict[str, object]] = []
+    for product in products:
+        images = _build_preview_images(run_root, product, comparisons, metadata_payloads)
+        decision = _decide_preview_acceptance(product, images, style_replay_evidence)
+        _apply_preview_decision_to_product(run_root, product, images, decision, label_audit)
+        items.append(_preview_item_row(run_root, product, images, decision))
+        completeness_rows.append(_preview_completeness_row(images, decision))
+    audit = _preview_comparison_audit(items)
+    _synchronize_template_product_acceptance_artifacts(
+        run_root,
+        products,
+        audit,
+        label_audit=label_audit,
+        metadata_payloads=metadata_payloads,
+    )
+    (reports / "template_preview_comparison.json").write_text(json.dumps(audit, ensure_ascii=False, indent=2), encoding="utf-8")
+    _write_template_data_completeness(reports / "template_data_completeness.md", run_root, completeness_rows)
+    _write_preview_comparison_markdown(reports / "template_preview_comparison.md", run_root, audit, items)
     return audit
 
 
