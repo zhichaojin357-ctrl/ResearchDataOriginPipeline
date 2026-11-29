@@ -552,7 +552,10 @@ def test_openlab_export_commits_vendor_manifest_and_reprocessed_dataset_together
         extract_calls += 1
         return json.loads(json.dumps(dataset))
 
+    staged_roots: list[Path] = []
+
     def fake_reprocess(**kwargs):
+        staged_roots.append(kwargs["staged_input_root"])
         return OpenLabVendorReprocessResult(
             effective_input_root=kwargs["staged_input_root"],
             manifest={
@@ -598,6 +601,13 @@ def test_openlab_export_commits_vendor_manifest_and_reprocessed_dataset_together
     assert processed["injections"][0]["vendor_result_origin"] == (
         "agilent_processing_server_reprocessed_rx"
     )
+    # The Agilent bridge cannot open paths over 260 characters, so vendor input
+    # is staged in a short folder directly under the output root, then removed.
+    assert len(staged_roots) == 1
+    assert staged_roots[0].name == "v"
+    assert staged_roots[0].parent.parent == output_root.resolve()
+    assert staged_roots[0].parent.name.startswith(".hv-")
+    assert not list(output_root.glob(".hv-*"))
 
 
 def test_analysis_metadata_records_vendor_only_integration_policy(tmp_path: Path) -> None:

@@ -150,12 +150,15 @@ class _ExportPlan:
     preview_targets: Any
 
 
+VENDOR_STAGE_PREFIX = ".hv-"
+
 @dataclass
 class _StageDirs:
     """Staging directories created so far; cleaned up by the caller's ``finally``."""
 
     stage_root: Path | None = None
     builder_run_dir: Path | None = None
+    vendor_root: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -306,6 +309,14 @@ def _create_stage_dirs(plan: _ExportPlan, dirs: _StageDirs) -> tuple[Path, Path]
     )
     ensure_safe_output_file_target(dirs.builder_run_dir, output_root=output_root)
     staged_builder_copy = dirs.builder_run_dir / plan.builder_source.name
+    if plan.vendor_options is not None:
+        # The Agilent bridge (.NET Framework) cannot open paths longer than 260
+        # characters, and staged result sets keep their original, often long,
+        # folder names; so vendor input is staged under a short folder.
+        dirs.vendor_root = lexical_absolute_path(
+            Path(tempfile.mkdtemp(prefix=VENDOR_STAGE_PREFIX, dir=output_root))
+        )
+        ensure_safe_output_file_target(dirs.vendor_root, output_root=output_root)
     return stage_payload_root, staged_builder_copy
 
 
@@ -353,7 +364,7 @@ def _resolve_dataset_with_optional_vendor(
     project_root: Path,
     options: HplcOpenLabExportOptions,
     plan: _ExportPlan,
-    stage_root: Path,
+    vendor_root: Path | None,
     staged: _StagedPaths,
 ) -> dict[str, Any]:
     input_root = plan.input_root
@@ -368,9 +379,10 @@ def _resolve_dataset_with_optional_vendor(
     vendor_result: OpenLabVendorReprocessResult | None = None
     if vendor_options is not None:
         runtime_bin, bridge_exe, processing_method = vendor_options
+        assert vendor_root is not None
         vendor_result = reprocess_openlab_with_vendor_method(
             source_root=input_root,
-            staged_input_root=stage_root / "vendor_input",
+            staged_input_root=vendor_root / "v",
             dataset=planning_dataset,
             runtime_bin=runtime_bin,
             bridge_exe=bridge_exe,
@@ -561,7 +573,7 @@ def run_hplc_openlab_export(project_root: Path, options: HplcOpenLabExportOption
             project_root,
             options,
             plan,
-            stage_root,
+            dirs.vendor_root,
             staged,
         )
         _write_dataset_and_build_workbook(
@@ -587,6 +599,8 @@ def run_hplc_openlab_export(project_root: Path, options: HplcOpenLabExportOption
     finally:
         if dirs.builder_run_dir is not None:
             _remove_safe_owned_tree(dirs.builder_run_dir, output_root=output_root)
+        if dirs.vendor_root is not None:
+            _remove_safe_owned_tree(dirs.vendor_root, output_root=output_root)
         if dirs.stage_root is not None and not preserve_stage_for_recovery:
             _remove_safe_owned_tree(dirs.stage_root, output_root=output_root)
 
@@ -902,7 +916,8 @@ def _group_injections_by_result_set(selected: list[dict[str, Any]]) -> _ResultSe
     result_set_members: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for item in selected:
         result_set_members[item["_result_set_key"]].append(item)
-    # Members were inserted in (acquisition, source path) order, so this stable
+    # Members were inserted in (acquisition, source path) order, so this stable
+
     # sort breaks ties between result sets by source path. Sorting a set
     # instead made ties follow string-hash randomization, so R01/R02 and the
     # raw sheet names could swap between runs on the same data.

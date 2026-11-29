@@ -894,6 +894,14 @@ def _run_bridge(
             except OSError:
                 report_detail = ""
         detail = "\n".join(part for part in (message, report_detail) if part)
+        if "PathTooLongException" in detail:
+            longest = max((len(str(path)) for path in work_area.rglob("*")), default=len(str(work_area)))
+            raise RuntimeError(
+                f"Agilent vendor bridge failed for {work_area.name}: the staged result set "
+                f"needs paths up to {longest} characters, but the Agilent bridge only "
+                "accepts paths up to 260 characters. Choose a shorter --output-root "
+                "and run again; the raw data is unchanged."
+            )
         raise RuntimeError(
             f"Agilent vendor bridge failed for {work_area.name} with exit code "
             f"{completed.returncode}: {detail[-4000:]}"
