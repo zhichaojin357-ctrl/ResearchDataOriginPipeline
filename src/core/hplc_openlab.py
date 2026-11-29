@@ -125,8 +125,57 @@ def _resolved_vendor_options(options: HplcOpenLabExportOptions) -> tuple[Path, P
     return runtime_bin.resolve(), bridge_exe.resolve(), processing_method.resolve()
 
 
-def run_hplc_openlab_export(project_root: Path, options: HplcOpenLabExportOptions) -> dict[str, Any]:
-    """Decode Agilent OpenLab result sets and build a data-only Excel workbook."""
+@dataclass
+class _ExportPlan:
+    """Resolved inputs, output locations and planning dataset for one export."""
+
+    input_root: Path
+    output_root: Path
+    builder_workdir: Path
+    builder_source: Path
+    vendor_options: tuple[Path, Path, Path] | None
+    workbook_path: Path
+    slug: str
+    previews_dir: Path
+    planning_dataset: dict[str, Any]
+    workbook_paths: Any
+    dataset_path: Path
+    verification_path: Path
+    builder_log_path: Path
+    metadata_path: Path
+    report_path: Path
+    vendor_manifest_path: Path | None
+    vendor_log_path: Path | None
+    file_targets: tuple[Path, ...]
+    preview_targets: Any
+
+
+@dataclass
+class _StageDirs:
+    """Staging directories created so far; cleaned up by the caller's ``finally``."""
+
+    stage_root: Path | None = None
+    builder_run_dir: Path | None = None
+
+
+@dataclass(frozen=True)
+class _StagedPaths:
+    workbook_paths: list[Path]
+    dataset_path: Path
+    verification_path: Path
+    builder_log_path: Path
+    metadata_path: Path
+    report_path: Path
+    vendor_manifest_path: Path | None
+    vendor_log_path: Path | None
+    preview_targets: tuple[Path, ...]
+    previews_dir: Path
+
+
+def _validate_export_inputs(
+    project_root: Path,
+    options: HplcOpenLabExportOptions,
+) -> tuple[Path, Path, Path, Path, tuple[Path, Path, Path] | None]:
     input_root = options.input_root.resolve()
     if not input_root.is_dir():
         raise NotADirectoryError(f"OpenLab input root does not exist or is not a directory: {input_root}")
@@ -144,7 +193,18 @@ def run_hplc_openlab_export(project_root: Path, options: HplcOpenLabExportOption
     _validate_artifact_workdir(builder_workdir)
     builder_source = _validate_workbook_builder_inputs(project_root, options.node_exe)
     vendor_options = _resolved_vendor_options(options)
+    return input_root, output_root, builder_workdir, builder_source, vendor_options
 
+
+def _plan_export(
+    project_root: Path,
+    options: HplcOpenLabExportOptions,
+    input_root: Path,
+    output_root: Path,
+    builder_workdir: Path,
+    builder_source: Path,
+    vendor_options: tuple[Path, Path, Path] | None,
+) -> _ExportPlan:
     output_name = options.output_name or f"agilent_hplc_openlab_{options.since:%Y%m%d}_plus.xlsx"
     if Path(output_name).name != output_name or Path(output_name).suffix.casefold() != ".xlsx":
         raise ValueError("--output-name must be one .xlsx filename without directory components")
@@ -199,242 +259,352 @@ def run_hplc_openlab_export(project_root: Path, options: HplcOpenLabExportOption
         owned_directory_targets=preview_targets,
         force=options.force,
     )
+    return _ExportPlan(
+        input_root=input_root,
+        output_root=output_root,
+        builder_workdir=builder_workdir,
+        builder_source=builder_source,
+        vendor_options=vendor_options,
+        workbook_path=workbook_path,
+        slug=slug,
+        previews_dir=previews_dir,
+        planning_dataset=planning_dataset,
+        workbook_paths=workbook_paths,
+        dataset_path=dataset_path,
+        verification_path=verification_path,
+        builder_log_path=builder_log_path,
+        metadata_path=metadata_path,
+        report_path=report_path,
+        vendor_manifest_path=vendor_manifest_path,
+        vendor_log_path=vendor_log_path,
+        file_targets=file_targets,
+        preview_targets=preview_targets,
+    )
+
+
+def _create_stage_dirs(plan: _ExportPlan, dirs: _StageDirs) -> tuple[Path, Path]:
+    output_root = plan.output_root
+    dirs.stage_root = lexical_absolute_path(
+        Path(
+            tempfile.mkdtemp(
+                prefix=f".{plan.slug}.staging-",
+                dir=output_root,
+            )
+        )
+    )
+    ensure_safe_output_file_target(dirs.stage_root, output_root=output_root)
+    stage_payload_root = dirs.stage_root / "payload"
+    stage_payload_root.mkdir()
+
+    dirs.builder_run_dir = lexical_absolute_path(
+        Path(
+            tempfile.mkdtemp(
+                prefix=f".{plan.slug}.builder-",
+                dir=plan.builder_workdir,
+            )
+        )
+    )
+    ensure_safe_output_file_target(dirs.builder_run_dir, output_root=output_root)
+    staged_builder_copy = dirs.builder_run_dir / plan.builder_source.name
+    return stage_payload_root, staged_builder_copy
+
+
+def _stage_target_paths(plan: _ExportPlan, stage_payload_root: Path) -> _StagedPaths:
+    output_root = plan.output_root
+    vendor_manifest_path = plan.vendor_manifest_path
+    vendor_log_path = plan.vendor_log_path
+    return _StagedPaths(
+        workbook_paths=[
+            _staged_hplc_path(path, output_root, stage_payload_root)
+            for path in plan.workbook_paths
+        ],
+        dataset_path=_staged_hplc_path(plan.dataset_path, output_root, stage_payload_root),
+        verification_path=_staged_hplc_path(
+            plan.verification_path,
+            output_root,
+            stage_payload_root,
+        ),
+        builder_log_path=_staged_hplc_path(
+            plan.builder_log_path,
+            output_root,
+            stage_payload_root,
+        ),
+        metadata_path=_staged_hplc_path(plan.metadata_path, output_root, stage_payload_root),
+        report_path=_staged_hplc_path(plan.report_path, output_root, stage_payload_root),
+        vendor_manifest_path=(
+            _staged_hplc_path(vendor_manifest_path, output_root, stage_payload_root)
+            if vendor_manifest_path is not None
+            else None
+        ),
+        vendor_log_path=(
+            _staged_hplc_path(vendor_log_path, output_root, stage_payload_root)
+            if vendor_log_path is not None
+            else None
+        ),
+        preview_targets=tuple(
+            _staged_hplc_path(path, output_root, stage_payload_root)
+            for path in plan.preview_targets
+        ),
+        previews_dir=_staged_hplc_path(plan.previews_dir, output_root, stage_payload_root),
+    )
+
+
+def _resolve_dataset_with_optional_vendor(
+    project_root: Path,
+    options: HplcOpenLabExportOptions,
+    plan: _ExportPlan,
+    stage_root: Path,
+    staged: _StagedPaths,
+) -> dict[str, Any]:
+    input_root = plan.input_root
+    output_root = plan.output_root
+    workbook_path = plan.workbook_path
+    workbook_paths = plan.workbook_paths
+    planning_dataset = plan.planning_dataset
+    staged_vendor_manifest_path = staged.vendor_manifest_path
+    staged_vendor_log_path = staged.vendor_log_path
+    vendor_options = plan.vendor_options
+
+    vendor_result: OpenLabVendorReprocessResult | None = None
+    if vendor_options is not None:
+        runtime_bin, bridge_exe, processing_method = vendor_options
+        vendor_result = reprocess_openlab_with_vendor_method(
+            source_root=input_root,
+            staged_input_root=stage_root / "vendor_input",
+            dataset=planning_dataset,
+            runtime_bin=runtime_bin,
+            bridge_exe=bridge_exe,
+            processing_method=processing_method,
+            timeout_seconds=options.vendor_timeout_seconds,
+        )
+        dataset = extract_hplc_openlab_dataset(
+            vendor_result.effective_input_root,
+            options.since,
+        )
+        dataset = apply_vendor_reprocess_provenance(
+            dataset,
+            vendor_result,
+            source_root_name=input_root.name,
+        )
+        dataset = attach_hplc_analysis(dataset, project_root, copy_dataset=False)
+        dataset["workbook_plan"] = _build_workbook_plan(dataset, workbook_path)
+        vendor_workbook_paths = _planned_workbook_paths(
+            output_root,
+            workbook_path,
+            dataset["workbook_plan"],
+        )
+        if vendor_workbook_paths != workbook_paths:
+            raise RuntimeError("Vendor reprocessing changed the planned HPLC workbook layout")
+        assert staged_vendor_manifest_path is not None
+        assert staged_vendor_log_path is not None
+        staged_vendor_manifest_path.parent.mkdir(parents=True, exist_ok=True)
+        staged_vendor_manifest_path.write_text(
+            json.dumps(vendor_result.manifest, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+        staged_vendor_log_path.parent.mkdir(parents=True, exist_ok=True)
+        staged_vendor_log_path.write_text(vendor_result.log_text, encoding="utf-8")
+    else:
+        dataset = planning_dataset
+    return dataset
+
+
+def _write_dataset_and_build_workbook(
+    project_root: Path,
+    options: HplcOpenLabExportOptions,
+    plan: _ExportPlan,
+    staged: _StagedPaths,
+    staged_builder_copy: Path,
+    dataset: dict[str, Any],
+) -> None:
+    staged.dataset_path.parent.mkdir(parents=True, exist_ok=True)
+    staged.dataset_path.write_text(
+        json.dumps(dataset, ensure_ascii=False, separators=(",", ":")),
+        encoding="utf-8",
+    )
+    _run_workbook_builder(
+        project_root=project_root,
+        node_exe=options.node_exe,
+        builder_workdir=plan.builder_workdir,
+        builder_copy_path=staged_builder_copy,
+        dataset_path=staged.dataset_path,
+        workbook_path=staged.workbook_paths[0],
+        previews_dir=staged.previews_dir,
+        verification_path=staged.verification_path,
+        log_path=staged.builder_log_path,
+    )
+
+
+def _write_staged_metadata_and_report(
+    plan: _ExportPlan,
+    staged: _StagedPaths,
+    dataset: dict[str, Any],
+) -> None:
+    metadata_payload = _metadata_payload(
+        dataset,
+        plan.workbook_paths,
+        plan.output_root,
+        plan.dataset_path,
+        plan.verification_path,
+    )
+    staged.metadata_path.parent.mkdir(parents=True, exist_ok=True)
+    staged.metadata_path.write_text(
+        json.dumps(metadata_payload, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    staged.report_path.parent.mkdir(parents=True, exist_ok=True)
+    staged.report_path.write_text(
+        _summary_markdown(dataset, plan.workbook_paths, plan.output_root),
+        encoding="utf-8",
+    )
+
+
+def _validate_and_commit_package(
+    options: HplcOpenLabExportOptions,
+    plan: _ExportPlan,
+    staged: _StagedPaths,
+    stage_root: Path,
+    stage_payload_root: Path,
+    dataset: dict[str, Any],
+) -> None:
+    output_root = plan.output_root
+    staged_vendor_manifest_path = staged.vendor_manifest_path
+    staged_vendor_log_path = staged.vendor_log_path
+
+    staged_preview_files = _validate_staged_hplc_package(
+        stage_payload_root=stage_payload_root,
+        dataset=dataset,
+        workbook_paths=tuple(staged.workbook_paths),
+        dataset_path=staged.dataset_path,
+        verification_path=staged.verification_path,
+        builder_log_path=staged.builder_log_path,
+        metadata_path=staged.metadata_path,
+        report_path=staged.report_path,
+        vendor_manifest_path=staged_vendor_manifest_path,
+        vendor_log_path=staged_vendor_log_path,
+        preview_directories=staged.preview_targets,
+        previews_root=staged.previews_dir,
+    )
+    _rewrite_staged_builder_paths(
+        verification_path=staged.verification_path,
+        builder_log_path=staged.builder_log_path,
+        stage_payload_root=stage_payload_root,
+        output_root=output_root,
+    )
+    _validate_builder_verification_file(
+        staged.verification_path,
+        expected_workbook_paths=tuple(plan.workbook_paths),
+        expected_preview_files=tuple(
+            _published_hplc_path(
+                path,
+                stage_payload_root,
+                output_root,
+            )
+            for path in staged_preview_files
+        ),
+    )
+
+    staged_file_targets = (
+        *staged.workbook_paths,
+        staged.dataset_path,
+        staged.verification_path,
+        staged.builder_log_path,
+        staged.metadata_path,
+        staged.report_path,
+        *(
+            (staged_vendor_manifest_path, staged_vendor_log_path)
+            if staged_vendor_manifest_path is not None and staged_vendor_log_path is not None
+            else ()
+        ),
+    )
+    _commit_staged_hplc_package(
+        output_root=output_root,
+        stage_root=stage_root,
+        staged_file_targets=tuple(staged_file_targets),
+        final_file_targets=tuple(plan.file_targets),
+        staged_directory_targets=staged.preview_targets,
+        final_directory_targets=plan.preview_targets,
+        force=options.force,
+    )
+
+
+def run_hplc_openlab_export(project_root: Path, options: HplcOpenLabExportOptions) -> dict[str, Any]:
+    """Decode Agilent OpenLab result sets and build a data-only Excel workbook."""
+    (
+        input_root,
+        output_root,
+        builder_workdir,
+        builder_source,
+        vendor_options,
+    ) = _validate_export_inputs(project_root, options)
+    plan = _plan_export(
+        project_root,
+        options,
+        input_root,
+        output_root,
+        builder_workdir,
+        builder_source,
+        vendor_options,
+    )
 
     output_root.mkdir(parents=True, exist_ok=True)
     ensure_safe_output_file_target(output_root, output_root=output_root)
 
-    stage_root: Path | None = None
-    builder_run_dir: Path | None = None
+    dirs = _StageDirs()
     preserve_stage_for_recovery = False
     try:
-        stage_root = lexical_absolute_path(
-            Path(
-                tempfile.mkdtemp(
-                    prefix=f".{slug}.staging-",
-                    dir=output_root,
-                )
-            )
+        stage_payload_root, staged_builder_copy = _create_stage_dirs(plan, dirs)
+        stage_root = dirs.stage_root
+        assert stage_root is not None
+        staged = _stage_target_paths(plan, stage_payload_root)
+        dataset = _resolve_dataset_with_optional_vendor(
+            project_root,
+            options,
+            plan,
+            stage_root,
+            staged,
         )
-        ensure_safe_output_file_target(stage_root, output_root=output_root)
-        stage_payload_root = stage_root / "payload"
-        stage_payload_root.mkdir()
-
-        builder_run_dir = lexical_absolute_path(
-            Path(
-                tempfile.mkdtemp(
-                    prefix=f".{slug}.builder-",
-                    dir=builder_workdir,
-                )
-            )
-        )
-        ensure_safe_output_file_target(builder_run_dir, output_root=output_root)
-        staged_builder_copy = builder_run_dir / builder_source.name
-
-        staged_workbook_paths = [
-            _staged_hplc_path(path, output_root, stage_payload_root)
-            for path in workbook_paths
-        ]
-        staged_dataset_path = _staged_hplc_path(
-            dataset_path,
-            output_root,
-            stage_payload_root,
-        )
-        staged_verification_path = _staged_hplc_path(
-            verification_path,
-            output_root,
-            stage_payload_root,
-        )
-        staged_builder_log_path = _staged_hplc_path(
-            builder_log_path,
-            output_root,
-            stage_payload_root,
-        )
-        staged_metadata_path = _staged_hplc_path(
-            metadata_path,
-            output_root,
-            stage_payload_root,
-        )
-        staged_report_path = _staged_hplc_path(
-            report_path,
-            output_root,
-            stage_payload_root,
-        )
-        staged_vendor_manifest_path = (
-            _staged_hplc_path(vendor_manifest_path, output_root, stage_payload_root)
-            if vendor_manifest_path is not None
-            else None
-        )
-        staged_vendor_log_path = (
-            _staged_hplc_path(vendor_log_path, output_root, stage_payload_root)
-            if vendor_log_path is not None
-            else None
-        )
-        staged_preview_targets = tuple(
-            _staged_hplc_path(path, output_root, stage_payload_root)
-            for path in preview_targets
-        )
-        staged_previews_dir = _staged_hplc_path(
-            previews_dir,
-            output_root,
-            stage_payload_root,
-        )
-
-        vendor_result: OpenLabVendorReprocessResult | None = None
-        if vendor_options is not None:
-            runtime_bin, bridge_exe, processing_method = vendor_options
-            vendor_result = reprocess_openlab_with_vendor_method(
-                source_root=input_root,
-                staged_input_root=stage_root / "vendor_input",
-                dataset=planning_dataset,
-                runtime_bin=runtime_bin,
-                bridge_exe=bridge_exe,
-                processing_method=processing_method,
-                timeout_seconds=options.vendor_timeout_seconds,
-            )
-            dataset = extract_hplc_openlab_dataset(
-                vendor_result.effective_input_root,
-                options.since,
-            )
-            dataset = apply_vendor_reprocess_provenance(
-                dataset,
-                vendor_result,
-                source_root_name=input_root.name,
-            )
-            dataset = attach_hplc_analysis(dataset, project_root, copy_dataset=False)
-            dataset["workbook_plan"] = _build_workbook_plan(dataset, workbook_path)
-            vendor_workbook_paths = _planned_workbook_paths(
-                output_root,
-                workbook_path,
-                dataset["workbook_plan"],
-            )
-            if vendor_workbook_paths != workbook_paths:
-                raise RuntimeError("Vendor reprocessing changed the planned HPLC workbook layout")
-            assert staged_vendor_manifest_path is not None
-            assert staged_vendor_log_path is not None
-            staged_vendor_manifest_path.parent.mkdir(parents=True, exist_ok=True)
-            staged_vendor_manifest_path.write_text(
-                json.dumps(vendor_result.manifest, ensure_ascii=False, indent=2),
-                encoding="utf-8",
-            )
-            staged_vendor_log_path.parent.mkdir(parents=True, exist_ok=True)
-            staged_vendor_log_path.write_text(vendor_result.log_text, encoding="utf-8")
-        else:
-            dataset = planning_dataset
-
-        staged_dataset_path.parent.mkdir(parents=True, exist_ok=True)
-        staged_dataset_path.write_text(
-            json.dumps(dataset, ensure_ascii=False, separators=(",", ":")),
-            encoding="utf-8",
-        )
-        _run_workbook_builder(
-            project_root=project_root,
-            node_exe=options.node_exe,
-            builder_workdir=builder_workdir,
-            builder_copy_path=staged_builder_copy,
-            dataset_path=staged_dataset_path,
-            workbook_path=staged_workbook_paths[0],
-            previews_dir=staged_previews_dir,
-            verification_path=staged_verification_path,
-            log_path=staged_builder_log_path,
-        )
-
-        metadata_payload = _metadata_payload(
+        _write_dataset_and_build_workbook(
+            project_root,
+            options,
+            plan,
+            staged,
+            staged_builder_copy,
             dataset,
-            workbook_paths,
-            output_root,
-            dataset_path,
-            verification_path,
         )
-        staged_metadata_path.parent.mkdir(parents=True, exist_ok=True)
-        staged_metadata_path.write_text(
-            json.dumps(metadata_payload, ensure_ascii=False, indent=2),
-            encoding="utf-8",
-        )
-        staged_report_path.parent.mkdir(parents=True, exist_ok=True)
-        staged_report_path.write_text(
-            _summary_markdown(dataset, workbook_paths, output_root),
-            encoding="utf-8",
-        )
-
-        staged_preview_files = _validate_staged_hplc_package(
-            stage_payload_root=stage_payload_root,
-            dataset=dataset,
-            workbook_paths=tuple(staged_workbook_paths),
-            dataset_path=staged_dataset_path,
-            verification_path=staged_verification_path,
-            builder_log_path=staged_builder_log_path,
-            metadata_path=staged_metadata_path,
-            report_path=staged_report_path,
-            vendor_manifest_path=staged_vendor_manifest_path,
-            vendor_log_path=staged_vendor_log_path,
-            preview_directories=staged_preview_targets,
-            previews_root=staged_previews_dir,
-        )
-        _rewrite_staged_builder_paths(
-            verification_path=staged_verification_path,
-            builder_log_path=staged_builder_log_path,
-            stage_payload_root=stage_payload_root,
-            output_root=output_root,
-        )
-        _validate_builder_verification_file(
-            staged_verification_path,
-            expected_workbook_paths=tuple(workbook_paths),
-            expected_preview_files=tuple(
-                _published_hplc_path(
-                    path,
-                    stage_payload_root,
-                    output_root,
-                )
-                for path in staged_preview_files
-            ),
-        )
-
-        staged_file_targets = (
-            *staged_workbook_paths,
-            staged_dataset_path,
-            staged_verification_path,
-            staged_builder_log_path,
-            staged_metadata_path,
-            staged_report_path,
-            *(
-                (staged_vendor_manifest_path, staged_vendor_log_path)
-                if staged_vendor_manifest_path is not None and staged_vendor_log_path is not None
-                else ()
-            ),
-        )
-        _commit_staged_hplc_package(
-            output_root=output_root,
-            stage_root=stage_root,
-            staged_file_targets=tuple(staged_file_targets),
-            final_file_targets=tuple(file_targets),
-            staged_directory_targets=staged_preview_targets,
-            final_directory_targets=preview_targets,
-            force=options.force,
+        _write_staged_metadata_and_report(plan, staged, dataset)
+        _validate_and_commit_package(
+            options,
+            plan,
+            staged,
+            stage_root,
+            stage_payload_root,
+            dataset,
         )
     except _HplcRollbackError:
         preserve_stage_for_recovery = True
         raise
     finally:
-        if builder_run_dir is not None:
-            _remove_safe_owned_tree(builder_run_dir, output_root=output_root)
-        if stage_root is not None and not preserve_stage_for_recovery:
-            _remove_safe_owned_tree(stage_root, output_root=output_root)
+        if dirs.builder_run_dir is not None:
+            _remove_safe_owned_tree(dirs.builder_run_dir, output_root=output_root)
+        if dirs.stage_root is not None and not preserve_stage_for_recovery:
+            _remove_safe_owned_tree(dirs.stage_root, output_root=output_root)
 
     return {
-        "workbook": workbook_path,
-        "workbooks": workbook_paths,
-        "dataset": dataset_path,
-        "metadata": metadata_path,
-        "report": report_path,
-        "verification": verification_path,
-        "preview_dir": previews_dir,
-        "vendor_manifest": vendor_manifest_path,
-        "vendor_log": vendor_log_path,
+        "workbook": plan.workbook_path,
+        "workbooks": plan.workbook_paths,
+        "dataset": plan.dataset_path,
+        "metadata": plan.metadata_path,
+        "report": plan.report_path,
+        "verification": plan.verification_path,
+        "preview_dir": plan.previews_dir,
+        "vendor_manifest": plan.vendor_manifest_path,
+        "vendor_log": plan.vendor_log_path,
         "summary": dataset["summary"],
     }
 
 
-def _commit_staged_hplc_package(
+def _check_hplc_commit_inputs(
     *,
     output_root: Path,
     stage_root: Path,
@@ -443,12 +613,7 @@ def _commit_staged_hplc_package(
     staged_directory_targets: tuple[Path, ...],
     final_directory_targets: tuple[Path, ...],
     force: bool,
-) -> None:
-    if len(staged_file_targets) != len(final_file_targets):
-        raise ValueError("Staged and final OpenLab file target counts do not match")
-    if len(staged_directory_targets) != len(final_directory_targets):
-        raise ValueError("Staged and final OpenLab directory target counts do not match")
-
+) -> Any:
     final_plan = _preflight_hplc_outputs(
         output_root,
         file_targets=final_file_targets,
@@ -472,6 +637,72 @@ def _commit_staged_hplc_package(
             )
         for path in staged_plan[1]:
             _assert_safe_regular_file(path, output_root=stage_root)
+    return final_plan
+
+
+def _rollback_failed_hplc_commit(
+    exc: Exception,
+    *,
+    installed_targets: list[tuple[str, Path]],
+    moved_backups: list[tuple[str, Path, Path]],
+    output_root: Path,
+    stage_root: Path,
+) -> None:
+    rollback_errors: list[str] = []
+    for kind, final_path in reversed(installed_targets):
+        try:
+            _remove_committed_hplc_target(
+                kind,
+                final_path,
+                output_root=output_root,
+            )
+        except Exception as rollback_exc:
+            rollback_errors.append(f"remove {final_path}: {rollback_exc}")
+    for _kind, backup_path, final_path in reversed(moved_backups):
+        try:
+            if os.path.lexists(os.fspath(final_path)):
+                raise RuntimeError(
+                    "unexpected target appeared before rollback restoration"
+                )
+            final_path.parent.mkdir(parents=True, exist_ok=True)
+            _atomic_replace(backup_path, final_path)
+        except Exception as rollback_exc:
+            rollback_errors.append(f"restore {final_path}: {rollback_exc}")
+    if rollback_errors:
+        raise _HplcRollbackError(
+            "OpenLab package commit failed and rollback was incomplete; "
+            f"recovery files were preserved under {stage_root}. Details: "
+            + "; ".join(rollback_errors)
+        ) from exc
+    raise RuntimeError(
+        f"OpenLab package commit failed; the previous package was restored: {exc}"
+    ) from exc
+
+
+def _commit_staged_hplc_package(
+    *,
+    output_root: Path,
+    stage_root: Path,
+    staged_file_targets: tuple[Path, ...],
+    final_file_targets: tuple[Path, ...],
+    staged_directory_targets: tuple[Path, ...],
+    final_directory_targets: tuple[Path, ...],
+    force: bool,
+) -> None:
+    if len(staged_file_targets) != len(final_file_targets):
+        raise ValueError("Staged and final OpenLab file target counts do not match")
+    if len(staged_directory_targets) != len(final_directory_targets):
+        raise ValueError("Staged and final OpenLab directory target counts do not match")
+
+    final_plan = _check_hplc_commit_inputs(
+        output_root=output_root,
+        stage_root=stage_root,
+        staged_file_targets=staged_file_targets,
+        final_file_targets=final_file_targets,
+        staged_directory_targets=staged_directory_targets,
+        final_directory_targets=final_directory_targets,
+        force=force,
+    )
 
     backup_root = ensure_safe_output_file_target(
         stage_root / "rollback",
@@ -526,35 +757,13 @@ def _commit_staged_hplc_package(
             _atomic_replace(staged_path, final_path)
             installed_targets.append(("directory", final_path))
     except Exception as exc:
-        rollback_errors: list[str] = []
-        for kind, final_path in reversed(installed_targets):
-            try:
-                _remove_committed_hplc_target(
-                    kind,
-                    final_path,
-                    output_root=output_root,
-                )
-            except Exception as rollback_exc:
-                rollback_errors.append(f"remove {final_path}: {rollback_exc}")
-        for _kind, backup_path, final_path in reversed(moved_backups):
-            try:
-                if os.path.lexists(os.fspath(final_path)):
-                    raise RuntimeError(
-                        "unexpected target appeared before rollback restoration"
-                    )
-                final_path.parent.mkdir(parents=True, exist_ok=True)
-                _atomic_replace(backup_path, final_path)
-            except Exception as rollback_exc:
-                rollback_errors.append(f"restore {final_path}: {rollback_exc}")
-        if rollback_errors:
-            raise _HplcRollbackError(
-                "OpenLab package commit failed and rollback was incomplete; "
-                f"recovery files were preserved under {stage_root}. Details: "
-                + "; ".join(rollback_errors)
-            ) from exc
-        raise RuntimeError(
-            f"OpenLab package commit failed; the previous package was restored: {exc}"
-        ) from exc
+        _rollback_failed_hplc_commit(
+            exc,
+            installed_targets=installed_targets,
+            moved_backups=moved_backups,
+            output_root=output_root,
+            stage_root=stage_root,
+        )
 
 
 def _atomic_replace(source: Path, target: Path) -> None:
@@ -933,24 +1142,7 @@ def _assemble_openlab_dataset(
     }
 
 
-def _build_injection_record(
-    *,
-    input_root: Path,
-    dx_path: Path,
-    acquisition: datetime,
-    acquisition_source: str,
-    decoded: Any,
-    context: dict[str, Any],
-) -> dict[str, Any]:
-    relative = dx_path.relative_to(input_root)
-    if input_root.suffix.casefold() == ".rslt" and len(relative.parts) == 1:
-        batch_folder = input_root.parent.name
-    else:
-        batch_folder = relative.parts[0] if relative.parts else input_root.name
-    result_set_folder = dx_path.parent.name
-    result_set_key = _relative_text(dx_path.parent, input_root)
-    raw_file_info = context["injections_by_raw_file"].get(dx_path.name, {})
-    setup_info = context["sample_setups"].get(raw_file_info.get("SampleSetupId", ""), {})
+def _decoded_signals(decoded: Any, dx_path: Path) -> list[dict[str, Any]]:
     signals: list[dict[str, Any]] = []
     for datafile in decoded.datafiles:
         x = np.asarray(datafile.xlabels, dtype=float).reshape(-1)
@@ -988,6 +1180,28 @@ def _build_injection_record(
         )
     if not signals:
         raise ValueError(f"no detector signal decoded from {dx_path}")
+    return signals
+
+
+def _build_injection_record(
+    *,
+    input_root: Path,
+    dx_path: Path,
+    acquisition: datetime,
+    acquisition_source: str,
+    decoded: Any,
+    context: dict[str, Any],
+) -> dict[str, Any]:
+    relative = dx_path.relative_to(input_root)
+    if input_root.suffix.casefold() == ".rslt" and len(relative.parts) == 1:
+        batch_folder = input_root.parent.name
+    else:
+        batch_folder = relative.parts[0] if relative.parts else input_root.name
+    result_set_folder = dx_path.parent.name
+    result_set_key = _relative_text(dx_path.parent, input_root)
+    raw_file_info = context["injections_by_raw_file"].get(dx_path.name, {})
+    setup_info = context["sample_setups"].get(raw_file_info.get("SampleSetupId", ""), {})
+    signals = _decoded_signals(decoded, dx_path)
 
     rx_result = _parse_optional_rx_result(dx_path.with_suffix(".rx"), context)
     peak_areas = [peak["area"] for peak in rx_result["peaks"] if peak["area"] is not None]
