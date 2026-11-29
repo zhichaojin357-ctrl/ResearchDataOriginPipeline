@@ -16,6 +16,7 @@ from src.core.template_format import axis_ranges
 from src.core.template_format import conformance as _conformance_mod
 from src.core.template_format import legends_styles
 from src.core.template_format import objects_io
+from src.core.template_format import otpu_workbook
 from src.core.template_format import spectroscopy_policies
 from src.core.template_format import xps_policies
 from src.core.template_format import xrd_policies
@@ -244,6 +245,15 @@ def _epr_legend(ctx: PolicyContext, data_axis_policy: Policy) -> LegendStep:
     legend_policy = axis_ranges._apply_adaptive_epr_direct_labels(
         ctx.operations, ctx.graph_name, ctx.product, ctx.saved_style_snapshot, ctx.rows, ctx.plot_pairs, data_axis_policy,
     )
+    if legend_policy.get("applied"):
+        # The reviewed page positions only suit the reference stack offsets;
+        # lift each label just above its own trace, as the fixed route does.
+        placement = otpu_workbook._place_verified_epr_labels_over_traces(ctx.operations, ctx.graph_name, ctx.product)
+        legend_policy = {**legend_policy, "placement": placement}
+        if not placement.get("applied"):
+            legend_policy = {**legend_policy, "applied": False, "reason": "epr_labels_could_not_be_placed_over_traces"}
+        elif placement.get("y_axis_raised"):
+            data_axis_policy = {**data_axis_policy, "range_changed": True, "y_max": placement.get("y_max")}
     return _legend_failure(ctx, data_axis_policy, legend_policy, "Adaptive EPR native direct-label policy failed.")
 
 
