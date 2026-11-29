@@ -607,10 +607,10 @@ def _template_epr_origin_processing_script_legacy_three_trace(book_name: str, la
         "if((r2>=r1 && r2<=r3) || (r2>=r3 && r2<=r1)) medr=r2; "
         "if((r3>=r1 && r3<=r2) || (r3>=r2 && r3<=r1)) medr=r3; "
         "double step=medr*0.85; "
-        # Grow the step only when a trace would cross its neighbour (top
-        # col(8), middle col(9), bottom col(10)), keeping a small gap.
-        "dataset __rdop_epr_gap; __rdop_epr_gap=col(9)-col(8); double need=max(__rdop_epr_gap); "
-        "__rdop_epr_gap=col(10)-col(9); double need2=max(__rdop_epr_gap); if(need2>need) need=need2; "
+        # As in the reviewed reference, each trace keeps its own band (top
+        # col(8), middle col(9), bottom col(10)): grow the step until a
+        # trace's highest point clears the lowest point above, plus a gap.
+        "double need=max(col(9))-min(col(8)); double need2=max(col(10))-min(col(9)); if(need2>need) need=need2; "
         "need=need+medr*0.1; if(need>step) step=need; "
         "if(step<=100) step=ceil(step/10)*10; else step=ceil(step/50)*50; "
         "col(11)=col(8)+2*step; col(12)=col(9)+step; col(13)=col(10); "
@@ -699,15 +699,14 @@ def _template_epr_origin_processing_script(book_name: str, labels: list[str]) ->
             "double step=medr*0.85",
         ]
     )
-    # Traces run top to bottom; grow the step only when one would cross its
-    # neighbour, keeping a small gap.
+    # Traces run top to bottom.  As in the reviewed reference, each keeps its
+    # own band: grow the step until a trace's highest point clears the lowest
+    # point of the trace above, plus a small gap.
     if trace_count > 1:
-        commands.append("dataset __rdop_epr_gap")
         commands.append("double need=-1e300")
         for index in range(trace_count - 1):
             upper = smoothed_start + index
-            commands.append(f"__rdop_epr_gap=col({upper + 1})-col({upper})")
-            commands.append("if(max(__rdop_epr_gap)>need) need=max(__rdop_epr_gap)")
+            commands.append(f"if(max(col({upper + 1}))-min(col({upper}))>need) need=max(col({upper + 1}))-min(col({upper}))")
         commands.append("need=need+medr*0.1")
         commands.append("if(need>step) step=need")
     commands.append("if(step<=100) step=ceil(step/10)*10; else step=ceil(step/50)*50")

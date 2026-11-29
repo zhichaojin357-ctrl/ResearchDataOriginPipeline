@@ -1035,12 +1035,13 @@ def _offset_step(traces: list[list[float]]) -> float:
         return 100.0
     median_range = median(ranges)
     raw_step = median_range * 0.85
-    # Traces are listed top to bottom; a step that lets a large-amplitude
-    # trace cross its neighbour grows to the smallest non-crossing step plus
-    # a small gap.  Traces that already clear keep the median rule.
+    # Traces are listed top to bottom.  As in the reviewed reference, each
+    # trace keeps its own band: the step grows until a trace's highest point
+    # sits below the lowest point of the trace above, plus a small gap.
+    # Traces whose bands already clear keep the median rule.
     for upper, lower in zip(traces, traces[1:]):
-        if upper and lower and len(upper) == len(lower):
-            need = max(low - high for high, low in zip(upper, lower)) + 0.1 * median_range
+        if upper and lower:
+            need = max(lower) - min(upper) + 0.1 * median_range
             raw_step = max(raw_step, need)
     if raw_step <= 100:
         return round(raw_step / 10.0 + 0.499) * 10.0
