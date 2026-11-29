@@ -774,6 +774,150 @@ def _apply_oth_then_snapshot(
     return None
 
 
+# Reviewed XPS non-in-situ text objects and the stacked sample (0 = lower)
+# each one describes; peak labels first, so sample names avoid them.
+XPS_NON_IN_SITU_LABEL_SAMPLES = (
+    ("Text2", 0), ("Text3", 0), ("Text4", 1), ("Text5", 1), ("Text", 0), ("Text1", 1),
+)
+XPS_NON_IN_SITU_PLOTS_PER_SAMPLE = 9
+
+
+def _place_verified_xps_non_in_situ_labels(
+    operations: object,
+    graph_name: str,
+    product: ProductContext,
+) -> dict[str, object]:
+    """Lift each sample name and peak label just clear of its own sample's traces.
+
+    The reviewed objects sit at fixed axis coordinates that suit the reviewed
+    data; with current data a label can land on its own trace or on the
+    baseline of the sample above.  Each label keeps its X and moves to just
+    above the highest point of its own sample's traces under it, and above any
+    label already placed there.  A lower-sample label must also stay below the
+    upper sample's traces; labels never leave the frame and the axes are not
+    changed.  A label without clear space keeps its reviewed position and the
+    case is reported.
+    """
+
+    from src.core import origin_style_assets as _origin_style_assets_mod
+
+    graph = graph_name.replace('"', "")
+
+    def read(expression: str) -> float | None:
+        operations.run_labtalk(f'win -a "{graph}"; __rdop_v={expression};')
+        return _finite_numeric_value(operations.get_labtalk_variable("__rdop_v").payload.get("value"))
+
+    snapshot = _origin_style_assets_mod.read_graph_data_snapshot(
+        operations,
+        graph_name,
+        source_label=product.origin_file.name,
+    )
+    plots = sorted(
+        (plot for plot in snapshot.get("plots", []) if isinstance(plot, dict) and int(plot.get("layer_index") or 1) == 1),
+        key=lambda plot: int(plot.get("plot_index") or 0),
+    )
+    y_to = read("layer.y.to")
+    if y_to is None or len(plots) != 2 * XPS_NON_IN_SITU_PLOTS_PER_SAMPLE:
+        return {"applied": False, "reason": "xps_traces_or_axis_unavailable", "plot_count": len(plots)}
+    samples = (plots[:XPS_NON_IN_SITU_PLOTS_PER_SAMPLE], plots[XPS_NON_IN_SITU_PLOTS_PER_SAMPLE:])
+
+    def values_under(sample_plots: list[dict[str, object]], low: float, high: float) -> list[float]:
+        return [
+            y_value
+            for plot in sample_plots
+            for x_raw, y_raw in zip(plot.get("x_values") or [], plot.get("y_values") or [])
+            if (x_value := _finite_numeric_value(x_raw)) is not None
+            and min(low, high) <= x_value <= max(low, high)
+            and (y_value := _finite_numeric_value(y_raw)) is not None
+        ]
+
+    x_low, x_high = sorted((read("layer.x.from") or 0.0, read("layer.x.to") or 0.0))
+    # Keep labels a little inside the frame.
+    inset = 0.01 * (x_high - x_low)
+    x_low, x_high = x_low + inset, x_high - inset
+
+    def position(
+        center_x: float,
+        half_width: float,
+        half_height: float,
+        sample: int,
+        gap: float,
+        placed_boxes: list[tuple[float, float, float, float]],
+    ) -> float | None:
+        """Lowest clear centre Y for a label centred at ``center_x``, or None."""
+        left, right = center_x - half_width, center_x + half_width
+        if left < x_low or right > x_high:
+            return None
+        # A small side margin keeps thick traces next to the text clear of it.
+        margin = 0.1 * half_width
+        own = values_under(samples[sample], left - margin, right + margin)
+        if not own:
+            return None
+        ceiling = y_to
+        if sample == 0:
+            upper = values_under(samples[1], left - margin, right + margin)
+            if upper:
+                ceiling = min(ceiling, min(upper))
+        candidate = max(own) + half_height + gap
+        # Step above any already placed label this position would overlap.
+        moved = True
+        while moved:
+            moved = False
+            for box_left, box_right, box_bottom, box_top in placed_boxes:
+                if (
+                    box_left < right and left < box_right
+                    and box_bottom < candidate + half_height + gap
+                    and candidate - half_height - gap < box_top
+                ):
+                    candidate = box_top + half_height + gap
+                    moved = True
+        return candidate if candidate + half_height + gap <= ceiling else None
+
+    placed_boxes: list[tuple[float, float, float, float]] = []
+    placed: list[dict[str, object]] = []
+    for name, sample in XPS_NON_IN_SITU_LABEL_SAMPLES:
+        x, y, x1, y1 = (read(f"{name}.{prop}") for prop in ("x", "y", "x1", "y1"))
+        if None in (x, y, x1, y1):
+            return {"applied": False, "reason": f"{name}_geometry_unavailable"}
+        half_width, half_height = abs(x - x1), abs(y1 - y)
+        if not values_under(samples[sample], x - half_width, x + half_width):
+            placed.append({"label": name, "decision": "no_trace_under_label"})
+            placed_boxes.append((x - half_width, x + half_width, y - half_height, y + half_height))
+            continue
+        # Keep the reviewed X where possible; otherwise slide sideways by up to
+        # half the label's width (nearest first) to reach clear space.
+        chosen: tuple[float, float] | None = None
+        for gap_fraction in (0.5, 0.15):
+            for shift in (0.0, 0.125, -0.125, 0.25, -0.25, 0.375, -0.375, 0.5, -0.5):
+                center_x = x + shift * 2.0 * half_width
+                center_y = position(center_x, half_width, half_height, sample, gap_fraction * half_height, placed_boxes)
+                if center_y is not None:
+                    chosen = (center_x, center_y)
+                    break
+            if chosen is not None:
+                break
+        if chosen is None:
+            placed.append({"label": name, "decision": "kept_reviewed_position_no_clear_space"})
+            placed_boxes.append((x - half_width, x + half_width, y - half_height, y + half_height))
+            continue
+        center_x, center_y = chosen
+        operations.run_labtalk(f'win -a "{graph}"; {name}.x={center_x:.12g}; {name}.y={center_y:.12g};')
+        placed_boxes.append((center_x - half_width, center_x + half_width, center_y - half_height, center_y + half_height))
+        placed.append({
+            "label": name,
+            "decision": "above_own_traces",
+            "x_shift": center_x - x,
+            "y": center_y,
+        })
+    unresolved = [item["label"] for item in placed if item["decision"] == "kept_reviewed_position_no_clear_space"]
+    return {
+        "applied": True,
+        "labels": placed,
+        "unresolved_labels": unresolved,
+        "manual_check_required": bool(unresolved),
+    }
+
+
 def _style_verified_xps_post_plot(
     operations: object,
     product: ProductContext,
@@ -817,6 +961,17 @@ def _style_verified_xps_post_plot(
             "same_data_reference_match": same_data,
             "annotation_policy": annotation_policy,
         }
+    if not is_in_situ:
+        placement = _place_verified_xps_non_in_situ_labels(operations, graph_name, product)
+        if not placement.get("applied"):
+            return {
+                "ok": False,
+                "message": "Verified XPS non-in-situ labels could not be placed over their traces.",
+                "same_data_reference_match": same_data,
+                "annotation_policy": annotation_policy,
+                "label_placement": placement,
+            }
+        annotation_policy = {**annotation_policy, "label_placement": placement}
     return {
         "ok": True,
         "method": "otpu_native_style_with_current_sample_and_peak_candidate_annotations",

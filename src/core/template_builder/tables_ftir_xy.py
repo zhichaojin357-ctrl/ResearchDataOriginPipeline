@@ -115,10 +115,15 @@ def _build_template_xy_multisource_table(
             for label, _values in series
         ]
     if pairing.product_key == "Mott-Schottky":
-        labels["legend_entries"] = [
-            _template_mott_schottky_legend_label(path, label)
-            for (label, _values), path in zip(series, used_files, strict=True)
-        ]
+        paired_names = _template_mott_pairing_names(pairing)
+        labels["legend_entries"] = (
+            _compact_shared_material_names([paired_names[path.resolve()] for path in used_files])
+            if paired_names and all(path.resolve() in paired_names for path in used_files)
+            else [
+                _template_mott_schottky_legend_label(path, label)
+                for (label, _values), path in zip(series, used_files, strict=True)
+            ]
+        )
     if pairing.product_key in {"Raman", "photocurrent"}:
         # Both reviewed products bind independent adjacent X/Y pairs.  Keep
         # each source's row order, repeated X values, and original sampling
@@ -420,6 +425,52 @@ def _template_mott_schottky_rows(path: Path) -> list[list[float | str | None]]:
     if len(numeric) < 2:
         raise ValueError(f"Mott-Schottky source does not contain a validated potential/1-C-squared pair: {path}")
     return [[potential, one_over_c2] for potential, one_over_c2 in numeric]
+
+
+def _template_mott_pairing_names(pairing: TargetPairing) -> dict[Path, str]:
+    """The pairing's legend names keyed by their explicitly paired source file.
+
+    Sources are re-ordered by frequency, so names follow their file, not their
+    position.  Returns {} unless every paired file has one nonempty name.
+    """
+    raw = pairing.raw.get("legend_entries") if isinstance(pairing.raw, dict) else None
+    paths = list(pairing.data_paths)
+    if (
+        not isinstance(raw, list)
+        or not paths
+        or len(raw) != len(paths)
+        or any(not isinstance(name, str) or not name.strip() for name in raw)
+    ):
+        return {}
+    return {path.resolve(): name.strip() for path, name in zip(paths, raw)}
+
+
+MOTT_FULL_NAME_LEGEND_ROWS = 3
+
+
+def _compact_shared_material_names(names: list[str]) -> list[str]:
+    """Drop a material shared by every name once the legend outgrows the reviewed one.
+
+    The reviewed Mott-Schottky legend shows three rows such as
+    "1500Hz BiOBr0.5Cl0.5".  With more rows, a trailing part common to every
+    name (the same material) is dropped, leaving the user's own distinguishing
+    text ("1500Hz"), so the legend stays compact.  Names are kept whole when
+    nothing is shared or the shortened names would not stay unique.
+    """
+    if len(names) <= MOTT_FULL_NAME_LEGEND_ROWS:
+        return names
+    token_lists = [name.split() for name in names]
+    shared = 0
+    while all(len(tokens) > shared + 1 for tokens in token_lists) and len(
+        {tokens[-1 - shared] for tokens in token_lists}
+    ) == 1:
+        shared += 1
+    if shared == 0:
+        return names
+    compact = [" ".join(tokens[:-shared]) for tokens in token_lists]
+    if len({value.casefold() for value in compact}) != len(compact):
+        return names
+    return compact
 
 
 def _template_mott_schottky_legend_label(path: Path, fallback: str) -> str:

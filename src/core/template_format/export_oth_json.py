@@ -454,6 +454,10 @@ def _apply_saved_theme_policies_and_legend(
             getattr(legend_layout, "message", "native legend layout failed"),
             native_legend_layout=getattr(legend_layout, "payload", {}),
         )
+    widened = (getattr(legend_layout, "payload", {}) or {}).get("axes_widened_for_legend")
+    if widened:
+        # The axes now differ from the reviewed ones; audit them as current-data ranges.
+        data_axis_policy = {**data_axis_policy, "range_changed": True, "widened_for_legend": widened}
     return {
         "saved_style_snapshot": saved_style_snapshot,
         "saved_data_snapshot": saved_data_snapshot,

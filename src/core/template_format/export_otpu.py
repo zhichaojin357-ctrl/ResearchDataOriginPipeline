@@ -276,6 +276,14 @@ def _plot_verified_otpu_graph(operations: object, run: _VerifiedOtpuRun) -> dict
             getattr(legend_layout, "message", "native legend layout failed"),
             native_legend_layout=getattr(legend_layout, "payload", {}),
         )
+    widened = (getattr(legend_layout, "payload", {}) or {}).get("axes_widened_for_legend")
+    if widened:
+        # The axes now differ from the reviewed ones; audit them as current-data ranges.
+        axis_range_policy = dict(run.post_plot_style.get("axis_range_policy") or {})
+        run.post_plot_style = {
+            **run.post_plot_style,
+            "axis_range_policy": {**axis_range_policy, "range_changed": True, "widened_for_legend": widened},
+        }
     return None
 
 

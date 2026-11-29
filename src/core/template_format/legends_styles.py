@@ -1095,8 +1095,9 @@ def _clean_exemplar_legend_entry(value: object) -> str:
 
 # Products whose axis ranges already follow the current data may widen them so
 # a long native legend gets a free position (font, canvas and layer stay
-# fixed).  EIS widens both axes together, keeping its Nyquist proportions.
-LEGEND_ROOM_AXES: dict[str, tuple[str, ...]] = {"EIS": ("x", "y")}
+# fixed).  EIS widens both axes together, keeping its Nyquist proportions;
+# Mott-Schottky gains headroom above its curves and guides.
+LEGEND_ROOM_AXES: dict[str, tuple[str, ...]] = {"EIS": ("x", "y"), "Mott-Schottky": ("y",)}
 LEGEND_ROOM_STEP = 1.12
 LEGEND_ROOM_MAX_STEPS = 8
 
@@ -1130,6 +1131,16 @@ def _place_native_legend(
             return layout
         original[axis] = (low, high)
 
+    from src.core.template_format.axis_ranges import _nice_axis_increment
+
+    increments: dict[str, float | None] = {}
+    for axis in original:
+        operations.run_labtalk(f'win -a "{graph}"; __rdop_room_inc=layer.{axis}.inc;')
+        try:
+            increments[axis] = float(app.LTVar("__rdop_room_inc"))
+        except (TypeError, ValueError, AttributeError):
+            increments[axis] = None
+
     def set_upper_ends(factor: float) -> dict[str, list[float]]:
         commands: list[str] = []
         ranges: dict[str, list[float]] = {}
@@ -1137,6 +1148,14 @@ def _place_native_legend(
             upper = low + (high - low) * factor
             title, coordinate = ("xb", "x") if axis == "x" else ("yl", "y")
             commands.append(f"layer.{axis}.to={objects_io._origin_number(upper)};")
+            # Keep the reviewed tick step unless the wider axis would crowd it.
+            step = increments.get(axis)
+            if step and step > 0 and math.isfinite(step):
+                crowded = (upper - low) / step > 10
+                commands.append(
+                    f"layer.{axis}.inc="
+                    f"{objects_io._origin_number(_nice_axis_increment(upper - low, target_ticks=7) if crowded else step)};"
+                )
             commands.append(f"{title}.{coordinate}=(layer.{axis}.from+layer.{axis}.to)/2; {title}.attach=1;")
             ranges[axis] = [low, upper]
         operations.run_labtalk(f'win -a "{graph}"; ' + " ".join(commands) + " doc -uw;")
