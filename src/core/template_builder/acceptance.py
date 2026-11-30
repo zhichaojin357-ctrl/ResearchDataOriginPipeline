@@ -265,6 +265,51 @@ def _build_template_acceptance(
         == "preserve_exemplar_exact"
     )
     axis_title_bold_required = _export_exemplar_axis_title_bold_required(export_status)
+    line_width_ok, axis_title_ok = _acceptance_line_width_and_axis_title(
+        export_status, product_style, conformance, strict_readback,
+        preserve_exemplar_exact, saved_style_asset_mode, template_base_mode, axis_title_bold_required,
+    )
+    readback_ok = bool(product_style) and bool(export_status.get("ok"))
+    visual_ok = bool(export_status.get("ok")) and has_artifacts
+    notes: list[str] = []
+    _acceptance_artifact_and_style_notes(
+        notes, core_artifacts_available, independent_reference_available,
+        verified_graph_template_mode, adaptive_oth_json_mode, origin_processing,
+        adaptive_oth_json_validation, line_width_ok, preserve_exemplar_exact, axis_title_ok,
+    )
+    visual_ok = _acceptance_frame_and_conformance_checks(
+        export_status, product_style, conformance, saved_style_asset_mode, visual_ok, notes,
+    )
+    if product.product_key == "EIS":
+        visual_ok = _acceptance_eis_checks(product, extra, visual_ok, notes)
+    visual_ok = _acceptance_origin_and_readback_checks(
+        product, export_status, product_style, strict_readback, origin_processing,
+        template_base_mode, saved_style_asset_mode, preserve_exemplar_exact,
+        axis_title_bold_required, visual_ok, notes,
+    )
+    exemplar_similarity = template.status in {"extracted", "valid", "embedded"} and template.layer_count > 0 and template.plot_count > 0 and readback_ok
+    return template_acceptance_status(
+        has_required_artifacts=has_artifacts,
+        no_label_pass=True,
+        readback_pass=readback_ok,
+        visual_acceptance=visual_ok,
+        line_width_acceptance=line_width_ok,
+        axis_title_acceptance=axis_title_ok,
+        exemplar_similarity=exemplar_similarity,
+        notes=notes,
+    )
+
+
+def _acceptance_line_width_and_axis_title(
+    export_status: dict[str, object],
+    product_style: dict[str, object],
+    conformance: dict[str, object],
+    strict_readback: dict[str, object],
+    preserve_exemplar_exact: bool,
+    saved_style_asset_mode: bool,
+    template_base_mode: bool,
+    axis_title_bold_required: bool,
+) -> tuple[bool, bool]:
     widths = product_style.get("plot_line_widths", []) if isinstance(product_style, dict) else []
     line_width_ok = (
         _line_widths_match_exemplar_conformance(conformance, widths)
@@ -304,9 +349,21 @@ def _build_template_acceptance(
                 and bool(strict_readback.get("axis_title_bold"))
                 and bool(strict_readback.get("axis_title_visible"))
             )
-    readback_ok = bool(product_style) and bool(export_status.get("ok"))
-    visual_ok = bool(export_status.get("ok")) and has_artifacts
-    notes: list[str] = []
+    return line_width_ok, axis_title_ok
+
+
+def _acceptance_artifact_and_style_notes(
+    notes: list[str],
+    core_artifacts_available: bool,
+    independent_reference_available: bool,
+    verified_graph_template_mode: bool,
+    adaptive_oth_json_mode: bool,
+    origin_processing: dict[str, object],
+    adaptive_oth_json_validation: dict[str, object],
+    line_width_ok: bool,
+    preserve_exemplar_exact: bool,
+    axis_title_ok: bool,
+) -> None:
     if not core_artifacts_available:
         notes.append("required artifact missing or empty")
     if (
@@ -327,6 +384,16 @@ def _build_template_acceptance(
         )
     if not axis_title_ok:
         notes.append("axis title bold/readback did not pass")
+
+
+def _acceptance_frame_and_conformance_checks(
+    export_status: dict[str, object],
+    product_style: dict[str, object],
+    conformance: dict[str, object],
+    saved_style_asset_mode: bool,
+    visual_ok: bool,
+    notes: list[str],
+) -> bool:
     data_frame = _helpers_mod._plotted_data_frame_check(
         export_status.get("current_data_snapshot"),
         product_style,
@@ -340,57 +407,81 @@ def _build_template_acceptance(
     if conformance_reasons:
         visual_ok = False
         notes.extend(conformance_reasons)
-    if product.product_key == "EIS":
-        eis = extra.get("eis_cleaning", {}) if isinstance(extra.get("eis_cleaning"), dict) else {}
-        if eis.get("mode") == "reviewed_template_multi_source_overlay":
-            # Source cardinality versus the fixed contract is enforced by the
-            # Origin style route; here every explicitly paired curve must plot.
-            plotted = int(eis.get("plotted_source_count") or 0)
-            overlay = extra.get("eis_overlay") if isinstance(extra.get("eis_overlay"), dict) else {}
-            source_files = overlay.get("source_files")
-            source_count = len(source_files) if isinstance(source_files, list) else 0
-            if plotted < 1 or plotted != source_count:
-                visual_ok = False
-                notes.append(
-                    f"EIS measured overlay plotted {plotted} real curves but paired {source_count}"
-                )
-        elif eis.get("mode") == "formal_measured_points_only":
-            fit = eis.get("fit", {}) if isinstance(eis, dict) else {}
-            raw_count = int(eis.get("raw_point_count") or 0)
-            plotted_count = int(eis.get("plotted_point_count") or 0)
-            headers = [str(value).casefold() for value in _csv_header(product.processed_data)]
-            fit_columns = [header for header in headers if "fit" in header]
-            fit_sidecars = [
-                path
-                for path in (
-                    product.type_root / "debug" / "eis_randles_cpe_fit_curve.csv",
-                    product.type_root / "debug" / "eis_randles_cpe_full_fit_curve.csv",
-                    product.type_root / "debug" / "eis_fit_parameters.json",
-                    product.type_root / "processed_data" / "eis_randles_cpe_fit_curve.csv",
-                    product.type_root / "metadata" / "eis_fit_parameters.json",
-                )
-                if path.exists()
-            ]
-            if raw_count <= 0 or plotted_count != raw_count:
-                visual_ok = False
-                notes.append(
-                    f"EIS measured-point preservation failed: plotted {plotted_count} of {raw_count} parsed raw points"
-                )
-            if str(fit.get("status") or "") != "not_run":
-                visual_ok = False
-                notes.append("EIS formal product did not record fit.status=not_run")
-            if fit_columns:
-                visual_ok = False
-                notes.append("EIS formal product contains forbidden automatic fit columns: " + ", ".join(fit_columns))
-            if fit_sidecars:
-                visual_ok = False
-                notes.append(
-                    "EIS formal product contains forbidden automatic fit sidecars: "
-                    + ", ".join(path.name for path in fit_sidecars)
-                )
-        else:
+    return visual_ok
+
+
+def _acceptance_eis_checks(
+    product: ProductContext,
+    extra: dict[str, object],
+    visual_ok: bool,
+    notes: list[str],
+) -> bool:
+    eis = extra.get("eis_cleaning", {}) if isinstance(extra.get("eis_cleaning"), dict) else {}
+    if eis.get("mode") == "reviewed_template_multi_source_overlay":
+        # Source cardinality versus the fixed contract is enforced by the
+        # Origin style route; here every explicitly paired curve must plot.
+        plotted = int(eis.get("plotted_source_count") or 0)
+        overlay = extra.get("eis_overlay") if isinstance(extra.get("eis_overlay"), dict) else {}
+        source_files = overlay.get("source_files")
+        source_count = len(source_files) if isinstance(source_files, list) else 0
+        if plotted < 1 or plotted != source_count:
             visual_ok = False
-            notes.append("EIS processing mode was not a recognized measured-data-only workflow")
+            notes.append(
+                f"EIS measured overlay plotted {plotted} real curves but paired {source_count}"
+            )
+    elif eis.get("mode") == "formal_measured_points_only":
+        fit = eis.get("fit", {}) if isinstance(eis, dict) else {}
+        raw_count = int(eis.get("raw_point_count") or 0)
+        plotted_count = int(eis.get("plotted_point_count") or 0)
+        headers = [str(value).casefold() for value in _csv_header(product.processed_data)]
+        fit_columns = [header for header in headers if "fit" in header]
+        fit_sidecars = [
+            path
+            for path in (
+                product.type_root / "debug" / "eis_randles_cpe_fit_curve.csv",
+                product.type_root / "debug" / "eis_randles_cpe_full_fit_curve.csv",
+                product.type_root / "debug" / "eis_fit_parameters.json",
+                product.type_root / "processed_data" / "eis_randles_cpe_fit_curve.csv",
+                product.type_root / "metadata" / "eis_fit_parameters.json",
+            )
+            if path.exists()
+        ]
+        if raw_count <= 0 or plotted_count != raw_count:
+            visual_ok = False
+            notes.append(
+                f"EIS measured-point preservation failed: plotted {plotted_count} of {raw_count} parsed raw points"
+            )
+        if str(fit.get("status") or "") != "not_run":
+            visual_ok = False
+            notes.append("EIS formal product did not record fit.status=not_run")
+        if fit_columns:
+            visual_ok = False
+            notes.append("EIS formal product contains forbidden automatic fit columns: " + ", ".join(fit_columns))
+        if fit_sidecars:
+            visual_ok = False
+            notes.append(
+                "EIS formal product contains forbidden automatic fit sidecars: "
+                + ", ".join(path.name for path in fit_sidecars)
+            )
+    else:
+        visual_ok = False
+        notes.append("EIS processing mode was not a recognized measured-data-only workflow")
+    return visual_ok
+
+
+def _acceptance_origin_and_readback_checks(
+    product: ProductContext,
+    export_status: dict[str, object],
+    product_style: dict[str, object],
+    strict_readback: dict[str, object],
+    origin_processing: dict[str, object],
+    template_base_mode: bool,
+    saved_style_asset_mode: bool,
+    preserve_exemplar_exact: bool,
+    axis_title_bold_required: bool,
+    visual_ok: bool,
+    notes: list[str],
+) -> bool:
     if product.product_key.startswith("XPS"):
         fill = export_status.get("xps_component_fill") if isinstance(export_status.get("xps_component_fill"), dict) else {}
         if not fill.get("applied"):
@@ -413,17 +504,7 @@ def _build_template_acceptance(
         visual_ok = False
         failed = [key for key, value in relevant_readback.items() if not value]
         notes.append("strict style readback failed: " + ", ".join(failed))
-    exemplar_similarity = template.status in {"extracted", "valid", "embedded"} and template.layer_count > 0 and template.plot_count > 0 and readback_ok
-    return template_acceptance_status(
-        has_required_artifacts=has_artifacts,
-        no_label_pass=True,
-        readback_pass=readback_ok,
-        visual_acceptance=visual_ok,
-        line_width_acceptance=line_width_ok,
-        axis_title_acceptance=axis_title_ok,
-        exemplar_similarity=exemplar_similarity,
-        notes=notes,
-    )
+    return visual_ok
 
 
 def _has_independent_reference_preview(product: ProductContext) -> bool:
