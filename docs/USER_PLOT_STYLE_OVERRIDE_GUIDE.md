@@ -1,23 +1,30 @@
-# User plot style override guide
+# 用户作图样式覆写说明
 
-The optional local file is `config/user_plot_style.yaml`. It is not required for
-normal runs and should only contain manual calibration overrides.
+可选的本地文件是 `config/user_plot_style.yaml`（或运行时传 `--user-style <路径>`）。
+不提供时，所有产品与审核过的模板（`.otpu` / `.oth` / 快照）完全一致。
+字段、注释和示例见 `config/user_plot_style.example.yaml`，复制后按课题组或期刊修改即可。
 
-Priority order:
+## 原则：模板管骨架，YAML 管皮肤
 
-1. Data-type override
-2. Global override
-3. Exemplar style readback
-4. Project default
+- 只有 YAML 里写出来的字段才会覆写模板；没写的字段保持模板原样。
+- 优先级：按图种的段落（如 `bet`、`xrd`；`uv_vis_drs_tauc` 同时作用于 UV-vis DRS 与 Tauc）> `global` > 模板。
+- 两条正式路线（固定 OTPU、自适应 OTH+JSON）都先完全照模板出图并通过原有的全部样式门禁，
+  之后才写入用户字段，再保存、重开、核对：
+  - 每个被覆写的属性读回必须等于 YAML 里的值；
+  - 每条曲线的 X/Y 数据、版面与图层尺寸、坐标范围、未覆写的曲线属性必须不变。
+  任何一项不符，该产品被拦下，不发布图片。核对记录写在产品元数据的 `user_style_overrides` 中。
 
-Supported keys are shown in `config/user_plot_style.example.yaml`.
+## 可覆写的内容
 
-Current required global policy:
+字体（含峰标、样品标签等其他文字）、轴标题 / 刻度数字 / 图例 / 图标题字号、加粗、曲线线宽、
+坐标轴线粗细、散点符号大小、图例去框、曲线配色、上/右轴（四边框）开关、刻度朝向、导出 DPI。
 
-- Curve line width: 3 pt
-- X/Y axis titles: bold
-- Export DPI: 600
+## 不会被覆写的结构
 
-For EIS v2, the override controls the cleaned-point marker size, fitted-curve
-line width, axis title size, tick label size, legend size, and export DPI. It
-does not change the fitting model or scientific interpretation policy.
+- XPS：曲线线宽、配色、符号大小保持模板原样（峰填充、包络线、零线宽辅助曲线）。
+- XRD：标准卡片棒图不改色、不改线宽，只改样品曲线。
+- 拟合模型、数据处理和科学解释策略不受样式文件影响。
+
+## 旧兜底路线
+
+只有在某类数据既无样式资产也无参考 OPJU 时才会走旧兜底路线；那里仍按旧方式整体套用样式值。
