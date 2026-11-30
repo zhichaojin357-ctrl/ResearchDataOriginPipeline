@@ -291,6 +291,30 @@ def test_direct_xrd_analysis_uses_registry_and_writes_data_only_outputs(tmp_path
     assert not list(output_root.rglob("*.opju"))
 
 
+def test_xrd_without_numeric_data_records_no_phase_matching_parameters(tmp_path: Path) -> None:
+    project_root = Path(__file__).resolve().parents[1]
+    database_dir = tmp_path / "database"
+    _write_jade_database(database_dir)
+    source = tmp_path / "source" / "empty.csv"
+    source.parent.mkdir()
+    source.write_text("two theta,intensity\nabc,def\n", encoding="utf-8")
+
+    result = run_xrd_analysis(
+        project_root,
+        XrdAnalysisOptions(
+            source=source,
+            database_dir=database_dir,
+            output_root=tmp_path / "output",
+            card_ids=("97-000-0001",),
+        ),
+    )
+
+    metadata = json.loads(Path(result["metadata"]).read_text(encoding="utf-8"))
+    assert result["ok"] is False
+    assert "xrd_phase_matching" not in metadata["parameters"]
+    assert "xrd_phase_matching" not in metadata["key_results"]
+
+
 def test_binary_raw_is_rejected_before_table_reader(tmp_path: Path) -> None:
     project_root = Path(__file__).resolve().parents[1]
     database_dir = tmp_path / "database"

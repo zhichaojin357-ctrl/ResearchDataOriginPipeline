@@ -676,7 +676,8 @@ def _write_dataset_metadata(
                         "wavelength_angstrom": xrd_phase_options.wavelength_angstrom,
                     }
                 }
-                if xrd_phase_options is not None
+                # Only when matching ran: without numeric data it is skipped.
+                if xrd_phase_options is not None and result.xrd_phase_result is not None
                 else {}
             ),
         },
