@@ -131,6 +131,7 @@ def _apply_mott_schottky_data_axis_range(
             "method": "mott_visible_data_inside_reviewed_axis_bounds",
             "decision": "template_preserved",
             "range_changed": False,
+            "x_title_on_page": _keep_mott_x_title_on_page(operations, graph_name),
         }
     bounds = {
         axis: (
@@ -140,6 +141,14 @@ def _apply_mott_schottky_data_axis_range(
         )
         for axis in ("x", "y")
     }
+    # The reviewed X title is attached to the axis scales, so a new range would
+    # move it.  Pin it to the layer frame first: the frame does not change, and
+    # the reviewed title is already centred under it.  (Page attachment is not
+    # used: Origin then draws the title about 86 page units lower than its
+    # reported box, below the page edge on this template.)
+    pinned = operations.run_labtalk(f'win -a "{quote_labtalk(graph_name)}"; layer -s 1; xb.attach=0;')
+    if not getattr(pinned, "ok", False):
+        return {"applied": False, "reason": "mott_x_title_pin_failed"}
     result = set_axis_range(
         graph_name,
         x_min=bounds["x"][0],
@@ -151,17 +160,18 @@ def _apply_mott_schottky_data_axis_range(
         return {"applied": False, "reason": getattr(result, "message", "set_axis_range_failed")}
     commands: list[str] = []
     increments: dict[str, float] = {}
-    for axis, title in (("x", "xb"), ("y", "yl")):
+    for axis in ("x", "y"):
         if inside[axis]:
             continue
         low, high = bounds[axis]
         increments[axis] = _nice_axis_increment(high - low)
         commands.append(f"layer.{axis}.inc={increments[axis]:.12g};")
-        coordinate = "x" if axis == "x" else "y"
-        commands.append(f"{title}.{coordinate}=(layer.{axis}.from+layer.{axis}.to)/2; {title}.attach=1;")
+        if axis == "y":
+            commands.append("yl.y=(layer.y.from+layer.y.to)/2; yl.attach=1;")
     centered = operations.run_labtalk(f'win -a "{quote_labtalk(graph_name)}"; ' + " ".join(commands))
     if not getattr(centered, "ok", False):
         return {"applied": False, "reason": "mott_axis_increment_or_title_recentering_failed"}
+    record["x_title_on_page"] = _keep_mott_x_title_on_page(operations, graph_name)
     return {
         **record,
         "method": "mott_visible_data_bounds_after_reviewed_style",
@@ -174,6 +184,26 @@ def _apply_mott_schottky_data_axis_range(
         "major_increments": increments,
         "axis_titles_recentered": True,
     }
+
+
+_MOTT_X_TITLE_PAGE_MARGIN = 40
+
+
+def _keep_mott_x_title_on_page(operations: object, graph_name: str) -> dict[str, object]:
+    """Lift the X-axis title so its box ends inside the page.
+
+    The reviewed Mott-Schottky reference already places the title box 38 page
+    units (0.001 in) below the page edge, which cuts the descenders.  Only the
+    vertical position changes, and only when the box crosses the edge.
+    """
+
+    margin = _MOTT_X_TITLE_PAGE_MARGIN
+    command = (
+        f'win -a "{quote_labtalk(graph_name)}"; layer -s 1; '
+        f"if(xb.top+xb.height>page.height-{margin}) xb.top=page.height-xb.height-{margin};"
+    )
+    applied = operations.run_labtalk(command)
+    return {"applied": bool(getattr(applied, "ok", False)), "page_margin": margin}
 
 
 def _validate_adaptive_epr_direct_labels(

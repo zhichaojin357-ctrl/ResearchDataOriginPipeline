@@ -62,8 +62,9 @@ def test_visible_data_above_the_reviewed_axis_widen_only_y(tmp_path: Path) -> No
     assert policy["y_max"] > 4.9e10
     assert policy["x_min"] == -1.2 and policy["x_max"] == 0.78
     assert operations.ranges[0]["x_min"] is None and operations.ranges[0]["y_min"] == 0.0
-    assert "layer.y.inc=10000000000;" in operations.labtalk[0]
-    assert "yl.attach=1;" in operations.labtalk[0]
+    assert operations.labtalk[0].endswith("xb.attach=0;")
+    assert "layer.y.inc=10000000000;" in operations.labtalk[1]
+    assert "yl.attach=1;" in operations.labtalk[1]
     reference = conformance._verified_otpu_conformance_reference(
         "Mott-Schottky",
         REFERENCE_STYLE,
@@ -94,3 +95,31 @@ def test_mott_legend_position_follows_the_native_layout() -> None:
     product = {"layout_values": {"legend.x": -0.90, "legend.y": 22.5e8, "layer.y.to": 2.7e9}}
     adjusted = conformance._verified_otpu_conformance_reference("Mott-Schottky", reference, product)
     assert adjusted["layout_values"] == {"legend.x": -0.90, "legend.y": 22.5e8, "layer.y.to": 2.7e9}
+
+
+def test_x_title_keeps_its_reviewed_attachment_and_stays_on_the_page(tmp_path: Path) -> None:
+    product = _product(tmp_path, {"1500": [(0.0, 1.4e9), (1.5, 1.5e9)]})
+    operations = FakeOperations()
+    policy = axis_ranges._apply_embedded_snapshot_data_axis_range(
+        operations, "Graph1", product, reference_style_snapshot=REFERENCE_STYLE,
+    )
+    assert policy["decision"] == "adaptive_x"
+    # The X title is pinned to the layer frame before the range changes and is not
+    # moved to page attachment (Origin draws it below the page edge there).
+    assert operations.labtalk[0].endswith("xb.attach=0;")
+    assert "xb.x=" not in operations.labtalk[1] and "xb.attach" not in operations.labtalk[1]
+    assert "layer.x.inc=" in operations.labtalk[1]
+    assert "xb.top=page.height-xb.height-40" in operations.labtalk[2]
+    assert policy["x_title_on_page"] == {"applied": True, "page_margin": 40}
+
+
+def test_x_title_is_kept_on_the_page_when_the_reviewed_axes_are_kept(tmp_path: Path) -> None:
+    product = _product(tmp_path, {"1500": [(0.0, 1.4e9), (0.75, 1.5e9)]})
+    operations = FakeOperations()
+    policy = axis_ranges._apply_embedded_snapshot_data_axis_range(
+        operations, "Graph1", product, reference_style_snapshot=REFERENCE_STYLE,
+    )
+    assert policy["decision"] == "template_preserved" and operations.ranges == []
+    assert operations.labtalk == [
+        'win -a "Graph1"; layer -s 1; if(xb.top+xb.height>page.height-40) xb.top=page.height-xb.height-40;'
+    ]
