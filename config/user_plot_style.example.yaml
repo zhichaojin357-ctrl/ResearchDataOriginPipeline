@@ -19,9 +19,11 @@
 #   x_tick_label_font_size / y_tick_label_font_size  分别设置 X / Y 刻度数字字号
 #   legend_font_size       图例字号
 #   title_font_size        图标题字号（图里有标题对象时才生效）
-#   font_bold              轴标题、刻度数字、图例是否加粗（true / false）
+#   font_bold              图中文字是否加粗（true / false）：轴标题、刻度数字、图例，
+#                          以及峰标、样品标签、卡片说明等其他文字
 #   line_width_pt          曲线线宽（pt）
-#   axis_line_width_pt     坐标轴线粗细（pt）
+#   axis_line_width_pt     坐标轴线粗细（pt）；Origin 的刻度线粗细跟随它，没有单独的刻度粗细设置
+#                          （写 tick_width_pt 不会生效，核对记录里会注明）
 #   marker_size            散点符号大小（只作用于带符号的曲线）
 #   legend_no_frame        true = 去掉图例边框（false 表示保持模板原样）
 #   curve_palette          曲线配色列表，"#RRGGBB" 或 [R, G, B]；按模板里不同颜色

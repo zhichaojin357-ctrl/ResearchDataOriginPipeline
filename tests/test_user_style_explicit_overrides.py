@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 
 import pytest
@@ -11,6 +12,7 @@ from src.origin.user_style import (
     DEFAULT_USER_STYLE,
     SYSTEM_GLOBAL_KEY,
     apply_explicit_user_style_overrides,
+    bold_markup,
     resolve_user_plot_style,
 )
 
@@ -181,13 +183,35 @@ class _Result:
 class _FakeOrigin:
     """Reads and writes LabTalk properties of a single-layer graph."""
 
-    def __init__(self, values: dict[str, float]) -> None:
+    def __init__(
+        self,
+        values: dict[str, float],
+        texts: dict[str, str] | None = None,
+        long_names: dict[tuple[int, int], str] | None = None,
+    ) -> None:
         self.values = dict(values)
+        self.texts = dict(texts) if texts is not None else None
+        self.long_names = dict(long_names or {})
+        self.strings: dict[str, str] = {}
         self.last = None
         self.contracts: list = []
 
+    def _long_name(self, script: str) -> _Result:
+        match = re.search(r"\](\d+)!(\d+);", script)
+        key = (int(match.group(1)), int(match.group(2)))
+        if key not in self.long_names:
+            return _Result(False)
+        written = re.search(r'\[L\]\$="(.*)";$', script)
+        if written:
+            self.long_names[key] = written.group(1)
+        else:
+            self.strings["__rdop_us_ln$"] = self.long_names[key]
+        return _Result(True)
+
     def run_labtalk(self, script: str) -> _Result:
         script = script.strip()
+        if "range -wy" in script:
+            return self._long_name(script)
         if script.startswith("__rdop_us = "):
             expression = script[len("__rdop_us = "):].rstrip(";")
             if expression.startswith("font("):
@@ -206,11 +230,22 @@ class _FakeOrigin:
         return _Result(True)
 
     def get_labtalk_variable(self, name: str) -> _Result:
+        if name.endswith("$"):
+            return _Result(True, {"value": self.strings.get(name)})
         return _Result(True, {"value": self.last})
 
     def apply_graph_plot_format_contracts(self, graph: str, contracts: list) -> _Result:
         self.contracts = contracts
         return _Result(True)
+
+    def list_graph_text_object_names(self, graph: str, layer: int) -> _Result:
+        if self.texts is None:
+            return _Result(False)
+        return _Result(True, {"names": list(self.texts), "texts": dict(self.texts)})
+
+    def set_graph_text_object_text(self, graph: str, layer: int, name: str, text: str) -> _Result:
+        self.texts[name] = text
+        return _Result(True, {"name": name, "text": text})
 
 
 def test_turning_the_frame_off_keeps_the_line_of_a_hidden_axis() -> None:
@@ -233,3 +268,124 @@ def test_turning_the_frame_off_keeps_the_line_of_a_hidden_axis() -> None:
     assert origin.values["layer.y.ticks"] == 0 and origin.values["layer.y.showLabels"] == 0
     assert origin.values["layer.x.showAxes"] == 1
     assert record["ungrouped_layers"] == [] and record["ok"]
+
+
+def test_tick_width_is_reported_as_following_the_axis_line() -> None:
+    style = resolve_user_plot_style("BET", user_config={"global": {"tick_width_pt": 1.5}})
+    origin = _FakeOrigin({"page.nlayers": 1, "layer.x.showAxes": 1, "layer.y.showAxes": 1})
+
+    record = apply_explicit_user_style_overrides(origin, "Graph1", style, curve_plots=[])
+
+    assert "tick_width_pt" in record["skipped"]
+    assert record["targets"] == []
+
+
+RAMAN_XB = r"\b(Raman shift )\(40)\b(cm)\f:m(\+(\f:Arial(\b(-))))\+(\b(1))\b(\(41))"
+
+
+def test_bold_markup_is_removed_or_added_per_line() -> None:
+    assert bold_markup(RAMAN_XB, False) == r"Raman shift \(40)cm\f:m(\+(\f:Arial(-)))\+(1)\(41)"
+    assert bold_markup(r"\b(Intensity (a.u.))", False) == "Intensity (a.u.)"
+    legend = r"\b(\l(1) %(1))" + "\r\n" + r"\b(\l(2) %(2))"
+    plain = r"\l(1) %(1)" + "\r\n" + r"\l(2) %(2)"
+    assert bold_markup(legend, False) == plain
+    assert bold_markup(plain, True) == legend
+    # Text that is already (partly) bold is left as the template wrote it.
+    assert bold_markup(RAMAN_XB, True) == RAMAN_XB
+
+
+def test_bold_legend_like_text_and_opposite_ticks_follow_the_user() -> None:
+    style = resolve_user_plot_style(
+        "Raman",
+        user_config={
+            "global": {
+                "font_family": "Times New Roman",
+                "font_bold": False,
+                "legend_font_size": 18,
+                "tick_direction": "none",
+            }
+        },
+    )
+    origin = _FakeOrigin(
+        {
+            "page.nlayers": 1,
+            "layer.x.showAxes": 3,
+            "layer.y.showAxes": 1,
+            "layer.x.ticks": 5,
+            "layer.y.ticks": 5,
+            "layer.x2.ticks": 5,
+            "layer.y2.ticks": 5,
+            "XB.fsize": 36,
+            "Legend.fsize": 26,
+            "Text.fsize": 26,
+            "Text.background": 0,
+            "Peak.fsize": 20,
+        },
+        texts={"XB": RAMAN_XB, "Legend": r"\l(1) %(1)", "Text": r"\b(\l(2) %(2))", "Peak": r"\b(G)"},
+    )
+
+    record = apply_explicit_user_style_overrides(origin, "Graph1", style, curve_plots=[])
+
+    assert record["ok"]
+    # A second legend object (any name carrying \l(n)) takes the legend size and weight.
+    assert origin.values["Legend.fsize"] == origin.values["Text.fsize"] == 18
+    assert origin.texts["Text"] == r"\l(2) %(2)" and r"\b(" not in origin.texts["XB"]
+    # Peak and sample labels follow font_bold too.
+    assert origin.texts["Peak"] == "G" and origin.values["Peak.font"] == 300
+    # The top axis is shown, so its own ticks follow the direction; the hidden right axis is left alone.
+    assert origin.values["layer.x2.ticks"] == 0 and origin.values["layer.y2.ticks"] == 5
+    written = [target.get("property") or target.get("object") for target in record["targets"]]
+    # Template names and the standard lowercase names are the same object: written once.
+    assert written.count("XB.font") == 1 and "xb.font" not in written and "legend.font" not in written
+    assert {"layer_index": 1, "object": "Text", "text": r"\l(2) %(2)"} in record["targets"]
+
+
+def test_text_targets_are_checked_after_reopen() -> None:
+    origin = _FakeOrigin({}, texts={"XB": "Raman shift"})
+    ok = [{"layer_index": 1, "object": "xb", "text": "Raman shift"}]
+    drift = [{"layer_index": 1, "object": "XB", "text": r"\b(Raman shift)"}]
+
+    assert user_style_overrides._check_targets(origin, "Graph1", ok) == []
+    assert "XB text reads" in user_style_overrides._check_targets(origin, "Graph1", drift)[0]
+
+
+class _NormalisingOrigin(_FakeOrigin):
+    """Origin collapses nested font switches when text is written."""
+
+    def set_graph_text_object_text(self, graph: str, layer: int, name: str, text: str) -> _Result:
+        stored = text.replace(r"\f:g(\f:Arial(", r"\f:Arial(").replace("))A", ")A")
+        self.texts[name] = stored
+        return _Result(True, {"name": name, "text": stored})
+
+
+def test_bold_rewrite_accepts_origin_normalised_markup_but_records_what_was_stored() -> None:
+    style = resolve_user_plot_style("photocurrent", user_config={"global": {"font_bold": False}})
+    text = r"\b(Photocurrent \(40))\f:g(\b(\f:Arial(u)))\b(A\(41))"
+    origin = _NormalisingOrigin({"page.nlayers": 1, "YL.fsize": 36}, texts={"YL": text})
+
+    record = apply_explicit_user_style_overrides(origin, "Graph1", style, curve_plots=[])
+
+    assert record["ok"]
+    assert record["targets"] == [{"layer_index": 1, "object": "YL", "text": r"Photocurrent \(40)\f:Arial(u)A\(41)"}]
+
+
+def test_legend_entries_lose_the_bold_carried_by_curve_long_names() -> None:
+    style = resolve_user_plot_style("EIS", user_config={"global": {"font_bold": False}})
+    origin = _FakeOrigin(
+        {"page.nlayers": 1, "Legend.fsize": 18},
+        texts={"Legend": r"\l(1) %(1)" + "\r\n" + r"\l(2) %(2,@LA)"},
+        long_names={(1, 1): r"\b(BOBC)", (1, 2): "CWO", (1, 3): r"\b(fit)"},
+    )
+
+    record = apply_explicit_user_style_overrides(origin, "Graph1", style, curve_plots=[])
+
+    assert record["ok"]
+    # Only the curves the legend shows are touched; curve 3 is not in the legend.
+    assert origin.long_names == {(1, 1): "BOBC", (1, 2): "CWO", (1, 3): r"\b(fit)"}
+    assert [target for target in record["targets"] if "long_name" in target] == [
+        {"layer_index": 1, "plot_index": 1, "long_name": "BOBC"}
+    ]
+    long_name_targets = [target for target in record["targets"] if "long_name" in target]
+    assert user_style_overrides._check_targets(origin, "Graph1", long_name_targets) == []
+    origin.long_names[(1, 1)] = r"\b(BOBC)"
+    assert "long name reads" in user_style_overrides._check_targets(origin, "Graph1", long_name_targets)[0]

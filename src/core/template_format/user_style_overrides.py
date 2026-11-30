@@ -16,7 +16,7 @@ from pathlib import Path
 
 from src.core import origin_style_assets as _origin_style_assets_mod
 from src.core.template_product_common import ProductContext
-from src.origin.user_style import ResolvedPlotStyle, apply_explicit_user_style_overrides
+from src.origin.user_style import ResolvedPlotStyle, apply_explicit_user_style_overrides, read_plot_long_name
 
 
 _XPS_KEYS = {"XPS_in_situ", "XPS_non_in_situ"}
@@ -145,8 +145,25 @@ def _read_geometry(operations: object, graph_name: str) -> dict[str, float | Non
 def _check_targets(operations: object, graph_name: str, targets: list[dict[str, object]]) -> list[str]:
     reasons: list[str] = []
     active_layer = None
+    texts_by_layer: dict[int, dict[str, str]] = {}
     for target in targets:
         layer = int(target["layer_index"])
+        if "text" in target:
+            if layer not in texts_by_layer:
+                texts_by_layer[layer] = _layer_texts(operations, graph_name, layer)
+            actual_text = texts_by_layer[layer].get(str(target["object"]).casefold())
+            if actual_text is None or actual_text.replace("\r\n", "\n") != str(target["text"]).replace("\r\n", "\n"):
+                reasons.append(f"layer {layer} {target['object']} text reads {actual_text!r}, expected {target['text']!r}")
+            continue
+        if "long_name" in target:
+            actual_name = read_plot_long_name(operations, graph_name, layer, int(target["plot_index"]))
+            if actual_name != str(target["long_name"]):
+                reasons.append(
+                    f"layer {layer} plot {target['plot_index']} long name reads {actual_name!r}, "
+                    f"expected {target['long_name']!r}"
+                )
+            active_layer = None
+            continue
         if layer != active_layer:
             operations.run_labtalk(f'win -a "{graph_name}"; layer -s {layer};')
             active_layer = layer
@@ -155,6 +172,12 @@ def _check_targets(operations: object, graph_name: str, targets: list[dict[str, 
         if actual is None or not math.isclose(actual, expected, rel_tol=1e-6, abs_tol=1e-6):
             reasons.append(f"layer {layer} {target['property']} reads {actual}, expected {expected:g}")
     return reasons
+
+
+def _layer_texts(operations: object, graph_name: str, layer: int) -> dict[str, str]:
+    result = operations.list_graph_text_object_names(graph_name, layer)
+    texts = (getattr(result, "payload", {}) or {}).get("texts", {}) if getattr(result, "ok", False) else {}
+    return {str(name).casefold(): str(text) for name, text in texts.items()}
 
 
 def _check_geometry(before: dict[str, float | None], after: dict[str, float | None]) -> list[str]:

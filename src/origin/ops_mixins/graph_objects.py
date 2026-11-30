@@ -332,8 +332,30 @@ class GraphObjectsMixin:
         layer = self._graph_layer(graph_name, layer_index)
         if layer is None:
             return OperationResult(False, f"Graph layer not found: [{graph_name}]Layer{layer_index}")
-        names = [str(info["name"]) for info in _graph_object_infos(layer) if str(info.get("text") or "").strip()]
-        return OperationResult(True, "Origin graph text object names read", {"names": names})
+        texts = {
+            str(info["name"]): str(info.get("text") or "")
+            for info in _graph_object_infos(layer)
+            if str(info.get("text") or "").strip()
+        }
+        return OperationResult(True, "Origin graph text object names read", {"names": list(texts), "texts": texts})
+
+    def set_graph_text_object_text(self, graph_name: str, layer_index: int, name: str, text: str) -> OperationResult:
+        """Replace one text object's rich text and return what Origin stored.
+
+        Origin normalises some markup on write (nested font switches such as
+        ``\\f:g(\\f:Arial(x))`` become ``\\f:Arial(x)``), so the caller checks
+        the returned text rather than expecting it verbatim.
+        """
+        layer = self._graph_layer(graph_name, layer_index)
+        graph_object = _find_graph_object(layer, name) if layer is not None else None
+        if graph_object is None:
+            return OperationResult(False, f"Graph text object not found: [{graph_name}]Layer{layer_index}!{name}")
+        try:
+            graph_object.Text = str(text)
+            actual = str(getattr(graph_object, "Text", "") or "")
+        except Exception as exc:
+            return OperationResult(False, f"Graph text object {name} could not be rewritten: {exc}")
+        return OperationResult(True, "Graph text object rewritten", {"name": name, "text": actual})
 
     def get_graph_layer_count(self, graph_name: str) -> OperationResult:
         activated = self.run_labtalk(

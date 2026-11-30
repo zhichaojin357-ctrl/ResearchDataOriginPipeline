@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
 import yaml
 
+from src.origin.ops_mixins.common import quote_origin_markup
 from src.origin.style_mimic import OpjuStyleSnapshot
 
 
@@ -171,6 +173,7 @@ def apply_resolved_style_overrides(operations: object, graph_name: str, style: R
 
 
 _TEXT_OBJECTS = ("xb", "yl", "legend", "title")
+_BOLD_MARKUP = "\\b("
 
 
 def apply_explicit_user_style_overrides(
@@ -190,92 +193,18 @@ def apply_explicit_user_style_overrides(
     that were written so they can be checked after save/reopen.
     """
 
-    explicit = style.explicit_fields
-    graph = graph_name.replace('"', "")
-    targets: list[dict[str, object]] = []
-    skipped: dict[str, str] = {}
-
-    def read(expression: str) -> float | None:
-        if not operations.run_labtalk(f"__rdop_us = {expression};").ok:
-            return None
-        try:
-            return float(operations.get_labtalk_variable("__rdop_us").payload.get("value"))
-        except (TypeError, ValueError):
-            return None
-
-    def write(layer: int, prop: str, value: float) -> bool:
-        if not operations.run_labtalk(f"{prop}={value:g};").ok:
-            return False
-        targets.append({"layer_index": layer, "property": prop, "value": float(value)})
-        return True
-
-    font_index = read(f"font({style.font_family})") if "font_family" in explicit else None
-    if "font_family" in explicit and not font_index:
-        skipped["font_family"] = f"Origin does not know the font {style.font_family!r}"
-    if "legend_no_frame" in explicit and not style.legend_no_frame:
-        skipped["legend_no_frame"] = "false keeps the template legend frame"
-    layer_count = int(read("page.nlayers") or 0) if operations.run_labtalk(f'win -a "{graph}";').ok else 0
-    for layer in range(1, layer_count + 1):
-        if not operations.run_labtalk(f'win -a "{graph}"; layer -s {layer};').ok:
+    writer = _ExplicitOverrideWriter(operations, graph_name.replace('"', ""), style)
+    for layer in range(1, writer.layer_count() + 1):
+        if not operations.run_labtalk(f'win -a "{writer.graph}"; layer -s {layer};').ok:
             continue
-        # Most templates draw their box with the layer frame, not with top/right axes.
-        frame_off = (
-            "show_top_right_axes" in explicit
-            and not style.show_top_right_axes
-            and bool(read("layer.showFrame"))
-        )
-        if frame_off:
-            write(layer, "layer.showFrame", 0)
-        for axis, size_field in (("x", "x_tick_label_font_size"), ("y", "y_tick_label_font_size")):
-            prefix = f"layer.{axis}"
-            shown = read(f"{prefix}.showAxes")
-            if not shown and frame_off:
-                # The frame drew this hidden axis' line: keep the line, still without ticks or numbers.
-                write(layer, f"{prefix}.ticks", 0)
-                write(layer, f"{prefix}.showLabels", 0)
-                write(layer, f"{prefix}.showAxes", 1)
-                shown = 1.0
-            if not shown:
-                continue
-            if "axis_line_width_pt" in explicit:
-                write(layer, f"{prefix}.thickness", style.axis_line_width_pt)
-            if size_field in explicit:
-                write(layer, f"{prefix}.label.pt", getattr(style, size_field))
-            if font_index:
-                write(layer, f"{prefix}.label.font", font_index)
-            if "font_bold" in explicit:
-                write(layer, f"{prefix}.label.bold", 1 if style.font_bold else 0)
-            if "tick_direction" in explicit:
-                ticks = int(read(f"{prefix}.ticks") or 0)
-                major, minor = TICK_DIRECTION_BITS[style.tick_direction]
-                # Keep which tick kinds the template shows; change only their direction.
-                write(layer, f"{prefix}.ticks", (major if ticks & 3 else 0) | (minor if ticks & 12 else 0))
-            if "show_top_right_axes" in explicit and int(shown) & 1:
-                write(layer, f"{prefix}.showAxes", 1 | (2 if style.show_top_right_axes else 0))
-        if font_index:
-            # Other text (peak labels, direct sample labels, card notes) takes the font only.
-            for name in _other_text_object_names(operations, graph, layer):
-                if read(f"{name}.fsize") is not None:
-                    if write(layer, f"{name}.font", font_index) and read(f"{name}.font") != font_index:
-                        # Not a font-bearing text object after all; leave it as the template has it.
-                        targets.pop()
-                        skipped[f"{name}.font"] = "object does not take a font"
-        for name in _TEXT_OBJECTS:
-            if read(f"{name}.fsize") is None:
-                continue
-            if font_index:
-                write(layer, f"{name}.font", font_index)
-            size_field = "axis_title_font_size" if name in {"xb", "yl"} else f"{name}_font_size"
-            if size_field in explicit:
-                write(layer, f"{name}.fsize", getattr(style, size_field))
-            if "font_bold" in explicit and name != "title":
-                write(layer, f"{name}.bold", 1 if style.font_bold else 0)
-            if name == "legend" and "legend_no_frame" in explicit and style.legend_no_frame:
-                write(layer, "legend.background", 0)
+        writer.override_axes(layer)
+        writer.override_texts(layer)
 
+    explicit = style.explicit_fields
+    graph = writer.graph
     contracts, marker_targets = _curve_override_contracts(style, curve_plots)
     if any(field in explicit for field in ("line_width_pt", "curve_palette", "marker_size")) and not curve_plots:
-        skipped["curves"] = "this product keeps its template curves (structural line/fill styles)"
+        writer.skipped["curves"] = "this product keeps its template curves (structural line/fill styles)"
     # Grouped curves are drawn with the group's colour list, so a curve's own
     # colour only shows once the group is released (this leaves the look unchanged).
     ungrouped_layers = sorted(
@@ -287,7 +216,7 @@ def apply_explicit_user_style_overrides(
     contract_result = (
         operations.apply_graph_plot_format_contracts(graph, contracts) if contracts else None
     )
-    failures: list[str] = []
+    failures = list(writer.failures)
     if contract_result is not None and not getattr(contract_result, "ok", False):
         failures.append(str(getattr(contract_result, "message", "curve override readback failed")))
     for target in marker_targets:
@@ -300,26 +229,255 @@ def apply_explicit_user_style_overrides(
     return {
         "ok": not failures,
         "explicit_fields": sorted(explicit),
-        "targets": targets,
+        "targets": writer.targets,
         "plot_contracts": contracts,
         "marker_targets": marker_targets,
         "ungrouped_layers": ungrouped_layers,
-        "skipped": skipped,
+        "skipped": writer.skipped,
         "failures": failures,
     }
 
 
-def _other_text_object_names(operations: object, graph: str, layer: int) -> list[str]:
-    lister = getattr(operations, "list_graph_text_object_names", None)
-    if not callable(lister):
-        return []
-    result = lister(graph, layer)
-    names = (getattr(result, "payload", {}) or {}).get("names", []) if getattr(result, "ok", False) else []
-    return [
-        str(name)
-        for name in names
-        if str(name) not in _TEXT_OBJECTS and str(name).replace("_", "").isalnum()
-    ]
+class _ExplicitOverrideWriter:
+    """Writes the explicit text and axis fields of one graph and records readback targets.
+
+    Numeric targets are ``{"layer_index", "property", "value"}``; rewritten
+    rich text (bold markup) is ``{"layer_index", "object", "text"}`` for a
+    text object and ``{"layer_index", "plot_index", "long_name"}`` for the
+    curve long name a legend shows through ``%(n)``.
+    """
+
+    def __init__(self, operations: object, graph: str, style: ResolvedPlotStyle) -> None:
+        self.operations = operations
+        self.graph = graph
+        self.style = style
+        self.explicit = style.explicit_fields
+        self.targets: list[dict[str, object]] = []
+        self.skipped: dict[str, str] = {}
+        self.failures: list[str] = []
+        self._long_names_done: set[tuple[int, int]] = set()
+        self.font_index = self.read(f"font({style.font_family})") if "font_family" in self.explicit else None
+        if "font_family" in self.explicit and not self.font_index:
+            self.skipped["font_family"] = f"Origin does not know the font {style.font_family!r}"
+        if "legend_no_frame" in self.explicit and not style.legend_no_frame:
+            self.skipped["legend_no_frame"] = "false keeps the template legend frame"
+        if "tick_width_pt" in self.explicit:
+            # Origin has no separate tick thickness: ticks follow layer.<axis>.thickness.
+            self.skipped["tick_width_pt"] = "Origin draws ticks with the axis line thickness; set axis_line_width_pt"
+
+    def read(self, expression: str) -> float | None:
+        if not self.operations.run_labtalk(f"__rdop_us = {expression};").ok:
+            return None
+        try:
+            return float(self.operations.get_labtalk_variable("__rdop_us").payload.get("value"))
+        except (TypeError, ValueError):
+            return None
+
+    def write(self, layer: int, prop: str, value: float) -> bool:
+        if not self.operations.run_labtalk(f"{prop}={value:g};").ok:
+            return False
+        self.targets.append({"layer_index": layer, "property": prop, "value": float(value)})
+        return True
+
+    def layer_count(self) -> int:
+        if not self.operations.run_labtalk(f'win -a "{self.graph}";').ok:
+            return 0
+        return int(self.read("page.nlayers") or 0)
+
+    def override_axes(self, layer: int) -> None:
+        explicit, style = self.explicit, self.style
+        # Most templates draw their box with the layer frame, not with top/right axes.
+        frame_off = (
+            "show_top_right_axes" in explicit
+            and not style.show_top_right_axes
+            and bool(self.read("layer.showFrame"))
+        )
+        if frame_off:
+            self.write(layer, "layer.showFrame", 0)
+        for axis, size_field in (("x", "x_tick_label_font_size"), ("y", "y_tick_label_font_size")):
+            prefix = f"layer.{axis}"
+            shown = self.read(f"{prefix}.showAxes")
+            if not shown and frame_off:
+                # The frame drew this hidden axis' line: keep the line, still without ticks or numbers.
+                self.write(layer, f"{prefix}.ticks", 0)
+                self.write(layer, f"{prefix}.showLabels", 0)
+                self.write(layer, f"{prefix}.showAxes", 1)
+                shown = 1.0
+            if not shown:
+                continue
+            final_shown = int(shown)
+            if "show_top_right_axes" in explicit and final_shown & 1:
+                final_shown = 1 | (2 if style.show_top_right_axes else 0)
+            if "axis_line_width_pt" in explicit:
+                self.write(layer, f"{prefix}.thickness", style.axis_line_width_pt)
+            if size_field in explicit:
+                self.write(layer, f"{prefix}.label.pt", getattr(style, size_field))
+            if self.font_index:
+                self.write(layer, f"{prefix}.label.font", self.font_index)
+            if "font_bold" in explicit:
+                self.write(layer, f"{prefix}.label.bold", 1 if style.font_bold else 0)
+            if "tick_direction" in explicit:
+                self._direct_ticks(layer, f"{prefix}.ticks")
+                if final_shown & 2:
+                    # The top/right axis carries its own tick setting.
+                    self._direct_ticks(layer, f"layer.{axis}2.ticks")
+            if "show_top_right_axes" in explicit and int(shown) & 1:
+                self.write(layer, f"{prefix}.showAxes", final_shown)
+
+    def _direct_ticks(self, layer: int, prop: str) -> None:
+        ticks = self.read(prop)
+        if ticks is None:
+            return
+        major, minor = TICK_DIRECTION_BITS[self.style.tick_direction]
+        # Keep which tick kinds the template shows; change only their direction.
+        self.write(layer, prop, (major if int(ticks) & 3 else 0) | (minor if int(ticks) & 12 else 0))
+
+    def override_texts(self, layer: int) -> None:
+        explicit, style = self.explicit, self.style
+        for name, text in self._text_objects(layer).items():
+            if self.read(f"{name}.fsize") is None:
+                continue
+            key = name.casefold()
+            if key in {"xb", "yl"}:
+                role = "axis_title"
+            elif key == "legend" or "\\l(" in (text or ""):
+                # Text carrying legend symbols is a legend, whatever its name.
+                role = "legend"
+            else:
+                role = "title" if key == "title" else "other"
+            if self.font_index:
+                self._set_font(layer, name, verify=role == "other")
+            size_field = {"axis_title": "axis_title_font_size", "legend": "legend_font_size", "title": "title_font_size"}.get(role)
+            if size_field in explicit:
+                self.write(layer, f"{name}.fsize", getattr(style, size_field))
+            if "font_bold" in explicit:
+                self._set_bold(layer, name, text)
+                self._set_long_names_bold(layer, text)
+            if role == "legend" and "legend_no_frame" in explicit and style.legend_no_frame and self.read(f"{name}.background"):
+                self.write(layer, f"{name}.background", 0)
+
+    def _text_objects(self, layer: int) -> dict[str, str | None]:
+        """Text-bearing objects of the layer (name -> text, None when unread)."""
+
+        objects: dict[str, str | None] = {}
+        lister = getattr(self.operations, "list_graph_text_object_names", None)
+        result = lister(self.graph, layer) if callable(lister) else None
+        listed = bool(getattr(result, "ok", False))
+        if listed:
+            payload = getattr(result, "payload", {}) or {}
+            texts = payload.get("texts") or {}
+            for name in payload.get("names", []):
+                if str(name).replace("_", "").isalnum():
+                    objects[str(name)] = texts.get(name)
+        known = {name.casefold() for name in objects}
+        # A standard object missing from a successful listing has no text.
+        objects.update({name: "" if listed else None for name in _TEXT_OBJECTS if name not in known})
+        return objects
+
+    def _set_font(self, layer: int, name: str, *, verify: bool) -> None:
+        if self.write(layer, f"{name}.font", self.font_index) and verify and self.read(f"{name}.font") != self.font_index:
+            # Not a font-bearing text object after all; leave it as the template has it.
+            self.targets.pop()
+            self.skipped[f"{name}.font"] = "object does not take a font"
+
+    def _set_bold(self, layer: int, name: str, text: str | None) -> None:
+        # Origin text objects carry bold as inline \b(...) markup, not as a property.
+        if text is None:
+            self.skipped[f"{name}.bold"] = "object text could not be read"
+            return
+        wanted = bold_markup(text, self.style.font_bold)
+        if wanted == text:
+            return
+        setter = getattr(self.operations, "set_graph_text_object_text", None)
+        result = setter(self.graph, layer, name, wanted) if callable(setter) else None
+        actual = str((getattr(result, "payload", {}) or {}).get("text", wanted))
+        if not getattr(result, "ok", False) or bold_markup(actual, self.style.font_bold) != actual:
+            self.failures.append(f"layer {layer} {name} text could not be rewritten for font_bold")
+            return
+        # Origin may normalise other markup on write; the stored text is what reopen must keep.
+        self.targets.append({"layer_index": layer, "object": name, "text": actual})
+
+    def _set_long_names_bold(self, layer: int, text: str | None) -> None:
+        # %(n) in a legend or direct label shows curve n's long name, which carries its own bold markup.
+        for plot_index in sorted({int(value) for value in re.findall(r"%\((\d+)", text or "")}):
+            if (layer, plot_index) in self._long_names_done:
+                continue
+            self._long_names_done.add((layer, plot_index))
+            current = read_plot_long_name(self.operations, self.graph, layer, plot_index)
+            if current is None:
+                self.skipped[f"layer{layer}.plot{plot_index}.long_name"] = "curve long name could not be read"
+                continue
+            wanted = bold_markup(current, self.style.font_bold)
+            if wanted == current:
+                continue
+            written = self.operations.run_labtalk(
+                f"range -wy __rdop_us_y=[{self.graph}]{layer}!{plot_index}; "
+                f'__rdop_us_y[L]$="{quote_origin_markup(wanted)}";'
+            )
+            actual = read_plot_long_name(self.operations, self.graph, layer, plot_index)
+            self.operations.run_labtalk(f'win -a "{self.graph}"; layer -s {layer};')
+            if not written.ok or actual is None or bold_markup(actual, self.style.font_bold) != actual:
+                self.failures.append(f"layer {layer} plot {plot_index} long name could not be rewritten for font_bold")
+                continue
+            self.targets.append({"layer_index": layer, "plot_index": plot_index, "long_name": actual})
+
+
+def read_plot_long_name(operations: object, graph: str, layer: int, plot_index: int) -> str | None:
+    """Long name of the worksheet Y column behind curve ``plot_index`` of ``layer``."""
+
+    script = (
+        'string __rdop_us_ln$="";'
+        f"range -wy __rdop_us_y=[{graph}]{layer}!{plot_index}; "
+        "__rdop_us_ln$=__rdop_us_y[L]$;"
+    )
+    if not operations.run_labtalk(script).ok:
+        return None
+    value = operations.get_labtalk_variable("__rdop_us_ln$").payload.get("value")
+    return None if value is None else str(value)
+
+
+def bold_markup(text: str, bold: bool) -> str:
+    """Remove every ``\\b(...)`` wrapper, or wrap each non-bold line in one."""
+
+    if not bold:
+        return _strip_bold(text)
+    lines = text.split("\n")
+    wrapped = []
+    for line in lines:
+        body = line.rstrip("\r")
+        if body.strip() and _BOLD_MARKUP not in body:
+            line = f"{_BOLD_MARKUP}{body}){line[len(body):]}"
+        wrapped.append(line)
+    return "\n".join(wrapped)
+
+
+def _strip_bold(text: str) -> str:
+    parts: list[str] = []
+    index = 0
+    while index < len(text):
+        if text.startswith(_BOLD_MARKUP, index):
+            close = _closing_paren(text, index + len(_BOLD_MARKUP) - 1)
+            if close is None:
+                parts.append(text[index:])
+                break
+            parts.append(_strip_bold(text[index + len(_BOLD_MARKUP):close]))
+            index = close + 1
+        else:
+            parts.append(text[index])
+            index += 1
+    return "".join(parts)
+
+
+def _closing_paren(text: str, open_index: int) -> int | None:
+    depth = 0
+    for index in range(open_index, len(text)):
+        if text[index] == "(":
+            depth += 1
+        elif text[index] == ")":
+            depth -= 1
+            if depth == 0:
+                return index
+    return None
 
 
 def _curve_override_contracts(
