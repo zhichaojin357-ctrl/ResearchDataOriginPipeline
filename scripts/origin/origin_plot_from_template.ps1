@@ -366,8 +366,56 @@ function Add-DirectCurveLabels($app, [string]$PageName, [array]$Labels, $Style, 
       $yValue = [string]([double]($labelY + $yLabelOffset))
       $app.Execute('label -r ' + $safeName + ';') | Out-Null
       $app.Execute('label -n ' + $safeName + ' "' + $escaped + '"; ' + $safeName + '.x=' + $xValue + '; ' + $safeName + '.y=' + $yValue + '; ' + $safeName + '.font=' + $Style.LegendFont + '; ' + $safeName + '.fsize=' + $Style.LegendSize + '; ' + $safeName + '.bold=1; ' + $safeName + '.color=' + $Style.TextColor + ';') | Out-Null
+      Move-DirectLabelAboveTrace $app $safeName $rows $columns $plotPairs $i
     } catch {}
   }
+}
+
+function Get-PairValuesInXSpan([array]$Rows, [array]$Columns, $Pair, [double]$Low, [double]$High) {
+  $xColumn = $Columns[[int]$Pair.X - 1]
+  $yColumn = $Columns[[int]$Pair.Y - 1]
+  $values = New-Object System.Collections.Generic.List[double]
+  foreach ($row in $Rows) {
+    $xText = [string]$row.$xColumn
+    $yText = [string]$row.$yColumn
+    if ([string]::IsNullOrWhiteSpace($xText) -or [string]::IsNullOrWhiteSpace($yText)) { continue }
+    try {
+      $xVal = [double]::Parse($xText, [Globalization.CultureInfo]::InvariantCulture)
+      if ($xVal -lt $Low -or $xVal -gt $High) { continue }
+      $values.Add([double]::Parse($yText, [Globalization.CultureInfo]::InvariantCulture)) | Out-Null
+    } catch {}
+  }
+  return ,$values
+}
+
+# Keep each label's X and put it just above the highest point of its own trace
+# under it (curves listed top to bottom), never reaching the trace above; raise
+# the Y axis when the top label would leave the frame.  Without room, the label
+# keeps its position.
+function Move-DirectLabelAboveTrace($app, [string]$Name, [array]$Rows, [array]$Columns, [array]$PlotPairs, [int]$Index) {
+  $app.Execute('if(' + $Name + '.attach!=2) {' + $Name + '.attach=2; doc -uw;}') | Out-Null
+  $cx = [double]$app.Evaluate($Name + '.x')
+  $cy = [double]$app.Evaluate($Name + '.y')
+  $left = [double]$app.Evaluate($Name + '.x1')
+  $top = [double]$app.Evaluate($Name + '.y1')
+  $halfWidth = [Math]::Abs($cx - $left)
+  $halfHeight = [Math]::Abs($top - $cy)
+  if ($halfWidth -le 0 -or $halfHeight -le 0) { return }
+  $margin = 0.1 * $halfWidth
+  $own = Get-PairValuesInXSpan $Rows $Columns $PlotPairs[$Index] ($cx - $halfWidth - $margin) ($cx + $halfWidth + $margin)
+  if ($own.Count -eq 0) { return }
+  $gap = 0.5 * $halfHeight
+  $center = ($own | Measure-Object -Maximum).Maximum + $halfHeight + $gap
+  if ($Index -gt 0) {
+    $upper = Get-PairValuesInXSpan $Rows $Columns $PlotPairs[$Index - 1] ($cx - $halfWidth - $margin) ($cx + $halfWidth + $margin)
+    if ($upper.Count -gt 0 -and ($center + $halfHeight + $gap) -gt ($upper | Measure-Object -Minimum).Minimum) { return }
+  }
+  $yTo = [double]$app.Evaluate('layer.y.to')
+  if (($center + $halfHeight + $gap) -gt $yTo) {
+    $newTop = ($center + $halfHeight + $gap).ToString('R', [Globalization.CultureInfo]::InvariantCulture)
+    $app.Execute('layer.y.to=' + $newTop + '; if(yl.attach==2) yl.y=(layer.y.from+layer.y.to)/2;') | Out-Null
+  }
+  $app.Execute($Name + '.y=' + $center.ToString('R', [Globalization.CultureInfo]::InvariantCulture) + ';') | Out-Null
 }
 
 function Get-GraphObjectByName($Layer, [string]$Name) {
@@ -719,6 +767,11 @@ function Apply-PlotPolicy($app, [string]$PageName, $Group) {
   if (-not $layer) { return }
 
   if ($markerMode -eq 'direct_labels_preferred') {
+    if (-not $showYTickValues) {
+      # Without Y tick values Origin draws the Y title against the axis line;
+      # keep the gap the reviewed EPR graphs have (3% of the X span).
+      $app.Execute('win -a ' + $PageName + '; if(yl.attach==2) yl.x=yl.x+0.03*(layer.x.from-layer.x.to);') | Out-Null
+    }
     $legend = Get-GraphObjectByName $layer 'Legend'
     if ($legend) {
       try { $legend.Destroy() | Out-Null } catch {}
