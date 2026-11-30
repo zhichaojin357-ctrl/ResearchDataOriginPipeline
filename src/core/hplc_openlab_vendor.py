@@ -332,6 +332,265 @@ class OpenLabVendorReprocessResult:
     injection_provenance: dict[str, dict[str, Any]]
 
 
+def _plan_vendor_injection_jobs(
+    *,
+    staged_result_set: Path,
+    acaml_path: Path,
+    members: list[dict[str, Any]],
+    processing_method: Path,
+    method_sha256: str,
+    derived_paths: list[Path],
+    job_lines: list[str],
+    injection_provenance: dict[str, dict[str, Any]],
+) -> None:
+    before_rx_hashes: dict[str, str | None] = {}
+    for position, injection in enumerate(members, start=1):
+        raw_file = _safe_leaf(str(injection.get("raw_file") or ""), "raw file")
+        injection_guid = str(injection.get("injection_guid") or "").strip()
+        if not injection_guid:
+            raise ValueError(f"Missing InjectionId for {injection.get('source_relative')}")
+        derived_name = f".openlab_vendor_{position:03d}_{injection_guid[:8]}.acaml"
+        derived_path = staged_result_set / derived_name
+        details = _write_single_injection_acaml(
+            source=acaml_path,
+            target=derived_path,
+            raw_file=raw_file,
+            injection_guid=injection_guid,
+            method_name=processing_method.stem,
+        )
+        derived_paths.append(derived_path)
+        rx_path = staged_result_set / Path(raw_file).with_suffix(".rx").name
+        before_rx_hashes[raw_file] = file_sha256(rx_path) if rx_path.is_file() else None
+        job_lines.append(f"{derived_name}\t{injection_guid}\t{raw_file}")
+        source_relative = str(injection.get("source_relative") or "")
+        injection_provenance[source_relative] = {
+            "vendor_result_origin": VENDOR_RESULT_ORIGIN,
+            "vendor_reprocess_status": "planned",
+            "injection_guid": injection_guid,
+            "raw_file": raw_file,
+            "batch_folder": str(injection.get("batch_folder") or ""),
+            "result_set_folder": str(injection.get("result_set_folder") or ""),
+            "processing_method": processing_method.stem,
+            "processing_method_name": processing_method.name,
+            "processing_method_sha256": method_sha256,
+            "original_rx_sha256": before_rx_hashes[raw_file],
+            "single_acaml_structure": details,
+        }
+
+
+def _verify_vendor_bridge_jobs(
+    *,
+    report: dict[str, Any],
+    members: list[dict[str, Any]],
+    staged_result_set: Path,
+    injection_provenance: dict[str, dict[str, Any]],
+) -> None:
+    report_jobs = list(report.get("jobs") or [])
+    report_by_raw = {
+        str(item.get("raw_file") or item.get("raw_dx_relative") or ""): item
+        for item in report_jobs
+    }
+    for injection in members:
+        raw_file = str(injection["raw_file"])
+        source_relative = str(injection["source_relative"])
+        bridge_job = report_by_raw.get(raw_file)
+        if bridge_job is None:
+            raise RuntimeError(f"Bridge report omitted injection: {source_relative}")
+        job_success = bridge_job.get("success")
+        if job_success is None:
+            job_success = str(bridge_job.get("status") or "").casefold() == "succeeded"
+        if not bool(job_success):
+            raise RuntimeError(f"Agilent vendor processing failed: {source_relative}")
+        rx_path = staged_result_set / Path(raw_file).with_suffix(".rx").name
+        if not rx_path.is_file() or rx_path.stat().st_size == 0:
+            raise RuntimeError(f"Agilent vendor processing did not create .rx: {source_relative}")
+        provenance = injection_provenance[source_relative]
+        provenance.update(
+            {
+                "vendor_reprocess_status": "success",
+                "reprocessed_rx_sha256": file_sha256(rx_path),
+                "bridge_warning_messages": list(bridge_job.get("warnings") or []),
+                "bridge_load_error_messages": list(bridge_job.get("load_errors") or []),
+                "bridge_failure_messages": list(bridge_job.get("failures") or []),
+            }
+        )
+
+
+def _reprocess_vendor_result_set(
+    *,
+    source_root: Path,
+    effective_input_root: Path,
+    staged_input_root: Path,
+    relative_result_set: Path,
+    members: list[dict[str, Any]],
+    runtime_bin: Path,
+    bridge_exe: Path,
+    processing_method: Path,
+    method_sha256: str,
+    timeout_seconds: int,
+    result_set_reports: list[dict[str, Any]],
+    injection_provenance: dict[str, dict[str, Any]],
+    log_parts: list[str],
+) -> None:
+    source_result_set = (source_root / relative_result_set).resolve()
+    staged_result_set = (effective_input_root / relative_result_set).resolve()
+    _copy_result_set(source_result_set, staged_result_set)
+    method_target = staged_result_set / processing_method.name
+    shutil.copy2(processing_method, method_target)
+    if file_sha256(method_target) != method_sha256:
+        raise RuntimeError(f"Staged OpenLab method hash mismatch: {relative_result_set}")
+
+    acaml_path = _select_result_acaml(staged_result_set, members)
+    jobs_path = staged_result_set / ".openlab_vendor_jobs.tsv"
+    report_path = staged_result_set / ".openlab_vendor_report.json"
+    derived_paths: list[Path] = []
+    job_lines: list[str] = []
+    try:
+        _plan_vendor_injection_jobs(
+            staged_result_set=staged_result_set,
+            acaml_path=acaml_path,
+            members=members,
+            processing_method=processing_method,
+            method_sha256=method_sha256,
+            derived_paths=derived_paths,
+            job_lines=job_lines,
+            injection_provenance=injection_provenance,
+        )
+
+        jobs_path.write_text("\n".join(job_lines) + "\n", encoding="utf-8")
+        completed = _run_bridge(
+            runtime_bin=runtime_bin,
+            bridge_exe=bridge_exe,
+            work_area=staged_result_set,
+            method_name=method_target.name,
+            jobs_name=jobs_path.name,
+            report_path=report_path,
+            timeout_seconds=timeout_seconds,
+        )
+        log_parts.append(
+            _redact_stage_paths(
+                f"[{relative_result_set.as_posix()}]\n"
+                f"stdout:\n{completed.stdout}\n"
+                f"stderr:\n{completed.stderr}\n",
+                staged_input_root,
+            )
+        )
+        report = _read_bridge_report(report_path)
+        report["result_set_relative"] = relative_result_set.as_posix()
+        result_set_reports.append(report)
+
+        _verify_vendor_bridge_jobs(
+            report=report,
+            members=members,
+            staged_result_set=staged_result_set,
+            injection_provenance=injection_provenance,
+        )
+    finally:
+        for temporary in [*derived_paths, jobs_path, report_path]:
+            if temporary.is_file() and temporary.parent == staged_result_set:
+                temporary.unlink()
+
+
+def _build_vendor_reprocess_manifest(
+    *,
+    runtime_bin: Path,
+    bridge_exe: Path,
+    processing_method: Path,
+    groups: dict[Path, list[dict[str, Any]]],
+    selected: list[dict[str, Any]],
+    result_set_reports: list[dict[str, Any]],
+    injection_provenance: dict[str, dict[str, Any]],
+    method_sha256: str,
+    bridge_sha256: str,
+    runtime_files: dict[str, dict[str, Any]],
+    started_at: datetime,
+    finished_at: datetime,
+) -> dict[str, Any]:
+    manifest = {
+        "schema_version": "1.0",
+        "engine": "Agilent OpenLab Data Analysis Processing Server",
+        "operation": "ModifyAndReprocessSingleRun",
+        "vendor_code_executed": True,
+        "runtime_bundle": _runtime_bundle_provenance(runtime_bin),
+        "staged_copy_only": True,
+        "source_input_unchanged": True,
+        "requested_result_set_count": len(groups),
+        "completed_result_set_count": len(result_set_reports),
+        "requested_injection_count": len(selected),
+        "completed_injection_count": sum(
+            1 for item in injection_provenance.values() if item["vendor_reprocess_status"] == "success"
+        ),
+        "processing_method": {
+            "name": processing_method.name,
+            "sha256": method_sha256,
+            "size_bytes": processing_method.stat().st_size,
+        },
+        "bridge": {"name": bridge_exe.name, "sha256": bridge_sha256},
+        "runtime_files": runtime_files,
+        "started_at": started_at.isoformat(),
+        "finished_at": finished_at.isoformat(),
+        "result_sets": result_set_reports,
+    }
+    return manifest
+
+
+def _hash_vendor_runtime_files(runtime_bin: Path) -> dict[str, dict[str, Any]]:
+    runtime_files = {
+        name: {
+            "sha256": file_sha256(runtime_bin / name),
+            "size_bytes": (runtime_bin / name).stat().st_size,
+        }
+        for name in _REQUIRED_RUNTIME_FILES
+    }
+    return runtime_files
+
+
+def _reprocess_vendor_groups(
+    *,
+    source_root: Path,
+    effective_input_root: Path,
+    staged_input_root: Path,
+    groups: dict[Path, list[dict[str, Any]]],
+    source_snapshot: dict[str, dict[str, Any]],
+    runtime_bin: Path,
+    bridge_exe: Path,
+    processing_method: Path,
+    method_sha256: str,
+    timeout_seconds: int,
+) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]], list[str]]:
+    result_set_reports: list[dict[str, Any]] = []
+    injection_provenance: dict[str, dict[str, Any]] = {}
+    log_parts: list[str] = []
+
+    try:
+        for relative_result_set, members in groups.items():
+            _reprocess_vendor_result_set(
+                source_root=source_root,
+                effective_input_root=effective_input_root,
+                staged_input_root=staged_input_root,
+                relative_result_set=relative_result_set,
+                members=members,
+                runtime_bin=runtime_bin,
+                bridge_exe=bridge_exe,
+                processing_method=processing_method,
+                method_sha256=method_sha256,
+                timeout_seconds=timeout_seconds,
+                result_set_reports=result_set_reports,
+                injection_provenance=injection_provenance,
+                log_parts=log_parts,
+            )
+
+        source_after = _snapshot_result_sets(source_root, groups)
+        if source_after != source_snapshot:
+            raise RuntimeError("Original OpenLab input changed during vendor reprocessing")
+    except Exception:
+        source_after = _snapshot_result_sets(source_root, groups)
+        if source_after != source_snapshot:
+            raise RuntimeError("Original OpenLab input changed during failed vendor reprocessing")
+        raise
+    return result_set_reports, injection_provenance, log_parts
+
+
 def reprocess_openlab_with_vendor_method(
     *,
     source_root: Path,
@@ -376,158 +635,35 @@ def reprocess_openlab_with_vendor_method(
     started_at = datetime.now().astimezone()
     method_sha256 = file_sha256(processing_method)
     bridge_sha256 = file_sha256(bridge_exe)
-    runtime_files = {
-        name: {
-            "sha256": file_sha256(runtime_bin / name),
-            "size_bytes": (runtime_bin / name).stat().st_size,
-        }
-        for name in _REQUIRED_RUNTIME_FILES
-    }
-    result_set_reports: list[dict[str, Any]] = []
-    injection_provenance: dict[str, dict[str, Any]] = {}
-    log_parts: list[str] = []
-
-    try:
-        for relative_result_set, members in groups.items():
-            source_result_set = (source_root / relative_result_set).resolve()
-            staged_result_set = (effective_input_root / relative_result_set).resolve()
-            _copy_result_set(source_result_set, staged_result_set)
-            method_target = staged_result_set / processing_method.name
-            shutil.copy2(processing_method, method_target)
-            if file_sha256(method_target) != method_sha256:
-                raise RuntimeError(f"Staged OpenLab method hash mismatch: {relative_result_set}")
-
-            acaml_path = _select_result_acaml(staged_result_set, members)
-            jobs_path = staged_result_set / ".openlab_vendor_jobs.tsv"
-            report_path = staged_result_set / ".openlab_vendor_report.json"
-            derived_paths: list[Path] = []
-            job_lines: list[str] = []
-            before_rx_hashes: dict[str, str | None] = {}
-            try:
-                for position, injection in enumerate(members, start=1):
-                    raw_file = _safe_leaf(str(injection.get("raw_file") or ""), "raw file")
-                    injection_guid = str(injection.get("injection_guid") or "").strip()
-                    if not injection_guid:
-                        raise ValueError(f"Missing InjectionId for {injection.get('source_relative')}")
-                    derived_name = f".openlab_vendor_{position:03d}_{injection_guid[:8]}.acaml"
-                    derived_path = staged_result_set / derived_name
-                    details = _write_single_injection_acaml(
-                        source=acaml_path,
-                        target=derived_path,
-                        raw_file=raw_file,
-                        injection_guid=injection_guid,
-                        method_name=processing_method.stem,
-                    )
-                    derived_paths.append(derived_path)
-                    rx_path = staged_result_set / Path(raw_file).with_suffix(".rx").name
-                    before_rx_hashes[raw_file] = file_sha256(rx_path) if rx_path.is_file() else None
-                    job_lines.append(f"{derived_name}\t{injection_guid}\t{raw_file}")
-                    source_relative = str(injection.get("source_relative") or "")
-                    injection_provenance[source_relative] = {
-                        "vendor_result_origin": VENDOR_RESULT_ORIGIN,
-                        "vendor_reprocess_status": "planned",
-                        "injection_guid": injection_guid,
-                        "raw_file": raw_file,
-                        "batch_folder": str(injection.get("batch_folder") or ""),
-                        "result_set_folder": str(injection.get("result_set_folder") or ""),
-                        "processing_method": processing_method.stem,
-                        "processing_method_name": processing_method.name,
-                        "processing_method_sha256": method_sha256,
-                        "original_rx_sha256": before_rx_hashes[raw_file],
-                        "single_acaml_structure": details,
-                    }
-
-                jobs_path.write_text("\n".join(job_lines) + "\n", encoding="utf-8")
-                completed = _run_bridge(
-                    runtime_bin=runtime_bin,
-                    bridge_exe=bridge_exe,
-                    work_area=staged_result_set,
-                    method_name=method_target.name,
-                    jobs_name=jobs_path.name,
-                    report_path=report_path,
-                    timeout_seconds=timeout_seconds,
-                )
-                log_parts.append(
-                    _redact_stage_paths(
-                        f"[{relative_result_set.as_posix()}]\n"
-                        f"stdout:\n{completed.stdout}\n"
-                        f"stderr:\n{completed.stderr}\n",
-                        staged_input_root,
-                    )
-                )
-                report = _read_bridge_report(report_path)
-                report["result_set_relative"] = relative_result_set.as_posix()
-                result_set_reports.append(report)
-
-                report_jobs = list(report.get("jobs") or [])
-                report_by_raw = {
-                    str(item.get("raw_file") or item.get("raw_dx_relative") or ""): item
-                    for item in report_jobs
-                }
-                for injection in members:
-                    raw_file = str(injection["raw_file"])
-                    source_relative = str(injection["source_relative"])
-                    bridge_job = report_by_raw.get(raw_file)
-                    if bridge_job is None:
-                        raise RuntimeError(f"Bridge report omitted injection: {source_relative}")
-                    job_success = bridge_job.get("success")
-                    if job_success is None:
-                        job_success = str(bridge_job.get("status") or "").casefold() == "succeeded"
-                    if not bool(job_success):
-                        raise RuntimeError(f"Agilent vendor processing failed: {source_relative}")
-                    rx_path = staged_result_set / Path(raw_file).with_suffix(".rx").name
-                    if not rx_path.is_file() or rx_path.stat().st_size == 0:
-                        raise RuntimeError(f"Agilent vendor processing did not create .rx: {source_relative}")
-                    provenance = injection_provenance[source_relative]
-                    provenance.update(
-                        {
-                            "vendor_reprocess_status": "success",
-                            "reprocessed_rx_sha256": file_sha256(rx_path),
-                            "bridge_warning_messages": list(bridge_job.get("warnings") or []),
-                            "bridge_load_error_messages": list(bridge_job.get("load_errors") or []),
-                            "bridge_failure_messages": list(bridge_job.get("failures") or []),
-                        }
-                    )
-            finally:
-                for temporary in [*derived_paths, jobs_path, report_path]:
-                    if temporary.is_file() and temporary.parent == staged_result_set:
-                        temporary.unlink()
-
-        source_after = _snapshot_result_sets(source_root, groups)
-        if source_after != source_snapshot:
-            raise RuntimeError("Original OpenLab input changed during vendor reprocessing")
-    except Exception:
-        source_after = _snapshot_result_sets(source_root, groups)
-        if source_after != source_snapshot:
-            raise RuntimeError("Original OpenLab input changed during failed vendor reprocessing")
-        raise
+    runtime_files = _hash_vendor_runtime_files(runtime_bin)
+    result_set_reports, injection_provenance, log_parts = _reprocess_vendor_groups(
+        source_root=source_root,
+        effective_input_root=effective_input_root,
+        staged_input_root=staged_input_root,
+        groups=groups,
+        source_snapshot=source_snapshot,
+        runtime_bin=runtime_bin,
+        bridge_exe=bridge_exe,
+        processing_method=processing_method,
+        method_sha256=method_sha256,
+        timeout_seconds=timeout_seconds,
+    )
 
     finished_at = datetime.now().astimezone()
-    manifest = {
-        "schema_version": "1.0",
-        "engine": "Agilent OpenLab Data Analysis Processing Server",
-        "operation": "ModifyAndReprocessSingleRun",
-        "vendor_code_executed": True,
-        "runtime_bundle": _runtime_bundle_provenance(runtime_bin),
-        "staged_copy_only": True,
-        "source_input_unchanged": True,
-        "requested_result_set_count": len(groups),
-        "completed_result_set_count": len(result_set_reports),
-        "requested_injection_count": len(selected),
-        "completed_injection_count": sum(
-            1 for item in injection_provenance.values() if item["vendor_reprocess_status"] == "success"
-        ),
-        "processing_method": {
-            "name": processing_method.name,
-            "sha256": method_sha256,
-            "size_bytes": processing_method.stat().st_size,
-        },
-        "bridge": {"name": bridge_exe.name, "sha256": bridge_sha256},
-        "runtime_files": runtime_files,
-        "started_at": started_at.isoformat(),
-        "finished_at": finished_at.isoformat(),
-        "result_sets": result_set_reports,
-    }
+    manifest = _build_vendor_reprocess_manifest(
+        runtime_bin=runtime_bin,
+        bridge_exe=bridge_exe,
+        processing_method=processing_method,
+        groups=groups,
+        selected=selected,
+        result_set_reports=result_set_reports,
+        injection_provenance=injection_provenance,
+        method_sha256=method_sha256,
+        bridge_sha256=bridge_sha256,
+        runtime_files=runtime_files,
+        started_at=started_at,
+        finished_at=finished_at,
+    )
     return OpenLabVendorReprocessResult(
         effective_input_root=effective_input_root,
         manifest=manifest,

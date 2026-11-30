@@ -846,14 +846,11 @@ def _resolve_hplc_group_results(
     return final_rows, rerun_details
 
 
-def _apply_hplc_c0_and_reaction_metrics(
+def _collect_hplc_c0_areas(
     final_rows: list[dict[str, Any]],
     records_by_id: dict[str, dict[str, Any]],
-    config: dict[str, Any],
-    generated_at: str,
-    processing_log: list[dict[str, Any]],
     manual_review: list[dict[str, Any]],
-) -> None:
+) -> tuple[dict[str, list[tuple[float, str]]], set[str]]:
     c0_candidate_rows: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for row in final_rows:
         if not row["is_pre_reaction"] or not row["used_injection_ids"]:
@@ -887,19 +884,160 @@ def _apply_hplc_c0_and_reaction_metrics(
             area = source_record["targets"]["thioanisole"]["area"]
             if area is not None:
                 c0_areas[batch_key].append((float(area), injection_id))
-    for row in final_rows:
-        c0_candidates = c0_areas.get(row["experiment_batch_key"], [])
-        if c0_candidates:
-            mean_c0_area = float(np.mean([area for area, _ in c0_candidates]))
-            c0_calibration = _calibrate_area(
-                mean_c0_area,
-                config["targets"]["thioanisole"],
-                float(config["reaction"]["total_dilution_factor"]),
+    return c0_areas, ambiguous_c0_keys
+
+
+def _assign_hplc_row_c0(
+    row: dict[str, Any],
+    c0_areas: dict[str, list[tuple[float, str]]],
+    config: dict[str, Any],
+    generated_at: str,
+    processing_log: list[dict[str, Any]],
+) -> None:
+    c0_candidates = c0_areas.get(row["experiment_batch_key"], [])
+    if c0_candidates:
+        mean_c0_area = float(np.mean([area for area, _ in c0_candidates]))
+        c0_calibration = _calibrate_area(
+            mean_c0_area,
+            config["targets"]["thioanisole"],
+            float(config["reaction"]["total_dilution_factor"]),
+        )
+        row["c0_mM"] = c0_calibration["reaction_concentration_mM"]
+        row["c0_source_injection_ids"] = list(
+            dict.fromkeys(injection_id for _, injection_id in c0_candidates)
+        )
+        processing_log.append(
+            _log_entry(
+                generated_at,
+                experiment_date=row["experiment_date"],
+                sample_name=row["sample_name"],
+                group_id=row["rerun_group_id"],
+                raw_files=row["raw_file"],
+                operation_type="同批次C₀匹配",
+                basis=(
+                    "实验日期、显式批次、光源及解析后的实验条件键完全一致；"
+                    "反应前/0 h 正常进样先平均茴香硫醚峰面积再代入标曲"
+                ),
+                before_status=f"C₀候选峰面积数={len(c0_candidates)}",
+                after_result=f"C₀={row['c0_mM']:.8g} mM",
+                used_data="; ".join(row["c0_source_injection_ids"]),
             )
-            row["c0_mM"] = c0_calibration["reaction_concentration_mM"]
-            row["c0_source_injection_ids"] = list(
-                dict.fromkeys(injection_id for _, injection_id in c0_candidates)
+        )
+
+
+def _apply_hplc_row_conversion_metrics(
+    row: dict[str, Any],
+    sulfoxide: Any,
+    sulfone: Any,
+    substrate: Any,
+    config: dict[str, Any],
+    generated_at: str,
+    processing_log: list[dict[str, Any]],
+    manual_review: list[dict[str, Any]],
+) -> None:
+    c0 = float(row["c0_mM"])
+    row["conversion_fraction"] = (c0 - float(substrate)) / c0
+    if row["sulfoxide_selectivity_fraction"] is not None:
+        row["sulfoxide_yield_fraction"] = (
+            row["conversion_fraction"]
+            * float(row["sulfoxide_selectivity_fraction"])
+        )
+    elif float(sulfoxide) == 0.0:
+        row["sulfoxide_yield_fraction"] = 0.0
+    row["material_recovery_fraction"] = (
+        float(substrate) + float(sulfoxide) + float(sulfone)
+    ) / c0
+    low = float(config["quality_thresholds"]["recovery_review_low_fraction"])
+    high = float(config["quality_thresholds"]["recovery_review_high_fraction"])
+    anomaly_messages: list[str] = []
+    if row["conversion_fraction"] < 0:
+        anomaly_messages.append("负转化率")
+    if row["sulfoxide_yield_fraction"] > 1:
+        anomaly_messages.append("茴香亚砜产率超过100%")
+    if row["material_recovery_fraction"] < low or row["material_recovery_fraction"] > high:
+        anomaly_messages.append("物料回收率超出集中配置的复核范围")
+    if anomaly_messages:
+        manual_review.append(
+            _manual_review(
+                experiment_date=row["experiment_date"],
+                sample_name=row["sample_name"],
+                injection_ids="; ".join(row["member_injection_ids"]),
+                issue_type="定量结果异常",
+                reason="；".join(anomaly_messages),
+                recommended_action="核对C₀批次、重打分组、峰匹配、稀释和原厂积分；保留当前未截断计算值",
             )
+        )
+        processing_log.append(
+            _log_entry(
+                generated_at,
+                experiment_date=row["experiment_date"],
+                sample_name=row["sample_name"],
+                group_id=row["rerun_group_id"],
+                raw_files=row["raw_file"],
+                operation_type="定量结果异常复核",
+                basis="；".join(anomaly_messages),
+                before_status="按未截断公式完成计算",
+                after_result="保留真实计算值并进入待人工复核",
+                used_data=row["used_data_group"],
+                details=(
+                    f"conversion={row['conversion_fraction']}; "
+                    f"yield={row['sulfoxide_yield_fraction']}; "
+                    f"recovery={row['material_recovery_fraction']}"
+                ),
+            )
+        )
+
+
+def _flag_hplc_row_missing_c0(
+    row: dict[str, Any],
+    ambiguous_c0_keys: set[str],
+    generated_at: str,
+    processing_log: list[dict[str, Any]],
+    manual_review: list[dict[str, Any]],
+) -> None:
+    if "缺少同批次C₀" not in row["process_method"]:
+        row["process_method"] += "；缺少同批次C₀"
+    row["process_note"] += "；未从其他日期/批次/光源借用C₀"
+    manual_review.append(
+        _manual_review(
+            experiment_date=row["experiment_date"],
+            sample_name=row["sample_name"],
+            injection_ids="; ".join(row["member_injection_ids"]),
+            issue_type="缺少同批次C₀",
+            reason=(
+                "同批次C₀候选关系尚未确认"
+                if row["experiment_batch_key"] in ambiguous_c0_keys
+                else "本实验批次没有可用的0 h或SM反应前茴香硫醚定量结果"
+            ),
+            recommended_action="补充或确认同批次反应前样品；不得借用其他批次C₀",
+        )
+    )
+    processing_log.append(
+        _log_entry(
+            generated_at,
+            experiment_date=row["experiment_date"],
+            sample_name=row["sample_name"],
+            group_id=row["rerun_group_id"],
+            raw_files=row["raw_file"],
+            operation_type="缺少同批次C₀",
+            basis=(
+                "同日期、同显式批次、同光源及同实验条件键内"
+                "没有唯一可用的0 h/反应前来源"
+            ),
+            before_status="目标峰定量完成",
+            after_result="转化率、产率和回收率留空；不跨批次借用C₀",
+            used_data=row["used_data_group"],
+        )
+    )
+
+
+def _log_hplc_row_below_intercept(
+    row: dict[str, Any],
+    generated_at: str,
+    processing_log: list[dict[str, Any]],
+) -> None:
+    for key in TARGET_ORDER:
+        if row["targets"][key]["below_intercept"]:
             processing_log.append(
                 _log_entry(
                     generated_at,
@@ -907,16 +1045,29 @@ def _apply_hplc_c0_and_reaction_metrics(
                     sample_name=row["sample_name"],
                     group_id=row["rerun_group_id"],
                     raw_files=row["raw_file"],
-                    operation_type="同批次C₀匹配",
-                    basis=(
-                        "实验日期、显式批次、光源及解析后的实验条件键完全一致；"
-                        "反应前/0 h 正常进样先平均茴香硫醚峰面积再代入标曲"
-                    ),
-                    before_status=f"C₀候选峰面积数={len(c0_candidates)}",
-                    after_result=f"C₀={row['c0_mM']:.8g} mM",
-                    used_data="; ".join(row["c0_source_injection_ids"]),
+                    operation_type="峰面积低于标曲截距",
+                    basis=f"{row['targets'][key]['display_name']} 平均峰面积低于标曲截距",
+                    before_status=f"原始上机液浓度={row['targets'][key]['raw_injection_concentration_mM']}",
+                    after_result="最终定量浓度显示为0",
+                    used_data=row["used_data_group"],
+                    details="内部保留未经截断的负浓度候选值",
                 )
             )
+
+
+def _apply_hplc_c0_and_reaction_metrics(
+    final_rows: list[dict[str, Any]],
+    records_by_id: dict[str, dict[str, Any]],
+    config: dict[str, Any],
+    generated_at: str,
+    processing_log: list[dict[str, Any]],
+    manual_review: list[dict[str, Any]],
+) -> None:
+    c0_areas, ambiguous_c0_keys = _collect_hplc_c0_areas(
+        final_rows, records_by_id, manual_review
+    )
+    for row in final_rows:
+        _assign_hplc_row_c0(row, c0_areas, config, generated_at, processing_log)
         sulfoxide = row["targets"]["sulfoxide"]["reaction_concentration_mM"]
         sulfone = row["targets"]["sulfone"]["reaction_concentration_mM"]
         substrate = row["targets"]["thioanisole"]["reaction_concentration_mM"]
@@ -925,109 +1076,21 @@ def _apply_hplc_c0_and_reaction_metrics(
         if row["c0_mM"] is not None and row["c0_mM"] > 0 and all(
             value is not None for value in (sulfoxide, sulfone, substrate)
         ):
-            c0 = float(row["c0_mM"])
-            row["conversion_fraction"] = (c0 - float(substrate)) / c0
-            if row["sulfoxide_selectivity_fraction"] is not None:
-                row["sulfoxide_yield_fraction"] = (
-                    row["conversion_fraction"]
-                    * float(row["sulfoxide_selectivity_fraction"])
-                )
-            elif float(sulfoxide) == 0.0:
-                row["sulfoxide_yield_fraction"] = 0.0
-            row["material_recovery_fraction"] = (
-                float(substrate) + float(sulfoxide) + float(sulfone)
-            ) / c0
-            low = float(config["quality_thresholds"]["recovery_review_low_fraction"])
-            high = float(config["quality_thresholds"]["recovery_review_high_fraction"])
-            anomaly_messages: list[str] = []
-            if row["conversion_fraction"] < 0:
-                anomaly_messages.append("负转化率")
-            if row["sulfoxide_yield_fraction"] > 1:
-                anomaly_messages.append("茴香亚砜产率超过100%")
-            if row["material_recovery_fraction"] < low or row["material_recovery_fraction"] > high:
-                anomaly_messages.append("物料回收率超出集中配置的复核范围")
-            if anomaly_messages:
-                manual_review.append(
-                    _manual_review(
-                        experiment_date=row["experiment_date"],
-                        sample_name=row["sample_name"],
-                        injection_ids="; ".join(row["member_injection_ids"]),
-                        issue_type="定量结果异常",
-                        reason="；".join(anomaly_messages),
-                        recommended_action="核对C₀批次、重打分组、峰匹配、稀释和原厂积分；保留当前未截断计算值",
-                    )
-                )
-                processing_log.append(
-                    _log_entry(
-                        generated_at,
-                        experiment_date=row["experiment_date"],
-                        sample_name=row["sample_name"],
-                        group_id=row["rerun_group_id"],
-                        raw_files=row["raw_file"],
-                        operation_type="定量结果异常复核",
-                        basis="；".join(anomaly_messages),
-                        before_status="按未截断公式完成计算",
-                        after_result="保留真实计算值并进入待人工复核",
-                        used_data=row["used_data_group"],
-                        details=(
-                            f"conversion={row['conversion_fraction']}; "
-                            f"yield={row['sulfoxide_yield_fraction']}; "
-                            f"recovery={row['material_recovery_fraction']}"
-                        ),
-                    )
-                )
+            _apply_hplc_row_conversion_metrics(
+                row,
+                sulfoxide,
+                sulfone,
+                substrate,
+                config,
+                generated_at,
+                processing_log,
+                manual_review,
+            )
         elif row["used_injection_ids"]:
-            if "缺少同批次C₀" not in row["process_method"]:
-                row["process_method"] += "；缺少同批次C₀"
-            row["process_note"] += "；未从其他日期/批次/光源借用C₀"
-            manual_review.append(
-                _manual_review(
-                    experiment_date=row["experiment_date"],
-                    sample_name=row["sample_name"],
-                    injection_ids="; ".join(row["member_injection_ids"]),
-                    issue_type="缺少同批次C₀",
-                    reason=(
-                        "同批次C₀候选关系尚未确认"
-                        if row["experiment_batch_key"] in ambiguous_c0_keys
-                        else "本实验批次没有可用的0 h或SM反应前茴香硫醚定量结果"
-                    ),
-                    recommended_action="补充或确认同批次反应前样品；不得借用其他批次C₀",
-                )
+            _flag_hplc_row_missing_c0(
+                row, ambiguous_c0_keys, generated_at, processing_log, manual_review
             )
-            processing_log.append(
-                _log_entry(
-                    generated_at,
-                    experiment_date=row["experiment_date"],
-                    sample_name=row["sample_name"],
-                    group_id=row["rerun_group_id"],
-                    raw_files=row["raw_file"],
-                    operation_type="缺少同批次C₀",
-                    basis=(
-                        "同日期、同显式批次、同光源及同实验条件键内"
-                        "没有唯一可用的0 h/反应前来源"
-                    ),
-                    before_status="目标峰定量完成",
-                    after_result="转化率、产率和回收率留空；不跨批次借用C₀",
-                    used_data=row["used_data_group"],
-                )
-            )
-        for key in TARGET_ORDER:
-            if row["targets"][key]["below_intercept"]:
-                processing_log.append(
-                    _log_entry(
-                        generated_at,
-                        experiment_date=row["experiment_date"],
-                        sample_name=row["sample_name"],
-                        group_id=row["rerun_group_id"],
-                        raw_files=row["raw_file"],
-                        operation_type="峰面积低于标曲截距",
-                        basis=f"{row['targets'][key]['display_name']} 平均峰面积低于标曲截距",
-                        before_status=f"原始上机液浓度={row['targets'][key]['raw_injection_concentration_mM']}",
-                        after_result="最终定量浓度显示为0",
-                        used_data=row["used_data_group"],
-                        details="内部保留未经截断的负浓度候选值",
-                    )
-                )
+        _log_hplc_row_below_intercept(row, generated_at, processing_log)
 
 
 def _build_hplc_peak_details_and_summary(
