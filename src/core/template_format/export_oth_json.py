@@ -140,6 +140,7 @@ def _prepare_saved_theme_sources(
         book_name = str(imported.payload["book_name"])
     adaptive_plot_bounds: dict[tuple[int, int], tuple[int, int]] = {}
     if selected_oth_json and product.product_key in {
+        "BET",
         "EIS",
         "EPR",
         "PL",
