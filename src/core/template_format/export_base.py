@@ -199,8 +199,9 @@ def _export_template_base_product_with_origin_impl(
                 graph_page=style_asset.graph_page if style_asset else (embedded_snapshot.graph_page if embedded_snapshot is not None else ""),
                 reference_preview_png=runtime_reference_png,
                 product_preview_png=runtime_preview_png,
-                curve_line_width_pt=style.line_width_pt,
-                axis_title_bold=style.font_bold,
+                # The plan records the template stage; user overrides come after it.
+                curve_line_width_pt=style.template_baseline().line_width_pt,
+                axis_title_bold=style.template_baseline().font_bold,
                 embedded_snapshot_available=embedded_available and plan_opju is None and style_asset is None,
             )
             if not plan.can_execute:

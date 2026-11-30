@@ -22,6 +22,7 @@ from src.core.template_format.oth_json_product_policies import _plan_failure
 from src.core.template_format import spectroscopy_policies
 from src.core.template_format import xps_policies
 from src.core.template_format import xrd_policies
+from src.core.template_format import user_style_overrides
 from src.core.template_inputs import invalidate_processed_table
 from src.core.template_numeric import _paired_numeric_row_bounds
 from src.core.template_product_builder import _strict_style_readback
@@ -1074,6 +1075,9 @@ def _export_saved_format_theme_product_with_origin(
     data_snapshot_path: str | Path | None = None,
     style_execution_decision: dict[str, object] | None = None,
 ) -> dict[str, object]:
+    # The reviewed template is reproduced and audited with the baseline style;
+    # the user's explicit overrides are applied and verified afterwards.
+    user_style, style = style, style.template_baseline()
     theme_path = Path(str(getattr(plan, "style_package_path", "") or ""))
     if not theme_path.is_file():
         return _plan_failure(plan, f"Saved Origin format theme not found: {theme_path}")
@@ -1187,6 +1191,17 @@ def _export_saved_format_theme_product_with_origin(
         if failure is not None:
             return failure
 
+        user_style_record, user_style_failure = user_style_overrides.apply_and_verify_user_style_overrides(
+            operations,
+            product,
+            user_style,
+            graph_name=audit_state["reopened_graph"],
+            runtime_origin=runtime_origin,
+            sample_plot_limit=len(plot_pairs),
+        )
+        if user_style_failure:
+            return _plan_failure(plan, user_style_failure, user_style_overrides=user_style_record)
+
         artifact_state, failure = _export_and_copy_saved_theme_artifacts(
             operations,
             product,
@@ -1258,6 +1273,7 @@ def _export_saved_format_theme_product_with_origin(
             "reference_opju_loaded": False if selected_oth_json else None,
             "reference_opju_used_as_product_base": False,
             **validation_fields,
+            **({"user_style_overrides": user_style_record} if user_style_record.get("requested") else {}),
         },
         "external_reference_preview": external_reference_preview,
         "external_reference_plot_sequence": policy_state["plot_sequence"],

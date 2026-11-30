@@ -28,6 +28,7 @@ from src.core.template_format import objects_io
 from src.core.template_format import otpu_binding
 from src.core.template_format import otpu_workbook
 from src.core.template_format import spectroscopy_policies
+from src.core.template_format import user_style_overrides
 from src.core.template_format.constants import VERIFIED_GRAPH_TEMPLATE_PRODUCTS
 
 
@@ -70,6 +71,9 @@ class _VerifiedOtpuRun:
     current_data_validation: dict[str, object] | None = None
     raman_plot_style_validation: dict[str, object] | None = None
     xps_plot_style_validation: dict[str, object] | None = None
+    # The style with the user's explicit fields; ``style`` is its template baseline.
+    user_style: ResolvedPlotStyle | None = None
+    user_style_overrides: dict[str, object] | None = None
 
     def failure(self, message: object, **extra: object) -> dict[str, object]:
         return {"ok": False, "message": message, "template_format_plan": self.plan_payload, **extra}
@@ -83,14 +87,36 @@ def _export_verified_graph_template_product_with_origin(
     *,
     runtime_dir: Path,
 ) -> dict[str, object]:
-    run, failure = _prepare_verified_otpu_run(product, style, style_asset, runtime_dir)
+    # The reviewed template is reproduced and audited with the baseline style;
+    # the user's explicit overrides are applied and verified afterwards.
+    run, failure = _prepare_verified_otpu_run(product, style.template_baseline(), style_asset, runtime_dir)
     if failure is not None:
         return failure
-    for phase in (_plot_verified_otpu_graph, _save_reopen_and_audit_verified_otpu_graph):
+    run.user_style = style
+    for phase in (
+        _plot_verified_otpu_graph,
+        _save_reopen_and_audit_verified_otpu_graph,
+        _apply_verified_otpu_user_style_overrides,
+    ):
         failure = phase(operations, run)
         if failure is not None:
             return failure
     return _export_verified_otpu_artifacts(operations, run)
+
+
+def _apply_verified_otpu_user_style_overrides(operations: object, run: _VerifiedOtpuRun) -> dict[str, object] | None:
+    record, message = user_style_overrides.apply_and_verify_user_style_overrides(
+        operations,
+        run.product,
+        run.user_style or run.style,
+        graph_name=run.graph_name,
+        runtime_origin=run.runtime_origin,
+    )
+    if record.get("requested"):
+        run.user_style_overrides = record
+    if message:
+        return run.failure(message, user_style_overrides=record)
+    return None
 
 
 def _prepare_verified_otpu_run(
@@ -506,6 +532,7 @@ def _export_verified_otpu_artifacts(operations: object, run: _VerifiedOtpuRun) -
             "raster_metadata_stripped": not bool(metadata_warning),
             "metadata_warnings": [metadata_warning] if metadata_warning else [],
             "tif_resolution_evidence": tif.get("evidence", {}),
+            **({"user_style_overrides": run.user_style_overrides} if run.user_style_overrides else {}),
         },
         "external_reference_preview": run.runtime_reference,
         "exemplar_style": run.reference_style,

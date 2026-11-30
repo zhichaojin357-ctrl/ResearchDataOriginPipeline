@@ -327,6 +327,14 @@ class GraphObjectsMixin:
             names.extend(str(data_plots.Item(index).Name) for index in range(data_plots.Count))
         return names
 
+    def list_graph_text_object_names(self, graph_name: str, layer_index: int = 1) -> OperationResult:
+        """Names of the layer's graph objects that carry text (lines and shapes have none)."""
+        layer = self._graph_layer(graph_name, layer_index)
+        if layer is None:
+            return OperationResult(False, f"Graph layer not found: [{graph_name}]Layer{layer_index}")
+        names = [str(info["name"]) for info in _graph_object_infos(layer) if str(info.get("text") or "").strip()]
+        return OperationResult(True, "Origin graph text object names read", {"names": names})
+
     def get_graph_layer_count(self, graph_name: str) -> OperationResult:
         activated = self.run_labtalk(
             f'win -a "{quote_labtalk(graph_name)}"; __rdop_page_nlayers=page.nlayers;'

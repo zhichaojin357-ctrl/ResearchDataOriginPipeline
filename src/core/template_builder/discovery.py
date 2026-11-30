@@ -16,6 +16,7 @@ from src.origin.embedded_template_snapshots import (
 from src.origin import style_registry as _style_registry_mod
 from src.origin import style_mimic as _style_mimic_mod
 from src.origin.style_mimic import OpjuStyleSnapshot, extract_style_snapshot
+from src.origin.user_style import SYSTEM_GLOBAL_KEY
 from src.processors.base import safe_name
 
 from . import models as _models_mod
@@ -399,9 +400,11 @@ def _select_template_xps_template_for_product(product: ProductContext, selection
 
 
 def _merge_global_style_override(user_config: dict[str, object], override: dict[str, object]) -> dict[str, object]:
+    # The pipeline override sits under its own key: it still beats the
+    # template-derived values, but values the user wrote in the YAML beat it
+    # and stay recognisable as explicit user overrides.
     merged = dict(user_config)
-    global_config = merged.get("global") if isinstance(merged.get("global"), dict) else {}
-    merged["global"] = {**dict(global_config), **dict(override)}
+    merged[SYSTEM_GLOBAL_KEY] = dict(override)
     return merged
 
 

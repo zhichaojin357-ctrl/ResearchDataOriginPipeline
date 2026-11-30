@@ -1,23 +1,64 @@
+# 用户作图样式（换课题组 / 换期刊时改这里）
+#
+# 用法：把本文件复制为 config/user_plot_style.yaml，或运行时传 --user-style <路径>。
+# 不提供该文件时，所有产品与审核过的模板（.otpu / .oth / 快照）完全一致。
+#
+# 规则（模板管骨架，YAML 管皮肤）：
+# - 只有本文件里"写出来"的字段才会覆写模板；没写的字段保持模板原样，
+#   不会被默认值冲掉。不需要的行直接删掉或注释掉即可。
+# - 覆写在模板全套验收通过之后执行，随后重新保存、重开，并逐项核对：
+#   被覆写的属性必须等于这里的值，数据、版面尺寸、坐标范围以及未覆写的
+#   曲线属性必须保持不变，否则该产品被拦截。
+# - 优先级：按图种的段落 > global > 模板。图种段名见文末。
+#
+# 可用字段：
+#   font_family            字体名称（Origin 已安装的字体，例如 Arial、Times New Roman）；
+#                          峰标、样品标签、卡片说明等其他文字也换成该字体（只换字体不改字号）
+#   axis_title_font_size   轴标题字号
+#   tick_label_font_size   刻度数字字号（同时设置 X 和 Y）
+#   x_tick_label_font_size / y_tick_label_font_size  分别设置 X / Y 刻度数字字号
+#   legend_font_size       图例字号
+#   title_font_size        图标题字号（图里有标题对象时才生效）
+#   font_bold              轴标题、刻度数字、图例是否加粗（true / false）
+#   line_width_pt          曲线线宽（pt）
+#   axis_line_width_pt     坐标轴线粗细（pt）
+#   marker_size            散点符号大小（只作用于带符号的曲线）
+#   legend_no_frame        true = 去掉图例边框（false 表示保持模板原样）
+#   curve_palette          曲线配色列表，"#RRGGBB" 或 [R, G, B]；按模板里不同颜色
+#                          出现的先后顺序依次替换，原来同色的曲线（如 BET 吸附/脱附）
+#                          替换后仍然同色；颜色不够时循环使用
+#   show_top_right_axes    是否显示上轴和右轴的轴线（四边框），true / false；
+#                          false 时连同图层方框一起去掉，只保留左轴和下轴的轴线
+#   tick_direction         刻度朝向：in（朝内）/ out（朝外）/ both（内外）/ none（无）；
+#                          只改朝向，不给模板里本来没有刻度的轴加刻度
+#   export_dpi             导出 PNG / TIF 的分辨率
+#
+# 不会被覆写的部分（保护数据结构）：
+#   - XPS（xps 段）：曲线线宽、配色、符号大小保持模板原样，以免破坏峰填充、
+#     包络线和零线宽辅助曲线；字体、字号、轴线、刻度等仍可覆写。
+#   - XRD 标准卡片的棒图：配色、线宽只作用于样品曲线。
+
 global:
-  line_width_pt: 3.0
-  axis_line_width_pt: 2.0
-  tick_width_pt: 1.5
-  axis_title_font_size: 28
-  tick_label_font_size: 24
-  legend_font_size: 22
-  title_font_size: 28
-  font_bold: true
+  # font_family: Arial
+  # axis_title_font_size: 36
+  # tick_label_font_size: 28
+  # legend_font_size: 22
+  # font_bold: true
+  # line_width_pt: 3.0
+  # axis_line_width_pt: 3.0
+  # tick_direction: in
+  # show_top_right_axes: true
+  # curve_palette: ["#1F77B4", "#D62728", "#2CA02C", "#9467BD", "#FF7F0E", "#8C564B"]
   export_dpi: 600
 
+# 按图种覆写示例（段名：bet、eis、epr、ftir、mott_schottky、pl、photocurrent、
+# raman、tauc、uv_vis_drs、xps、xrd；uv_vis_drs_tauc 同时作用于 UV-vis DRS 与 Tauc）
 eis:
-  line_width_pt: 3.0
-  marker_size: 8
-  axis_title_font_size: 28
-  tick_label_font_size: 24
+  # marker_size: 8
 
 xps:
-  axis_title_font_size: 24
-  tick_label_font_size: 20
+  # axis_title_font_size: 24
+  # tick_label_font_size: 20
 
 xrd:
-  line_width_pt: 3.0
+  # line_width_pt: 2.0
