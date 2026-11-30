@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from contextlib import nullcontext
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 import shutil
 import tempfile
@@ -42,6 +42,67 @@ from src.origin import style_mimic as _origin_style_mimic_mod
 from src.origin.operations import quote_labtalk
 from src.origin.user_style import ResolvedPlotStyle
 from src.processors.base import safe_name
+
+
+@dataclass
+class _SavedThemeRun:
+    """State carried through one saved-format-theme export, filled phase by phase."""
+
+    product: ProductContext
+    # The reviewed template is reproduced with ``style`` (the template baseline);
+    # ``user_style`` carries the user's explicit fields applied afterwards.
+    user_style: ResolvedPlotStyle
+    style: ResolvedPlotStyle
+    plan: object
+    theme_path: Path
+    headers: list[str]
+    rows: list[list[object]]
+    style_snapshot_path: str | Path | None
+    data_snapshot_path: str | Path | None
+    style_execution_decision: dict[str, object] | None
+    selected_oth_json: bool
+    runtime_theme: Path
+    runtime_origin: Path
+    runtime_reference_png: Path
+    runtime_png: Path
+    runtime_tif: Path
+    external_reference_preview: dict[str, object] = field(default_factory=dict)
+    # Set by _prepare_saved_theme_sources.
+    plot_pairs: list[tuple[int, int]] = field(default_factory=list)
+    origin_plot_sources: list[dict[str, object]] = field(default_factory=list)
+    mott_mask_policy: dict[str, object] = field(default_factory=dict)
+    adaptive_epr_processing: object = None
+    adaptive_xps_workbooks: object = None
+    xrd_adaptive_source_validation: object = None
+    # Set while building the graph.
+    graph_name: str = ""
+    # Set by the policy / legend phase.
+    saved_style_snapshot: dict[str, object] | None = None
+    saved_data_snapshot: dict[str, object] | None = None
+    data_axis_policy: dict[str, object] = field(default_factory=dict)
+    legend_policy: dict[str, object] = field(default_factory=dict)
+    plot_sequence: object = None
+    render_refresh: object = None
+    adaptive_snapshot_style_applied: bool = False
+    adaptive_plot_style_policy: dict[str, object] = field(default_factory=dict)
+    uvvis_axis_title_policy: dict[str, object] = field(default_factory=dict)
+    adaptive_xrd: bool = False
+    adaptive_epr: bool = False
+    adaptive_eis: bool = False
+    # Set by the save/reopen audit.
+    reopened_graph: str = ""
+    reopened_snapshot: object = None
+    product_style: dict[str, object] = field(default_factory=dict)
+    checks: dict[str, object] = field(default_factory=dict)
+    bet_axis_titles: dict[str, object] | None = None
+    photocurrent_axis_titles: dict[str, object] | None = None
+    strict_readback: object = None
+    reference_style_snapshot: dict[str, object] | None = None
+    conformance: dict[str, object] = field(default_factory=dict)
+    adaptive_validation: dict[str, object] = field(default_factory=dict)
+    # Set by the artifact export.
+    tif: dict[str, object] = field(default_factory=dict)
+    metadata_warnings: list[object] = field(default_factory=list)
 
 
 def _prepare_saved_theme_sources(
@@ -233,16 +294,10 @@ def _prepare_saved_theme_sources(
     }, None
 
 
-def _build_and_theme_saved_graph(
-    operations: object,
-    product: ProductContext,
-    style: ResolvedPlotStyle,
-    plan: object,
-    runtime_theme: Path,
-    headers: list[str],
-    plot_pairs: list[tuple[int, int]],
-    origin_plot_sources: list[dict[str, object]],
-) -> tuple[str, dict[str, object] | None]:
+def _build_and_theme_saved_graph(operations: object, run: _SavedThemeRun) -> dict[str, object] | None:
+    product, style, plan = run.product, run.style, run.plan
+    runtime_theme, headers, plot_pairs = run.runtime_theme, run.headers, run.plot_pairs
+    origin_plot_sources = run.origin_plot_sources
     graph_name = safe_name(product.slug)[:24] or "TemplateGraph"
     first_source = origin_plot_sources[0]
     first_header = headers[plot_pairs[0][1] - 1] if plot_pairs[0][1] - 1 < len(headers) else ""
@@ -264,12 +319,12 @@ def _build_and_theme_saved_graph(
         **first_row_kwargs,
     )
     if not getattr(created, "ok", False):
-        return "", _plan_failure(plan, getattr(created, "message", "graph creation failed"))
+        return _plan_failure(plan, getattr(created, "message", "graph creation failed"))
     graph_name = str(created.payload.get("graph_name") or graph_name)
     if product.product_key == "Mott-Schottky":
         mask_display = operations.run_labtalk(f'win -a "{quote_labtalk(graph_name)}"; page.mask=0;')
         if not getattr(mask_display, "ok", False):
-            return "", _plan_failure(plan, "Mott-Schottky masked-point display policy failed.")
+            return _plan_failure(plan, "Mott-Schottky masked-point display policy failed.")
     for (x_col, y_col), origin_source in zip(plot_pairs[1:], origin_plot_sources[1:]):
         header = headers[y_col - 1] if y_col - 1 < len(headers) else ""
         row_kwargs = (
@@ -290,33 +345,22 @@ def _build_and_theme_saved_graph(
             **row_kwargs,
         )
         if not getattr(added, "ok", False):
-            return "", _plan_failure(plan, getattr(added, "message", f"plot add failed for columns {x_col}/{y_col}"))
+            return _plan_failure(plan, getattr(added, "message", f"plot add failed for columns {x_col}/{y_col}"))
     applied = operations.apply_graph_theme(graph_name, runtime_theme)
     if not getattr(applied, "ok", False):
-        return "", _plan_failure(plan, getattr(applied, "message", "format theme apply failed"))
+        return _plan_failure(plan, getattr(applied, "message", "format theme apply failed"))
     operations.set_axis_labels(graph_name, product.x_label, product.y_label, "")
     objects_io._apply_template_base_global_policies(operations, graph_name, product, style)
-    return graph_name, None
+    run.graph_name = graph_name
+    return None
 
 
-def _apply_saved_theme_policies_and_legend(
-    operations: object,
-    product: ProductContext,
-    style: ResolvedPlotStyle,
-    plan: object,
-    theme_path: Path,
-    graph_name: str,
-    headers: list[str],
-    rows: list[list[object]],
-    plot_pairs: list[tuple[int, int]],
-    mott_mask_policy: dict[str, object],
-    external_reference_preview: dict[str, object],
-    *,
-    style_snapshot_path: str | Path | None,
-    data_snapshot_path: str | Path | None,
-    style_execution_decision: dict[str, object] | None,
-    selected_oth_json: bool,
-) -> tuple[dict[str, object], dict[str, object] | None]:
+def _apply_saved_theme_policies_and_legend(operations: object, run: _SavedThemeRun) -> dict[str, object] | None:
+    product, style, plan, theme_path, graph_name = run.product, run.style, run.plan, run.theme_path, run.graph_name
+    headers, rows, plot_pairs = run.headers, run.rows, run.plot_pairs
+    mott_mask_policy, external_reference_preview = run.mott_mask_policy, run.external_reference_preview
+    style_snapshot_path, data_snapshot_path = run.style_snapshot_path, run.data_snapshot_path
+    style_execution_decision, selected_oth_json = run.style_execution_decision, run.selected_oth_json
     data_axis_policy = (
         {"applied": False, "reason": "deferred_until_saved_snapshots_are_applied"}
         if product.product_key in {"EIS", "EPR", "PL", "photocurrent", "UV-vis DRS", "Tauc", "XPS_non_in_situ", "XRD", "Mott-Schottky"}
@@ -330,7 +374,7 @@ def _apply_saved_theme_policies_and_legend(
             headers,
         )
         if not photocurrent_source_axis_titles.get("ok"):
-            return {}, _plan_failure(
+            return _plan_failure(
                 plan,
                 str(photocurrent_source_axis_titles["message"]),
                 photocurrent_axis_titles=photocurrent_source_axis_titles,
@@ -386,7 +430,7 @@ def _apply_saved_theme_policies_and_legend(
         and product.product_key in {"EIS", "EPR", "PL", "XPS_in_situ", "XPS_non_in_situ"}
         and not adaptive_plot_style_policy.get("applied")
     ):
-        return {}, _plan_failure(
+        return _plan_failure(
             plan,
             f"Adaptive {product.product_key} per-plot native style restoration failed.",
             adaptive_plot_style_policy=adaptive_plot_style_policy,
@@ -417,24 +461,24 @@ def _apply_saved_theme_policies_and_legend(
     if adaptive_xrd:
         data_axis_policy, failure = _product_policies.apply_adaptive_xrd_axis_and_titles(ctx)
         if failure is not None:
-            return {}, failure
+            return failure
     mott_guide_snapshot = saved_style_snapshot
     if product.product_key == "Mott-Schottky" and selected_oth_json:
         data_axis_policy, mott_guide_snapshot, failure = _product_policies.apply_mott_data_axis_range(ctx)
         if failure is not None:
-            return {}, failure
+            return failure
     adaptive_mott_guide_policy = {"applied": False, "reason": "not_required_for_product_or_cardinality"}
     if selected_oth_json and product.product_key == "Mott-Schottky" and adaptive_cardinality:
         adaptive_mott_guide_policy, failure = _product_policies.apply_mott_candidate_guides(ctx, mott_guide_snapshot)
         if failure is not None:
-            return {}, failure
+            return failure
     product_legend_policy = (
         _product_policies.ADAPTIVE_LEGEND_POLICIES.get(product.product_key) if selected_oth_json else None
     )
     if product_legend_policy is not None:
         data_axis_policy, legend_policy, failure = product_legend_policy(ctx, data_axis_policy)
         if failure is not None:
-            return {}, failure
+            return failure
     elif adaptive_cardinality or adaptive_uvvis:
         legend_policy = legends_styles._apply_adaptive_dynamic_legend_policy(
             operations, graph_name, product, style, saved_style_snapshot,
@@ -450,7 +494,7 @@ def _apply_saved_theme_policies_and_legend(
             _product_policies.apply_uvvis_axis_titles_and_guides(ctx)
         )
         if failure is not None:
-            return {}, failure
+            return failure
     legend_policy["adaptive_plot_style"] = adaptive_plot_style_policy
     legend_policy["adaptive_style_snapshot"] = {
         "loaded": bool(saved_style_snapshot),
@@ -479,7 +523,7 @@ def _apply_saved_theme_policies_and_legend(
         zero_based_column_plot=len(plot_pairs) if adaptive_xrd else None,
     )
     if not getattr(legend_layout, "ok", False):
-        return {}, _plan_failure(
+        return _plan_failure(
             plan,
             getattr(legend_layout, "message", "native legend layout failed"),
             native_legend_layout=getattr(legend_layout, "payload", {}),
@@ -488,112 +532,46 @@ def _apply_saved_theme_policies_and_legend(
     if widened:
         # The axes now differ from the reviewed ones; audit them as current-data ranges.
         data_axis_policy = {**data_axis_policy, "range_changed": True, "widened_for_legend": widened}
-    return {
-        "saved_style_snapshot": saved_style_snapshot,
-        "saved_data_snapshot": saved_data_snapshot,
-        "data_axis_policy": data_axis_policy,
-        "legend_policy": legend_policy,
-        "plot_sequence": plot_sequence,
-        "render_refresh": render_refresh,
-        "adaptive_snapshot_style_applied": adaptive_snapshot_style_applied,
-        "adaptive_plot_style_policy": adaptive_plot_style_policy,
-        "uvvis_axis_title_policy": uvvis_axis_title_policy,
-        "adaptive_xrd": adaptive_xrd,
-        "adaptive_epr": adaptive_epr,
-        "adaptive_eis": adaptive_eis,
-    }, None
+    run.saved_style_snapshot = saved_style_snapshot
+    run.saved_data_snapshot = saved_data_snapshot
+    run.data_axis_policy = data_axis_policy
+    run.legend_policy = legend_policy
+    run.plot_sequence = plot_sequence
+    run.render_refresh = render_refresh
+    run.adaptive_snapshot_style_applied = adaptive_snapshot_style_applied
+    run.adaptive_plot_style_policy = adaptive_plot_style_policy
+    run.uvvis_axis_title_policy = uvvis_axis_title_policy
+    run.adaptive_xrd = adaptive_xrd
+    run.adaptive_epr = adaptive_epr
+    run.adaptive_eis = adaptive_eis
+    return None
 
 
 def _not_required() -> dict[str, object]:
     return {"ok": True, "status": "not_required"}
 
 
-def _save_reopen_and_audit_saved_graph(
-    operations: object,
-    product: ProductContext,
-    style: ResolvedPlotStyle,
-    plan: object,
-    runtime_origin: Path,
-    graph_name: str,
-    headers: list[str],
-    rows: list[list[object]],
-    plot_pairs: list[tuple[int, int]],
-    external_reference_preview: dict[str, object],
-    policy_state: dict[str, object],
-    *,
-    style_execution_decision: dict[str, object] | None,
-    selected_oth_json: bool,
-) -> tuple[dict[str, object], dict[str, object] | None]:
+def _save_reopen_and_audit_saved_graph(operations: object, run: _SavedThemeRun) -> dict[str, object] | None:
+    product, plan, runtime_origin, graph_name = run.product, run.plan, run.runtime_origin, run.graph_name
     reopened, failure = _save_and_reopen_saved_graph(operations, product, plan, runtime_origin, graph_name)
     if failure is not None:
-        return {}, failure
-    reopened_graph = reopened["reopened_graph"]
-    product_style = reopened["product_style"]
-    saved_style_snapshot = policy_state["saved_style_snapshot"]
-    saved_data_snapshot = policy_state["saved_data_snapshot"]
-    data_axis_policy = policy_state["data_axis_policy"]
-    adaptive_eis = bool(policy_state["adaptive_eis"])
+        return failure
+    run.reopened_graph = reopened["reopened_graph"]
+    run.product_style = reopened["product_style"]
+    run.reopened_snapshot = reopened["snapshot"]
 
-    checks: dict[str, object] = {}
+    run.checks = {}
     for phase in (
         _validate_reopened_xrd_and_tauc,
         _validate_reopened_current_data,
         _validate_reopened_plot_styles,
+        _validate_reopened_axis_titles,
     ):
-        failure = phase(
-            operations, product, plan, reopened_graph, product_style, rows, plot_pairs, policy_state, checks,
-            selected_oth_json=selected_oth_json,
-        )
+        failure = phase(operations, run)
         if failure is not None:
-            return {}, failure
-    titles, failure = _validate_reopened_axis_titles(
-        operations, product, plan, reopened_graph, product_style, reopened["snapshot"], headers, data_axis_policy,
-        selected_oth_json=selected_oth_json,
-    )
-    if failure is not None:
-        return {}, failure
-    product_style = titles["product_style"]
-    strict_readback = _strict_style_readback(product_style)
-    audit, failure = _audit_adaptive_conformance(
-        product,
-        style,
-        plan,
-        plot_pairs,
-        product_style,
-        titles["snapshot"],
-        external_reference_preview,
-        saved_style_snapshot,
-        saved_data_snapshot,
-        data_axis_policy,
-        checks["current_data_validation"],
-        style_execution_decision=style_execution_decision,
-        selected_oth_json=selected_oth_json,
-        adaptive_eis=adaptive_eis,
-    )
-    if failure is not None:
-        return {}, failure
-    return {
-        "reopened_graph": reopened_graph,
-        "product_style": product_style,
-        "strict_readback": strict_readback,
-        "reference_style_snapshot": audit["reference_style_snapshot"],
-        "conformance": audit["conformance"],
-        "adaptive_validation": audit["adaptive_validation"],
-        "adaptive_xps_plot_style_validation": checks["adaptive_xps_plot_style_validation"],
-        "adaptive_eis_plot_style_validation": checks["adaptive_eis_plot_style_validation"],
-        "adaptive_eis_legend_validation": checks["adaptive_eis_legend_validation"],
-        "adaptive_epr_plot_style_validation": checks["adaptive_epr_plot_style_validation"],
-        "adaptive_pl_plot_style_validation": checks["adaptive_pl_plot_style_validation"],
-        "adaptive_epr_direct_label_validation": checks["adaptive_epr_direct_label_validation"],
-        "adaptive_epr_axis_validation": checks["adaptive_epr_axis_validation"],
-        "adaptive_xrd_plot_style_validation": checks["adaptive_xrd_plot_style_validation"],
-        "adaptive_xrd_axis_title_validation": checks["adaptive_xrd_axis_title_validation"],
-        "bet_axis_titles": titles["bet_axis_titles"],
-        "photocurrent_axis_titles": titles["photocurrent_axis_titles"],
-        "current_data_snapshot": checks["current_data_snapshot"],
-        "current_data_validation": checks["current_data_validation"],
-        "tauc_guide_cleanup_validation": checks["tauc_guide_cleanup_validation"],
-    }, None
+            return failure
+    run.strict_readback = _strict_style_readback(run.product_style)
+    return _audit_adaptive_conformance(operations, run)
 
 
 def _save_and_reopen_saved_graph(
@@ -665,22 +643,12 @@ def _save_and_reopen_saved_graph(
     return {"reopened_graph": reopened_graph, "snapshot": snapshot, "product_style": product_style}, None
 
 
-def _validate_reopened_xrd_and_tauc(
-    operations: object,
-    product: ProductContext,
-    plan: object,
-    reopened_graph: str,
-    product_style: dict[str, object],
-    rows: list[list[object]],
-    plot_pairs: list[tuple[int, int]],
-    policy_state: dict[str, object],
-    checks: dict[str, object],
-    *,
-    selected_oth_json: bool,
-) -> dict[str, object] | None:
+def _validate_reopened_xrd_and_tauc(operations: object, run: _SavedThemeRun) -> dict[str, object] | None:
+    product, plan, reopened_graph, product_style = run.product, run.plan, run.reopened_graph, run.product_style
+    plot_pairs, checks, selected_oth_json = run.plot_pairs, run.checks, run.selected_oth_json
     checks["adaptive_xrd_plot_style_validation"] = _not_required()
     checks["adaptive_xrd_axis_title_validation"] = _not_required()
-    if bool(policy_state["adaptive_xrd"]):
+    if run.adaptive_xrd:
         axis_titles = xrd_policies._validate_xrd_axis_title_page_bounds(product_style)
         checks["adaptive_xrd_axis_title_validation"] = axis_titles
         if not axis_titles.get("ok"):
@@ -717,20 +685,10 @@ _CURRENT_DATA_CHECKED_PRODUCTS = {
 }
 
 
-def _validate_reopened_current_data(
-    operations: object,
-    product: ProductContext,
-    plan: object,
-    reopened_graph: str,
-    product_style: dict[str, object],
-    rows: list[list[object]],
-    plot_pairs: list[tuple[int, int]],
-    policy_state: dict[str, object],
-    checks: dict[str, object],
-    *,
-    selected_oth_json: bool,
-) -> dict[str, object] | None:
+def _validate_reopened_current_data(operations: object, run: _SavedThemeRun) -> dict[str, object] | None:
     """The reopened graph must plot exactly the current processed CSV."""
+    product, plan, reopened_graph, rows = run.product, run.plan, run.reopened_graph, run.rows
+    plot_pairs, checks, selected_oth_json = run.plot_pairs, run.checks, run.selected_oth_json
     checks["current_data_snapshot"] = {}
     checks["current_data_validation"] = _not_required()
     if not (selected_oth_json and product.product_key in _CURRENT_DATA_CHECKED_PRODUCTS):
@@ -772,22 +730,12 @@ def _validate_reopened_current_data(
     return None
 
 
-def _validate_reopened_plot_styles(
-    operations: object,
-    product: ProductContext,
-    plan: object,
-    reopened_graph: str,
-    product_style: dict[str, object],
-    rows: list[list[object]],
-    plot_pairs: list[tuple[int, int]],
-    policy_state: dict[str, object],
-    checks: dict[str, object],
-    *,
-    selected_oth_json: bool,
-) -> dict[str, object] | None:
+def _validate_reopened_plot_styles(operations: object, run: _SavedThemeRun) -> dict[str, object] | None:
     """Per-product native plot style, legend and label checks after reopen."""
-    saved_style_snapshot = policy_state["saved_style_snapshot"]
-    saved_data_snapshot = policy_state["saved_data_snapshot"]
+    product, plan, reopened_graph, product_style = run.product, run.plan, run.reopened_graph, run.product_style
+    rows, plot_pairs, checks, selected_oth_json = run.rows, run.plot_pairs, run.checks, run.selected_oth_json
+    saved_style_snapshot = run.saved_style_snapshot
+    saved_data_snapshot = run.saved_data_snapshot
     current_data_snapshot = checks["current_data_snapshot"]
     expected_plot_count = len(plot_pairs)
 
@@ -834,7 +782,7 @@ def _validate_reopened_plot_styles(
         )
         if failure is not None:
             return failure
-    if bool(policy_state["adaptive_eis"]):
+    if run.adaptive_eis:
         failure = checked(
             "adaptive_eis_plot_style_validation",
             _validate_adaptive_eis_reopened_plot_styles(
@@ -852,7 +800,7 @@ def _validate_reopened_plot_styles(
         )
         if failure is not None:
             return failure
-    if bool(policy_state["adaptive_epr"]):
+    if run.adaptive_epr:
         failure = checked(
             "adaptive_epr_plot_style_validation",
             _validate_adaptive_epr_reopened_plot_styles(
@@ -873,25 +821,17 @@ def _validate_reopened_plot_styles(
     return None
 
 
-def _validate_reopened_axis_titles(
-    operations: object,
-    product: ProductContext,
-    plan: object,
-    reopened_graph: str,
-    product_style: dict[str, object],
-    snapshot: object,
-    headers: list[str],
-    data_axis_policy: dict[str, object],
-    *,
-    selected_oth_json: bool,
-) -> tuple[dict[str, object], dict[str, object] | None]:
+def _validate_reopened_axis_titles(operations: object, run: _SavedThemeRun) -> dict[str, object] | None:
     """BET and photocurrent axis titles; a rescaled BET graph reads its Y title from the overlay."""
+    product, plan, reopened_graph, product_style = run.product, run.plan, run.reopened_graph, run.product_style
+    snapshot, headers, data_axis_policy = run.reopened_snapshot, run.headers, run.data_axis_policy
+    selected_oth_json = run.selected_oth_json
     bet_product_axis_titles: dict[str, object] | None = None
     if selected_oth_json and product.product_key == "BET":
         bet_y_title_overlay = spectroscopy_policies._read_adaptive_bet_y_title_overlay(operations, reopened_graph)
         if data_axis_policy.get("range_changed"):
             if not bet_y_title_overlay.get("ok"):
-                return {}, _plan_failure(
+                return _plan_failure(
                     plan,
                     str(bet_y_title_overlay.get("message") or "Adaptive BET Y-axis title overlay validation failed after reopen."),
                     product_style=product_style,
@@ -909,7 +849,7 @@ def _validate_reopened_axis_titles(
         bet_product_axis_titles = spectroscopy_policies._validate_bet_axis_titles(product_style, headers)
         bet_product_axis_titles["y_title_overlay"] = bet_y_title_overlay
         if not bet_product_axis_titles.get("ok"):
-            return {}, _plan_failure(
+            return _plan_failure(
                 plan,
                 str(bet_product_axis_titles["message"]),
                 product_style=product_style,
@@ -921,38 +861,28 @@ def _validate_reopened_axis_titles(
             product_style, headers,
         )
         if not photocurrent_product_axis_titles.get("ok"):
-            return {}, _plan_failure(
+            return _plan_failure(
                 plan,
                 str(photocurrent_product_axis_titles["message"]),
                 product_style=product_style,
                 photocurrent_axis_titles=photocurrent_product_axis_titles,
             )
-    return {
-        "product_style": product_style,
-        "snapshot": snapshot,
-        "bet_axis_titles": bet_product_axis_titles,
-        "photocurrent_axis_titles": photocurrent_product_axis_titles,
-    }, None
+    run.product_style = product_style
+    run.reopened_snapshot = snapshot
+    run.bet_axis_titles = bet_product_axis_titles
+    run.photocurrent_axis_titles = photocurrent_product_axis_titles
+    return None
 
 
-def _audit_adaptive_conformance(
-    product: ProductContext,
-    style: ResolvedPlotStyle,
-    plan: object,
-    plot_pairs: list[tuple[int, int]],
-    product_style: dict[str, object],
-    snapshot: object,
-    external_reference_preview: dict[str, object],
-    saved_style_snapshot: dict[str, object] | None,
-    saved_data_snapshot: dict[str, object] | None,
-    data_axis_policy: dict[str, object],
-    current_data_validation: dict[str, object],
-    *,
-    style_execution_decision: dict[str, object] | None,
-    selected_oth_json: bool,
-    adaptive_eis: bool,
-) -> tuple[dict[str, object], dict[str, object] | None]:
+def _audit_adaptive_conformance(operations: object, run: _SavedThemeRun) -> dict[str, object] | None:
     """Compare the reopened style with the independent (or saved) reference."""
+    product, style, plan, plot_pairs = run.product, run.style, run.plan, run.plot_pairs
+    product_style, snapshot = run.product_style, run.reopened_snapshot
+    external_reference_preview = run.external_reference_preview
+    saved_style_snapshot, saved_data_snapshot = run.saved_style_snapshot, run.saved_data_snapshot
+    data_axis_policy, current_data_validation = run.data_axis_policy, run.checks["current_data_validation"]
+    style_execution_decision, selected_oth_json = run.style_execution_decision, run.selected_oth_json
+    adaptive_eis = run.adaptive_eis
     independent_style_snapshot = (
         external_reference_preview.get("style_snapshot")
         if isinstance(external_reference_preview.get("style_snapshot"), dict)
@@ -988,7 +918,7 @@ def _audit_adaptive_conformance(
         current_data_validation=current_data_validation,
     )
     if not adaptive_validation.get("ok"):
-        return {}, _plan_failure(
+        return _plan_failure(
             plan,
             str(adaptive_validation.get("message") or "Adaptive OTH+JSON readback validation failed."),
             product_style=product_style,
@@ -998,7 +928,7 @@ def _audit_adaptive_conformance(
     if adaptive_validation.get("series_cardinality_relaxed"):
         conformance = _conformance_mod._adaptive_series_count_conformance(conformance, adaptive_validation)
     if selected_oth_json and str(conformance.get("status") or "").casefold() == "fail":
-        return {}, _plan_failure(
+        return _plan_failure(
             plan,
             "Adaptive OTH+JSON style conformance retained a hard failure "
             "after the permitted series-cardinality differences were removed.",
@@ -1011,24 +941,16 @@ def _audit_adaptive_conformance(
         if reference_style_snapshot is independent_style_snapshot
         else "saved_style_snapshot"
     )
-    return {
-        "reference_style_snapshot": reference_style_snapshot,
-        "conformance": conformance,
-        "adaptive_validation": adaptive_validation,
-    }, None
+    run.reference_style_snapshot = reference_style_snapshot
+    run.conformance = conformance
+    run.adaptive_validation = adaptive_validation
+    return None
 
 
-def _export_and_copy_saved_theme_artifacts(
-    operations: object,
-    product: ProductContext,
-    style: ResolvedPlotStyle,
-    plan: object,
-    reopened_graph: str,
-    runtime_origin: Path,
-    runtime_reference_png: Path,
-    runtime_png: Path,
-    runtime_tif: Path,
-) -> tuple[dict[str, object], dict[str, object] | None]:
+def _export_and_copy_saved_theme_artifacts(operations: object, run: _SavedThemeRun) -> dict[str, object] | None:
+    product, style, plan, reopened_graph = run.product, run.style, run.plan, run.reopened_graph
+    runtime_origin, runtime_reference_png = run.runtime_origin, run.runtime_reference_png
+    runtime_png, runtime_tif = run.runtime_png, run.runtime_tif
     png = operations.export_graph(reopened_graph, runtime_png, "png", dpi=style.export_dpi)
     tif = _template_product_builder_mod._export_native_tif_with_physical_validation(
         operations,
@@ -1043,9 +965,9 @@ def _export_and_copy_saved_theme_artifacts(
     ]
     missing = [path for path in (runtime_origin, runtime_png, runtime_tif) if not path.exists() or path.stat().st_size == 0]
     if missing:
-        return {}, _plan_failure(plan, "missing artifacts: " + "; ".join(path.name for path in missing))
+        return _plan_failure(plan, "missing artifacts: " + "; ".join(path.name for path in missing))
     if not getattr(png, "ok", False) or not bool(tif.get("ok")):
-        return {}, _plan_failure(
+        return _plan_failure(
             plan,
             scrub_output_text(
                 f"{getattr(png, 'message', '')}; {tif.get('message', '')}",
@@ -1058,7 +980,9 @@ def _export_and_copy_saved_theme_artifacts(
         _copy_runtime_artifact(runtime_reference_png, product.reference_preview_png)
     _copy_runtime_artifact(runtime_png, product.preview_png)
     _copy_runtime_artifact(runtime_tif, product.figure_tif)
-    return {"tif": tif, "metadata_warnings": metadata_warnings}, None
+    run.tif = tif
+    run.metadata_warnings = metadata_warnings
+    return None
 
 
 def _export_saved_format_theme_product_with_origin(
@@ -1126,6 +1050,25 @@ def _export_saved_format_theme_product_with_origin(
                 asset_only=True,
             )
 
+        run = _SavedThemeRun(
+            product=product,
+            user_style=user_style,
+            style=style,
+            plan=plan,
+            theme_path=theme_path,
+            headers=headers,
+            rows=rows,
+            style_snapshot_path=style_snapshot_path,
+            data_snapshot_path=data_snapshot_path,
+            style_execution_decision=style_execution_decision,
+            selected_oth_json=selected_oth_json,
+            runtime_theme=runtime_theme,
+            runtime_origin=runtime_origin,
+            runtime_reference_png=runtime_reference_png,
+            runtime_png=runtime_png,
+            runtime_tif=runtime_tif,
+            external_reference_preview=external_reference_preview,
+        )
         prepared, failure = _prepare_saved_theme_sources(
             operations,
             product,
@@ -1136,83 +1079,36 @@ def _export_saved_format_theme_product_with_origin(
         )
         if failure is not None:
             return failure
-        headers = prepared["headers"]
-        rows = prepared["rows"]
-        plot_pairs = prepared["plot_pairs"]
+        run.headers = prepared["headers"]
+        run.rows = prepared["rows"]
+        run.plot_pairs = prepared["plot_pairs"]
+        run.origin_plot_sources = prepared["origin_plot_sources"]
+        run.mott_mask_policy = prepared["mott_mask_policy"]
+        run.adaptive_epr_processing = prepared["adaptive_epr_processing"]
+        run.adaptive_xps_workbooks = prepared["adaptive_xps_workbooks"]
+        run.xrd_adaptive_source_validation = prepared["xrd_adaptive_source_validation"]
 
-        graph_name, failure = _build_and_theme_saved_graph(
-            operations,
-            product,
-            style,
-            plan,
-            runtime_theme,
-            headers,
-            plot_pairs,
-            prepared["origin_plot_sources"],
-        )
-        if failure is not None:
-            return failure
-
-        policy_state, failure = _apply_saved_theme_policies_and_legend(
-            operations,
-            product,
-            style,
-            plan,
-            theme_path,
-            graph_name,
-            headers,
-            rows,
-            plot_pairs,
-            prepared["mott_mask_policy"],
-            external_reference_preview,
-            style_snapshot_path=style_snapshot_path,
-            data_snapshot_path=data_snapshot_path,
-            style_execution_decision=style_execution_decision,
-            selected_oth_json=selected_oth_json,
-        )
-        if failure is not None:
-            return failure
-
-        audit_state, failure = _save_reopen_and_audit_saved_graph(
-            operations,
-            product,
-            style,
-            plan,
-            runtime_origin,
-            graph_name,
-            headers,
-            rows,
-            plot_pairs,
-            external_reference_preview,
-            policy_state,
-            style_execution_decision=style_execution_decision,
-            selected_oth_json=selected_oth_json,
-        )
-        if failure is not None:
-            return failure
+        for phase in (
+            _build_and_theme_saved_graph,
+            _apply_saved_theme_policies_and_legend,
+            _save_reopen_and_audit_saved_graph,
+        ):
+            failure = phase(operations, run)
+            if failure is not None:
+                return failure
 
         user_style_record, user_style_failure = user_style_overrides.apply_and_verify_user_style_overrides(
             operations,
             product,
             user_style,
-            graph_name=audit_state["reopened_graph"],
+            graph_name=run.reopened_graph,
             runtime_origin=runtime_origin,
-            sample_plot_limit=len(plot_pairs),
+            sample_plot_limit=len(run.plot_pairs),
         )
         if user_style_failure:
             return _plan_failure(plan, user_style_failure, user_style_overrides=user_style_record)
 
-        artifact_state, failure = _export_and_copy_saved_theme_artifacts(
-            operations,
-            product,
-            style,
-            plan,
-            audit_state["reopened_graph"],
-            runtime_origin,
-            runtime_reference_png,
-            runtime_png,
-            runtime_tif,
-        )
+        failure = _export_and_copy_saved_theme_artifacts(operations, run)
         if failure is not None:
             return failure
 
@@ -1222,25 +1118,25 @@ def _export_saved_format_theme_product_with_origin(
             plan,
             "missing copied artifacts: " + "; ".join(_product_output_path(product.type_root.parent, path) for path in missing),
         )
-    tif = artifact_state["tif"]
-    metadata_warnings = artifact_state["metadata_warnings"]
+    tif = run.tif
+    metadata_warnings = run.metadata_warnings
     validation_fields = {
-        "adaptive_oth_json_validation": audit_state["adaptive_validation"],
-        "adaptive_xps_plot_style_validation": audit_state["adaptive_xps_plot_style_validation"],
-        "adaptive_eis_plot_style_validation": audit_state["adaptive_eis_plot_style_validation"],
-        "adaptive_eis_legend_validation": audit_state["adaptive_eis_legend_validation"],
-        "adaptive_epr_processing": prepared["adaptive_epr_processing"],
-        "adaptive_epr_plot_style_validation": audit_state["adaptive_epr_plot_style_validation"],
-        "adaptive_pl_plot_style_validation": audit_state["adaptive_pl_plot_style_validation"],
-        "adaptive_epr_direct_label_validation": audit_state["adaptive_epr_direct_label_validation"],
-        "adaptive_epr_axis_validation": audit_state["adaptive_epr_axis_validation"],
-        "adaptive_xrd_plot_style_validation": audit_state["adaptive_xrd_plot_style_validation"],
-        "adaptive_xrd_axis_title_validation": audit_state["adaptive_xrd_axis_title_validation"],
-        "adaptive_xps_workbooks": prepared["adaptive_xps_workbooks"],
-        "adaptive_xrd_source_validation": prepared["xrd_adaptive_source_validation"],
-        "bet_axis_titles": audit_state["bet_axis_titles"],
-        "photocurrent_axis_titles": audit_state["photocurrent_axis_titles"],
-        "current_data_validation": audit_state["current_data_validation"],
+        "adaptive_oth_json_validation": run.adaptive_validation,
+        "adaptive_xps_plot_style_validation": run.checks["adaptive_xps_plot_style_validation"],
+        "adaptive_eis_plot_style_validation": run.checks["adaptive_eis_plot_style_validation"],
+        "adaptive_eis_legend_validation": run.checks["adaptive_eis_legend_validation"],
+        "adaptive_epr_processing": run.adaptive_epr_processing,
+        "adaptive_epr_plot_style_validation": run.checks["adaptive_epr_plot_style_validation"],
+        "adaptive_pl_plot_style_validation": run.checks["adaptive_pl_plot_style_validation"],
+        "adaptive_epr_direct_label_validation": run.checks["adaptive_epr_direct_label_validation"],
+        "adaptive_epr_axis_validation": run.checks["adaptive_epr_axis_validation"],
+        "adaptive_xrd_plot_style_validation": run.checks["adaptive_xrd_plot_style_validation"],
+        "adaptive_xrd_axis_title_validation": run.checks["adaptive_xrd_axis_title_validation"],
+        "adaptive_xps_workbooks": run.adaptive_xps_workbooks,
+        "adaptive_xrd_source_validation": run.xrd_adaptive_source_validation,
+        "bet_axis_titles": run.bet_axis_titles,
+        "photocurrent_axis_titles": run.photocurrent_axis_titles,
+        "current_data_validation": run.checks["current_data_validation"],
     }
     return {
         "ok": True,
@@ -1252,22 +1148,22 @@ def _export_saved_format_theme_product_with_origin(
             "method": "saved_format_theme_apply",
             "processing_location": "Origin clean target graph with project-local .oth format theme applied",
             "style_package_path": _product_output_path(product.type_root.parent, theme_path),
-            "graph_page": audit_state["reopened_graph"],
+            "graph_page": run.reopened_graph,
             "neutral_runtime": True,
             "raster_metadata_stripped": not metadata_warnings,
             "metadata_warnings": metadata_warnings,
             "tif_resolution_evidence": tif.get("evidence", {}),
-            "axis_range_policy": policy_state["data_axis_policy"],
-            "uvvis_axis_title_policy": policy_state["uvvis_axis_title_policy"],
-            "legend_policy": policy_state["legend_policy"],
-            "render_refresh": policy_state["render_refresh"],
-            "tauc_guide_cleanup_validation": audit_state["tauc_guide_cleanup_validation"],
+            "axis_range_policy": run.data_axis_policy,
+            "uvvis_axis_title_policy": run.uvvis_axis_title_policy,
+            "legend_policy": run.legend_policy,
+            "render_refresh": run.render_refresh,
+            "tauc_guide_cleanup_validation": run.checks["tauc_guide_cleanup_validation"],
             "adaptive_json_assets": {
-                "style_snapshot_loaded": bool(policy_state["saved_style_snapshot"]),
-                "style_snapshot_applied": policy_state["adaptive_snapshot_style_applied"],
-                "data_snapshot_loaded": bool(policy_state["saved_data_snapshot"]),
+                "style_snapshot_loaded": bool(run.saved_style_snapshot),
+                "style_snapshot_applied": run.adaptive_snapshot_style_applied,
+                "data_snapshot_loaded": bool(run.saved_data_snapshot),
                 "data_snapshot_applied": bool(
-                    selected_oth_json and policy_state["adaptive_plot_style_policy"].get("applied")
+                    selected_oth_json and run.adaptive_plot_style_policy.get("applied")
                 ),
             },
             "reference_opju_loaded": False if selected_oth_json else None,
@@ -1276,15 +1172,15 @@ def _export_saved_format_theme_product_with_origin(
             **({"user_style_overrides": user_style_record} if user_style_record.get("requested") else {}),
         },
         "external_reference_preview": external_reference_preview,
-        "external_reference_plot_sequence": policy_state["plot_sequence"],
-        "saved_style_snapshot": {"loaded": bool(policy_state["saved_style_snapshot"])},
-        "exemplar_style": audit_state["reference_style_snapshot"],
-        "product_style": audit_state["product_style"],
-        "strict_style_readback": audit_state["strict_readback"],
-        "conformance": audit_state["conformance"],
-        "current_data_snapshot": audit_state["current_data_snapshot"],
+        "external_reference_plot_sequence": run.plot_sequence,
+        "saved_style_snapshot": {"loaded": bool(run.saved_style_snapshot)},
+        "exemplar_style": run.reference_style_snapshot,
+        "product_style": run.product_style,
+        "strict_style_readback": run.strict_readback,
+        "conformance": run.conformance,
+        "current_data_snapshot": run.checks["current_data_snapshot"],
         "xps_component_fill": objects_io._saved_format_theme_xps_fill_intent(product),
-        "reopened_graph": audit_state["reopened_graph"],
+        "reopened_graph": run.reopened_graph,
         "tif_resolution_evidence": tif.get("evidence", {}),
         "line_width_policy_pt": _conformance_mod._verified_otpu_required_line_width_pt(product.product_key, style),
         "axis_title_bold_policy": style.font_bold,
