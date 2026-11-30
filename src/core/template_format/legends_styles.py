@@ -11,6 +11,8 @@ from src.core.template_product_builder import is_template_xrd_reference_stick_he
 from src.core.template_product_common import ProductContext
 from src.core.template_style_validation import REVIEWED_TEMPLATE_VISIBLE_PLOTS
 from src.core.template_style_validation import _adaptive_eis_style_cycle_snapshot
+from src.core.template_style_validation import _with_extra_series_colors
+from src.core.template_style_validation import _with_raman_extra_series_colors
 from src.core.template_style_validation import _xps_non_in_situ_adaptive_plot_format_contracts
 from src.origin import operations as _origin_operations_mod
 from src.origin.operations import quote_labtalk
@@ -484,18 +486,7 @@ MOTT_EXTRA_SERIES_RGB = (
 def _with_distinct_extra_series_colors(data_snapshot: dict[str, object], plot_count: int) -> dict[str, object]:
     """Extend a cycled style snapshot so plots past the reference count get new colours."""
 
-    records = [dict(value) for value in data_snapshot.get("plots", []) if isinstance(value, dict)]
-    if not records or plot_count <= len(records):
-        return data_snapshot
-    extended = list(records)
-    for extra_index in range(plot_count - len(records)):
-        template = dict(records[(len(records) + extra_index) % len(records)])
-        red, green, blue = MOTT_EXTRA_SERIES_RGB[extra_index % len(MOTT_EXTRA_SERIES_RGB)]
-        style = dict(template.get("style") or {})
-        style["color"] = float(0x01000000 | (blue << 16) | (green << 8) | red)
-        template["style"] = style
-        extended.append(template)
-    return {**data_snapshot, "plots": extended, "plot_count": len(extended)}
+    return _with_extra_series_colors(data_snapshot, plot_count, MOTT_EXTRA_SERIES_RGB)
 
 
 def _apply_adaptive_oth_json_plot_styles(
@@ -519,7 +510,8 @@ def _apply_adaptive_oth_json_plot_styles(
                     int(value.get("x_col_index") or 0),
                 )
             )
-            snapshot = {**data_snapshot, "plots": plots}
+            plot_names = operations._plot_names(graph_name) if hasattr(operations, "_plot_names") else []
+            snapshot = _with_raman_extra_series_colors({**data_snapshot, "plots": plots}, len(plot_names))
     if product_key in {"UV-vis DRS", "Tauc"}:
         raw_plots = data_snapshot.get("plots") if isinstance(data_snapshot, dict) else None
         if isinstance(raw_plots, list):
@@ -1102,8 +1094,8 @@ def _clean_exemplar_legend_entry(value: object) -> str:
 # Products whose axis ranges already follow the current data may widen them so
 # a long native legend gets a free position (font, canvas and layer stay
 # fixed).  EIS widens both axes together, keeping its Nyquist proportions;
-# Mott-Schottky gains headroom above its curves and guides.
-LEGEND_ROOM_AXES: dict[str, tuple[str, ...]] = {"EIS": ("x", "y"), "Mott-Schottky": ("y",)}
+# Mott-Schottky and Raman gain headroom above their curves.
+LEGEND_ROOM_AXES: dict[str, tuple[str, ...]] = {"EIS": ("x", "y"), "Mott-Schottky": ("y",), "Raman": ("y",)}
 LEGEND_ROOM_STEP = 1.12
 LEGEND_ROOM_MAX_STEPS = 8
 

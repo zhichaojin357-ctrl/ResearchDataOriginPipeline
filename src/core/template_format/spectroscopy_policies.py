@@ -1029,6 +1029,62 @@ def _raman_display_rows(rows: list[list[object]], layout: dict[str, object]) -> 
     return shifted
 
 
+# Adaptive Raman (one layer, any number of spectra): as in the reviewed
+# reference, intensities stay raw and spectra are only shifted up.  The first
+# spectrum is on top; each spectrum keeps its own band, clear of the band
+# below by a tenth of the median spectrum height.  The Y span keeps the
+# reference's bottom and top margins.
+RAMAN_ADAPTIVE_BAND_GAP_FRACTION = 0.1
+
+
+def _raman_adaptive_stack_layout(
+    rows: list[list[object]],
+    plot_pairs: list[tuple[int, int]],
+) -> dict[str, object]:
+    extents = [_raman_series_extent(rows, x_col - 1, y_col - 1) for x_col, y_col in plot_pairs]
+    if not extents or any(extent is None for extent in extents):
+        return {"applied": False, "reason": "raman_series_missing_inside_reviewed_window"}
+    heights = sorted(high - low for low, high in extents)
+    middle = len(heights) // 2
+    median_height = heights[middle] if len(heights) % 2 else (heights[middle - 1] + heights[middle]) / 2
+    gap = RAMAN_ADAPTIVE_BAND_GAP_FRACTION * median_height
+    shifts = [0.0] * len(extents)
+    for index in range(len(extents) - 2, -1, -1):
+        lower_top = extents[index + 1][1] + shifts[index + 1]
+        shifts[index] = max(0.0, lower_top + gap - extents[index][0])
+    bottom = min(low + shift for (low, _high), shift in zip(extents, shifts))
+    top = max(high + shift for (_low, high), shift in zip(extents, shifts))
+    span = max((top - bottom) / (RAMAN_TOP_BAND[1] - RAMAN_BOTTOM_BAND[0]), 1e-9)
+    y_from = bottom - RAMAN_BOTTOM_BAND[0] * span
+    return {
+        "applied": True,
+        "rule": "raw_intensity_first_spectrum_on_top_separate_bands_shift_up_only",
+        "x_window_cm-1": list(RAMAN_REFERENCE_X_WINDOW),
+        "band_gap": gap,
+        "y_range": [y_from, y_from + span],
+        "series_vertical_shift": shifts,
+    }
+
+
+def _raman_adaptive_display_rows(
+    rows: list[list[object]],
+    plot_pairs: list[tuple[int, int]],
+    layout: dict[str, object],
+) -> list[list[object]]:
+    """Rows as plotted: each spectrum's intensity plus its vertical shift."""
+
+    shifts = [float(value) for value in layout.get("series_vertical_shift") or []]
+    shifted: list[list[object]] = []
+    for row in rows:
+        copy = list(row)
+        for (_x_col, y_col), shift in zip(plot_pairs, shifts):
+            index = y_col - 1
+            if shift and index < len(copy) and (value := _finite_numeric_value(copy[index])) is not None:
+                copy[index] = value + shift
+        shifted.append(copy)
+    return shifted
+
+
 def _apply_raman_band_layout(
     operations: object,
     graph_name: str,

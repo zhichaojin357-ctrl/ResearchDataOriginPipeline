@@ -138,6 +138,33 @@ def _prepare_saved_theme_sources(
         if not getattr(imported, "ok", False):
             return {}, _plan_failure(plan, getattr(imported, "message", "CSV import failed"))
         book_name = str(imported.payload["book_name"])
+    raman_stack_layout: dict[str, object] = {"applied": False, "reason": "not_required_for_product"}
+    if selected_oth_json and product.product_key == "Raman":
+        raman_stack_layout = spectroscopy_policies._raman_adaptive_stack_layout(rows, plot_pairs)
+        if not raman_stack_layout.get("applied"):
+            return {}, _plan_failure(
+                plan,
+                "Adaptive Raman spectra have no points inside the reviewed Raman shift window.",
+                raman_stack_layout=raman_stack_layout,
+            )
+        display_rows = spectroscopy_policies._raman_adaptive_display_rows(rows, plot_pairs, raman_stack_layout)
+        shifted_columns = {
+            y_col - 1: [row[y_col - 1] if y_col - 1 < len(row) else None for row in display_rows]
+            for (_x_col, y_col), shift in zip(plot_pairs, raman_stack_layout["series_vertical_shift"])
+            if shift
+        }
+        if shifted_columns:
+            written = operations.replace_template_worksheet_columns({book_name: {"Sheet1": shifted_columns}})
+            if not getattr(written, "ok", False):
+                return {}, _plan_failure(
+                    plan,
+                    getattr(written, "message", "Adaptive Raman stacked worksheet write failed."),
+                    raman_stack_layout=raman_stack_layout,
+                )
+        # As on the fixed route, the worksheet holds the plotted (shifted)
+        # intensities and every later check compares against them; the
+        # processed CSV keeps the raw values.
+        rows = display_rows
     adaptive_plot_bounds: dict[tuple[int, int], tuple[int, int]] = {}
     if selected_oth_json and product.product_key in {
         "BET",
@@ -198,6 +225,7 @@ def _prepare_saved_theme_sources(
         "plot_pairs": plot_pairs,
         "origin_plot_sources": origin_plot_sources,
         "mott_mask_policy": mott_mask_policy,
+        "raman_stack_layout": raman_stack_layout,
         "adaptive_epr_processing": adaptive_epr_processing,
         "adaptive_xps_workbooks": adaptive_xps_workbooks,
         "xrd_adaptive_source_validation": xrd_adaptive_source_validation,
@@ -435,7 +463,7 @@ def _apply_saved_theme_policies_and_legend(
     legend_policy["tauc_reference_guide_policy"] = uvvis_guide_policy
     legend_policy["final_reviewed_legend"] = (
         {"applied": False, "reason": "adaptive_oth_json_legend_already_finalized"}
-        if selected_oth_json and product.product_key in {"BET", "EIS", "EPR", "FTIR", "PL", "photocurrent", "UV-vis DRS", "Tauc", "XRD"}
+        if selected_oth_json and product.product_key in {"BET", "EIS", "EPR", "FTIR", "PL", "Raman", "photocurrent", "UV-vis DRS", "Tauc", "XRD"}
         else {"applied": False, "reason": "adaptive_cardinality_uses_dynamic_current_legend"}
         if adaptive_cardinality or adaptive_uvvis or adaptive_xrd
         else legends_styles._finalize_reviewed_template_legend(

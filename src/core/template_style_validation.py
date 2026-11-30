@@ -13,6 +13,47 @@ REVIEWED_TEMPLATE_VISIBLE_PLOTS = {
 }
 EIS_TEMPLATE_SLOT_COUNT = 8
 
+# Line colours for Raman spectra beyond the reviewed three, chosen to stay
+# distinct from its blue, green and olive lines.
+RAMAN_EXTRA_SERIES_RGB = (
+    (220, 60, 60),
+    (150, 80, 200),
+    (230, 140, 30),
+    (0, 160, 170),
+    (200, 70, 150),
+    (110, 110, 110),
+)
+
+
+def _with_extra_series_colors(
+    data_snapshot: dict[str, object],
+    plot_count: int,
+    palette: tuple[tuple[int, int, int], ...],
+    fields: tuple[str, ...] = ("color",),
+) -> dict[str, object]:
+    """Extend a cycled style snapshot so plots past the reference count get new colours."""
+
+    records = [dict(value) for value in data_snapshot.get("plots", []) if isinstance(value, dict)]
+    if not records or plot_count <= len(records):
+        return data_snapshot
+    extended = list(records)
+    for extra_index in range(plot_count - len(records)):
+        template = dict(records[(len(records) + extra_index) % len(records)])
+        red, green, blue = palette[extra_index % len(palette)]
+        style = dict(template.get("style") or {})
+        for field in fields:
+            style[field] = float(0x01000000 | (blue << 16) | (green << 8) | red)
+        template["style"] = style
+        extended.append(template)
+    return {**data_snapshot, "plots": extended, "plot_count": len(extended)}
+
+
+def _with_raman_extra_series_colors(data_snapshot: dict[str, object], plot_count: int) -> dict[str, object]:
+    # Raman spectra are lines: the line colour is what shows.
+    return _with_extra_series_colors(
+        data_snapshot, plot_count, RAMAN_EXTRA_SERIES_RGB, fields=("color", "line_color"),
+    )
+
 
 def _style_field_mismatches(
     reference_style: dict[str, object],

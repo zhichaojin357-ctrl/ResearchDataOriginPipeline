@@ -493,11 +493,15 @@ def _apply_saved_template_legend_anchor(
                 legend_geometry = raw_geometry
                 break
     if legend_geometry is not None:
+        # Position only: Origin rescales a text object's font to fit a
+        # width/height it is given, so restoring the reference legend's box
+        # around a legend with more entries would shrink its text.
         restored = _restore_graph_object_geometry(
             operations,
             graph_name,
             "Legend",
             legend_geometry,
+            restore_size=False,
         )
         if restored.get("applied"):
             operations.run_labtalk(
@@ -557,6 +561,8 @@ def _restore_graph_object_geometry(
     graph_name: str,
     object_name: str,
     geometry: dict[str, object],
+    *,
+    restore_size: bool = True,
 ) -> dict[str, object]:
     app = getattr(operations, "app", None)
     if app is None:
@@ -587,8 +593,9 @@ def _restore_graph_object_geometry(
     try:
         graph_object.Left = values["left"]
         graph_object.Top = values["top"]
-        graph_object.Width = values["width"]
-        graph_object.Height = values["height"]
+        if restore_size:
+            graph_object.Width = values["width"]
+            graph_object.Height = values["height"]
         actual = {
             "left": int(round(float(graph_object.Left))),
             "top": int(round(float(graph_object.Top))),

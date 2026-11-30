@@ -21,6 +21,7 @@ from src.core.template_format import spectroscopy_policies
 from src.core.template_format import xps_policies
 from src.core.template_format import xrd_policies
 from src.core.template_product_common import ProductContext
+from src.origin.operations import quote_labtalk
 from src.origin.user_style import ResolvedPlotStyle
 
 
@@ -324,6 +325,36 @@ def _xrd_legend(ctx: PolicyContext, data_axis_policy: Policy) -> LegendStep:
 # Products whose adaptive OTH+JSON route finalizes its own legend. Others use
 # the dynamic legend (adaptive cardinality, UV-vis) or the cached rich-text
 # policies.
+def _raman_legend(ctx: PolicyContext, data_axis_policy: Policy) -> LegendStep:
+    """Fit Y to the stacked spectra (written at import), then a native legend for every spectrum."""
+    try:
+        _headers, raw_rows = objects_io._read_processed_csv(ctx.product.processed_data)
+    except (OSError, ValueError) as exc:
+        return data_axis_policy, {}, ctx.failure(f"Adaptive Raman processed CSV could not be read: {exc}")
+    layout = spectroscopy_policies._raman_adaptive_stack_layout(raw_rows, ctx.plot_pairs)
+    if not layout.get("applied"):
+        return data_axis_policy, {}, ctx.failure("Adaptive Raman stacked axis range failed.", raman_stack_layout=layout)
+    y_from, y_to = layout["y_range"]
+    ranged = ctx.operations.set_axis_range(ctx.graph_name, y_min=y_from, y_max=y_to)
+    centered = ctx.operations.run_labtalk(
+        f'win -a "{quote_labtalk(ctx.graph_name)}"; yl.y=(layer.y.from+layer.y.to)/2; yl.attach=1;'
+    )
+    if not (getattr(ranged, "ok", False) and getattr(centered, "ok", False)):
+        return data_axis_policy, {}, ctx.failure("Adaptive Raman stacked axis range failed.", raman_stack_layout=layout)
+    data_axis_policy = {
+        "applied": True,
+        "method": "raman_stacked_bands_current_data",
+        "range_changed": True,
+        "y_min": y_from,
+        "y_max": y_to,
+        "raman_stack_layout": layout,
+    }
+    legend_policy = legends_styles._apply_adaptive_dynamic_legend_policy(
+        ctx.operations, ctx.graph_name, ctx.product, ctx.style, ctx.saved_style_snapshot or {},
+    )
+    return _legend_failure(ctx, data_axis_policy, legend_policy, "Adaptive Raman native legend policy failed.")
+
+
 ADAPTIVE_LEGEND_POLICIES: dict[str, Callable[[PolicyContext, Policy], LegendStep]] = {
     "XPS_in_situ": _xps_in_situ_legend,
     "XPS_non_in_situ": _xps_non_in_situ_legend,
@@ -333,6 +364,7 @@ ADAPTIVE_LEGEND_POLICIES: dict[str, Callable[[PolicyContext, Policy], LegendStep
     "BET": _bet_legend,
     "photocurrent": _photocurrent_legend,
     "PL": _pl_legend,
+    "Raman": _raman_legend,
     "XRD": _xrd_legend,
 }
 
@@ -398,7 +430,7 @@ def adaptive_conformance_reference(
         )
     if selected_oth_json and product_key == "Raman":
         return _conformance_mod._adaptive_raman_conformance_reference(
-            reference_style_snapshot, saved_data_snapshot, plot_count,
+            reference_style_snapshot, saved_data_snapshot, plot_count, product_style,
         )
     if selected_oth_json and product_key == "XRD":
         return xrd_policies._adaptive_xrd_standard_card_conformance_reference(

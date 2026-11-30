@@ -4750,8 +4750,8 @@ def test_saved_template_legend_anchor_restores_native_origin_geometry() -> None:
         "geometry": {
             "left": 1037,
             "top": 541,
-            "width": 2868,
-            "height": 2210,
+            "width": 0,
+            "height": 0,
         },
         "saved_geometry": {
             "left": 1037,
@@ -4760,13 +4760,15 @@ def test_saved_template_legend_anchor_restores_native_origin_geometry() -> None:
             "height": 2210,
         },
         "position_restored": True,
-        "size_restored": True,
+        "size_restored": False,
     }
+    # Only the anchor is restored: Origin rescales a legend's font to fit a
+    # box it is given, so the current legend keeps its own size.
     assert (legend.Left, legend.Top, legend.Width, legend.Height) == (
         1037,
         541,
-        2868,
-        2210,
+        0,
+        0,
     )
     assert ops.app.requested == ["[Graph2]Layer1"]
     assert all("legend -r" not in command for command in ops.commands)
@@ -7901,9 +7903,12 @@ def test_adaptive_raman_conformance_uses_natural_source_order_and_cycles() -> No
 
     reference = _adaptive_raman_conformance_reference(style, data, 4)
 
+    # The fourth spectrum gets its own colour (RGB 220, 60, 60) instead of
+    # repeating the first spectrum's blue.
+    new_colour = float(0x01000000 | (60 << 16) | (60 << 8) | 220)
     assert reference["plot_count"] == 4
-    assert reference["plot_colors"] == ["blue", "green", "yellow", "blue"]
-    assert reference["plot_line_colors"] == ["blue", "green", "yellow", "blue"]
+    assert reference["plot_colors"] == ["blue", "green", "yellow", new_colour]
+    assert reference["plot_line_colors"] == ["blue", "green", "yellow", new_colour]
     assert reference["plot_line_widths"] == [1500, 1500, 1500, 1500]
     assert reference["marker_sizes"] == [9, 9, 9, 9]
 

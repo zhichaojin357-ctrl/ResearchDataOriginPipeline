@@ -11,6 +11,7 @@ from src.core.template_product_common import ProductContext
 from src.core.template_style_validation import REVIEWED_TEMPLATE_VISIBLE_PLOTS
 from src.core.template_style_validation import EIS_TEMPLATE_SLOT_COUNT
 from src.core.template_style_validation import _adaptive_eis_style_cycle_snapshot
+from src.core.template_style_validation import _with_raman_extra_series_colors
 from src.origin.user_style import ResolvedPlotStyle
 
 _DATA_DEPENDENT_LAYOUT_FIELDS = (
@@ -253,6 +254,7 @@ def _adaptive_oth_json_readback_validation(
         "EIS",
         "EPR",
         "PL",
+        "Raman",
         "UV-vis DRS",
         "Tauc",
         "XRD",
@@ -301,6 +303,13 @@ def _adaptive_oth_json_readback_validation(
         eis_structure, layer_count = _adaptive_single_layer_structure(product_style, actual, expected)
         if layer_count != 1:
             failures.append(f"adaptive EIS must reopen as one layer; found {layer_count}")
+    raman_structure: dict[str, object] = {"ok": True, "status": "not_required"}
+    if product.product_key == "Raman":
+        # The stacked spectra share one layer; the fixed OTPU keeps its
+        # middle spectrum on a second layer instead.
+        raman_structure, layer_count = _adaptive_single_layer_structure(product_style, actual, expected)
+        if layer_count != 1:
+            failures.append(f"adaptive Raman must reopen as one layer; found {layer_count}")
     return {
         "ok": not failures,
         "product_key": product.product_key,
@@ -326,6 +335,7 @@ def _adaptive_oth_json_readback_validation(
         "xrd_adaptive_structure": xrd_structure,
         "epr_adaptive_structure": epr_structure,
         "eis_adaptive_structure": eis_structure,
+        "raman_adaptive_structure": raman_structure,
     }
 
 
@@ -551,8 +561,14 @@ def _adaptive_raman_conformance_reference(
     style_snapshot: dict[str, object],
     data_snapshot: dict[str, object],
     series_count: int,
+    product_style: dict[str, object] | None = None,
 ) -> dict[str, object]:
-    """Build the Raman adaptive style sequence in natural source-column order."""
+    """Build the Raman adaptive style sequence in natural source-column order.
+
+    Spectra past the reference's three get their own colours, as plotted.
+    The stacked spectra set the Y range, so the data-dependent layout fields
+    come from the current graph.
+    """
 
     raw_plots = data_snapshot.get("plots") if isinstance(data_snapshot, dict) else None
     if not isinstance(raw_plots, list) or not raw_plots or series_count <= 0:
@@ -575,9 +591,19 @@ def _adaptive_raman_conformance_reference(
             ),
         )
     ]
+    natural_plots = list(_with_raman_extra_series_colors({"plots": natural_plots}, series_count)["plots"])
     result = _cycle_plot_styles(dict(style_snapshot), natural_plots, series_count)
     visibility = style_snapshot.get("plot_visibility")
     if isinstance(visibility, list) and visibility:
         result["plot_visibility"] = [1.0] * series_count
     result["plot_count"] = series_count
+    if product_style:
+        # One layer of stacked spectra, checked separately on readback.
+        result["layer_count"] = 1
+        result = _copy_conformance_fields(
+            result,
+            product_style,
+            numeric_fields=_DATA_DEPENDENT_LAYOUT_FIELDS,
+            string_fields=("legend.text$",),
+        )
     return result
