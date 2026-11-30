@@ -419,7 +419,7 @@ def adaptive_conformance_reference(
             product_key, reference_style_snapshot, product_style,
         )
     if product_key == "Mott-Schottky":
-        return _conformance_mod._copy_conformance_fields(
+        reference = _conformance_mod._copy_conformance_fields(
             reference_style_snapshot,
             product_style,
             numeric_fields=(
@@ -428,4 +428,13 @@ def adaptive_conformance_reference(
                 else ("legend.x", "legend.y")
             ),
         )
+        # Every current curve is shown, including the reference's hidden
+        # slots.  The points are unconnected (connect=0 in the binding
+        # contract), so the plot line colour is never drawn and not compared.
+        visibility = reference.get("plot_visibility")
+        if isinstance(visibility, list) and visibility:
+            reference = {**reference, "plot_visibility": [1.0] * len(visibility)}
+        if "plot_line_colors" in product_style:
+            reference = {**reference, "plot_line_colors": product_style["plot_line_colors"]}
+        return reference
     return reference_style_snapshot

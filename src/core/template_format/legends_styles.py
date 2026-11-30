@@ -842,7 +842,13 @@ def _apply_cached_style_rich_text_policies(
 ) -> dict[str, object]:
     if product.product_key in REVIEWED_TEMPLATE_VISIBLE_PLOTS:
         entries = _plain_text_legend_entries(product)
-        preserved_legend_policy = objects_io._format_preserved_line_sample_legend(operations, graph_name, style)
+        # Same size as the reviewed template legend (the fixed route does this too).
+        preserved_legend_policy = objects_io._format_preserved_line_sample_legend(
+            operations,
+            graph_name,
+            style,
+            font_size=_reviewed_template_legend_font_size(snapshot or {}, style),
+        )
         policy = _plain_text_legend_policy(
             product,
             entries=entries,
