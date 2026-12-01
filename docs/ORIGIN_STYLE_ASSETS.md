@@ -128,8 +128,8 @@ For the dedicated XRD product paths, expected metadata is also:
 - `reference_opju_loaded = false`
 - standard-card products report `style_mode = fixed_otpu` and contain native
   sample curves plus native standard-card sticks/annotations
-- no-card products report `style_mode = fixed_otpu` for exactly nine curves or
-  `style_mode = adaptive_oth_json` for another positive curve count
+- `xrd-no-card-overlay` products report `style_mode = adaptive_oth_json` for
+  every curve count
 - no-card direct labels are rebuilt from current labels; template placeholder
   labels and reference OPJU content are never product data
 

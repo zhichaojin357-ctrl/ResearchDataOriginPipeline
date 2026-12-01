@@ -39,9 +39,11 @@ PALETTE = [
     "color(0,114,178)",
 ]
 LABEL_X = 65.6
-FIXED_CURVE_COUNT = 9
+# A bold 26 pt direct label is about 4.3% of the Y axis tall on this layer
+# (measured in real Origin output); the top trace's label keeps a 2% gap.
+LABEL_HEIGHT = 0.043
+LABEL_GAP = 0.02
 STYLE_ROOT = PROJECT_ROOT / "templates" / "origin_styles"
-FIXED_TEMPLATE = STYLE_ROOT / "graph_templates" / "XRD_no_card.otpu"
 ADAPTIVE_THEME = STYLE_ROOT / "format_themes" / "XRD_no_card.oth"
 
 
@@ -168,13 +170,13 @@ def preflight_output_targets(
         )
 
 
-def style_mode_for_curve_count(curve_count: int) -> tuple[str, Path]:
-    """Choose the detached project asset without consulting a reference OPJU."""
+def adaptive_style_asset() -> tuple[str, Path]:
+    """Every curve count uses the adaptive theme; no reference OPJU is consulted.
 
-    if int(curve_count) == FIXED_CURVE_COUNT:
-        if not FIXED_TEMPLATE.is_file():
-            raise FileNotFoundError(f"verified fixed XRD no-card OTPU is missing: {FIXED_TEMPLATE}")
-        return "fixed_otpu", FIXED_TEMPLATE
+    The reviewed fixed OTPU only fits its own nine-curve layout, while
+    no-card overlays come with any number of curves, so one route serves all.
+    """
+
     if not ADAPTIVE_THEME.is_file():
         raise FileNotFoundError(f"adaptive XRD no-card OTH is missing: {ADAPTIVE_THEME}")
     return "adaptive_oth_json", ADAPTIVE_THEME
@@ -253,17 +255,33 @@ def rebuild_direct_labels(
 
     y_columns = list(data.columns[1:])
     labtalk(app, f'win -a "{quote(graph_name)}"; layer -s 1;')
-    # The fixed template contains DL1..DL9.  Delete that full contract first,
-    # and delete any stale higher-index labels left by an earlier product.
-    for index in range(1, max(FIXED_CURVE_COUNT, len(labels)) + 1):
+    # Delete any stale direct labels before writing the current ones.
+    for index in range(1, len(labels) + 1):
         labtalk(app, f"label -r DL{index};", required=False)
-    label_y_positions = []
-    for column in y_columns:
-        y_low = float(data[column].min())
-        y_high = float(data[column].max())
-        label_y_positions.append(y_low + (y_high - y_low) * 0.45)
     max_label_len = max((len(label) for label in labels), default=0)
     label_x = max(52.0, LABEL_X - max(0, max_label_len - 6) * 1.8)
+    # Each label sits just above the highest point of its own trace under the
+    # label (the right-hand tail), like the reviewed graph, instead of at a
+    # share of the whole curve's peak height, which put it on the tail noise
+    # when many curves are stacked.  The x window is generous for the label
+    # width (about 2.6 X units per bold 26 pt character on this layer).
+    y_from, y_to = _y_axis_limits(data)
+    y_span = y_to - y_from
+    x_values = data[data.columns[0]].astype(float)
+    window = x_values >= label_x - 1.3 * max_label_len - 2.0
+    under = data.loc[window] if bool(window.any()) else data
+    tail_max = [float(under[column].max()) for column in y_columns]
+    tail_min = [float(under[column].min()) for column in y_columns]
+    label_y_positions = []
+    for index, own_max in enumerate(tail_max):
+        # Just above the own trace; when the next trace above leaves less
+        # room than that, centre the label in the remaining gap instead.
+        centre = own_max + (LABEL_GAP + LABEL_HEIGHT / 2.0) * y_span
+        above = [low for other, low in enumerate(tail_min) if other != index and low > own_max]
+        if above:
+            centre = min(centre, (own_max + min(above)) / 2.0)
+        # A label's .y lies at its top edge, not its centre.
+        label_y_positions.append(centre + LABEL_HEIGHT / 2.0 * y_span)
     for index, (label, y_value) in enumerate(zip(labels, label_y_positions), start=1):
         name = f"DL{index}"
         labtalk(app, f'label -n {name} "\\b({quote(label)})";')
@@ -343,58 +361,13 @@ def apply_adaptive_style(
     rebuild_direct_labels(app, graph_name, data, font_code, labels)
 
 
-def apply_fixed_template_bindings(
-    app: object,
-    graph_name: str,
-    data: pd.DataFrame,
-    font_code: int,
-    labels: list[str],
-) -> None:
-    """Keep OTPU-owned formatting, replacing only data-dependent values."""
-
-    y_from, y_to = _y_axis_limits(data)
-    labtalk(app, f'win -a "{quote(graph_name)}"; layer -s 1;')
-    labtalk(app, f"layer.x.from=5; layer.x.to=80; layer.x.inc=10; layer.y.from={y_from}; layer.y.to={y_to};")
-    remove_legend(app.FindGraphLayer(f"[{graph_name}]Layer1") or app.FindGraphLayer(graph_name))
-    rebuild_direct_labels(app, graph_name, data, font_code, labels)
-
-
-def _clear_template_plot_bindings(app: object, graph_name: str) -> None:
-    """Remove only inherited plot bindings; template axes and text remain native."""
-
-    layer = app.FindGraphLayer(f"[{graph_name}]Layer1") or app.FindGraphLayer(graph_name)
-    if layer is None:
-        raise RuntimeError(f"graph layer not found: {graph_name}")
-    # COM plot collections can be 0- or 1-based depending on Origin build.
-    # Destroy by object until none remain, never replacing the graph page.
-    while int(layer.DataPlots.Count) > 0:
-        destroyed = False
-        for index in (int(layer.DataPlots.Count) - 1, int(layer.DataPlots.Count)):
-            try:
-                layer.DataPlots.Item(index).Destroy()
-                destroyed = True
-                break
-            except Exception:
-                continue
-        if not destroyed:
-            raise RuntimeError("could not remove inherited XRD no-card template plot bindings")
-
-
 def create_graph(
     app: object,
     book_name: str,
     data: pd.DataFrame,
     page_name: str,
-    *,
-    fixed_template: Path | None = None,
 ) -> str:
-    graph_name = app.CreatePage(
-        3,
-        page_name,
-        str(fixed_template.resolve()) if fixed_template is not None else "origin",
-    )
-    if fixed_template is not None:
-        _clear_template_plot_bindings(app, graph_name)
+    graph_name = app.CreatePage(3, page_name, "origin")
     for y_col in range(2, len(data.columns) + 1):
         labtalk(app, f"plotxy iy:=[{book_name}]Sheet1!(1,{y_col}) plot:=200 ogl:=[{graph_name}]Layer1;")
     return graph_name
@@ -502,7 +475,7 @@ def main() -> None:
     labels = list(args.labels or [str(column) for column in data.columns[1:]])
     if len(labels) != len(data.columns) - 1:
         raise ValueError(f"expected {len(data.columns) - 1} labels for Y columns, got {len(labels)} labels")
-    style_mode, style_asset = style_mode_for_curve_count(len(labels))
+    style_mode, style_asset = adaptive_style_asset()
     args.output_dir = ensure_output_dir_allowed(args.output_dir, args.output_root)
     args.output_stem = validate_output_stem(args.output_stem)
     opju = args.output_dir / f"{args.output_stem}.opju"
@@ -534,24 +507,15 @@ def main() -> None:
         operations = connect_origin(entrypoint="Origin.Application", isolated=True, visible=False)
         app = operations.app
         # Make the fresh-project boundary explicit.  No reference OPJU is
-        # opened in either style mode.
+        # opened.
         app.NewProject()
         font_code = int(app.Evaluate("font(Arial)")) or 71
         book_name = write_workbook(app, data)
-        graph_name = create_graph(
-            app,
-            book_name,
-            data,
-            args.page_name,
-            fixed_template=style_asset if style_mode == "fixed_otpu" else None,
-        )
-        if style_mode == "fixed_otpu":
-            apply_fixed_template_bindings(app, graph_name, data, font_code, labels)
-        else:
-            applied = OriginOperations(app).apply_graph_theme(graph_name, style_asset)
-            if not applied.ok:
-                raise RuntimeError(applied.message)
-            apply_adaptive_style(app, graph_name, data, font_code, labels)
+        graph_name = create_graph(app, book_name, data, args.page_name)
+        applied = OriginOperations(app).apply_graph_theme(graph_name, style_asset)
+        if not applied.ok:
+            raise RuntimeError(applied.message)
+        apply_adaptive_style(app, graph_name, data, font_code, labels)
         checks = verify_output(app, graph_name, len(data.columns) - 1, font_code)
         app.Save(str(opju))
         wait_for_file(opju)

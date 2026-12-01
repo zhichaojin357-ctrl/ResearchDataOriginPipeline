@@ -391,7 +391,9 @@ def _resolve_reference_opju(project_root: Path, reference_opju: Path | None) -> 
 
 
 def _xrd_no_card_style_mode(curve_count: int) -> str:
-    return "fixed_otpu" if int(curve_count) == 9 else "adaptive_oth_json"
+    # Every curve count uses the adaptive OTH route; the reviewed fixed OTPU
+    # only fits its own nine-curve layout.
+    return "adaptive_oth_json"
 
 
 def _numeric_xy_points(rows: list[list[float]]) -> list[tuple[float, float]]:

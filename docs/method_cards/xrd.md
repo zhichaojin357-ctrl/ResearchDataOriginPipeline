@@ -32,10 +32,10 @@
 - Stacked line plot for multiple samples.
 - Standard-card overlay: the reviewed fixed-shape `XRD.otpu` path, with current
   data and card peaks bound as native Origin worksheet plots.
-- No-card overlay: exactly nine curves use the reviewed
-  `XRD_no_card.otpu`; other positive curve counts use the retained adaptive
-  `XRD_no_card.oth` plus explicit JSON/style replay. Both paths rebuild labels
-  from current data and do not load a reference OPJU as the product base.
+- No-card overlay: every curve count uses the adaptive `XRD_no_card.oth`
+  plus the reviewed page/layer geometry, because no-card data rarely has the
+  reference's nine curves. Labels are rebuilt from current data and no
+  reference OPJU is loaded as the product base.
 
 ## Not Verified by the Program
 - Confirm wavelength/source and scan range.

@@ -537,22 +537,18 @@ def test_xrd_no_card_overlay_rejects_missing_explicit_reference(tmp_path: Path) 
         raise AssertionError("missing explicit reference OPJU should fail")
 
 
-def test_xrd_no_card_style_dispatches_fixed_only_for_nine_curves() -> None:
-    assert _xrd_no_card_style_mode(9) == "fixed_otpu"
-    assert _xrd_no_card_style_mode(8) == "adaptive_oth_json"
-    assert _xrd_no_card_style_mode(10) == "adaptive_oth_json"
+def test_xrd_no_card_style_uses_the_adaptive_route_for_every_curve_count() -> None:
+    assert {_xrd_no_card_style_mode(count) for count in (1, 2, 8, 9, 10)} == {"adaptive_oth_json"}
 
 
 def test_xrd_no_card_origin_script_uses_detached_assets_and_never_loads_reference() -> None:
     script_text = XRD_NO_CARD_ORIGIN_SCRIPT.read_text(encoding="utf-8")
     wrapper_text = XRD_NO_CARD_WRAPPER.read_text(encoding="utf-8")
 
-    assert 'FIXED_TEMPLATE = STYLE_ROOT / "graph_templates" / "XRD_no_card.otpu"' in script_text
     assert 'ADAPTIVE_THEME = STYLE_ROOT / "format_themes" / "XRD_no_card.oth"' in script_text
-    assert 'return "fixed_otpu", FIXED_TEMPLATE' in script_text
     assert 'return "adaptive_oth_json", ADAPTIVE_THEME' in script_text
     assert "OriginOperations(app).apply_graph_theme(graph_name, style_asset)" in script_text
-    assert "fixed_template=style_asset if style_mode == \"fixed_otpu\" else None" in script_text
+    assert "XRD_no_card.otpu" not in script_text
     assert "inspect_reference_style" not in script_text
     assert "resolve_origin_reference_pattern" not in wrapper_text
     assert "reference_opju_loaded\": False" in script_text
@@ -568,7 +564,7 @@ def test_xrd_no_card_origin_script_is_native_origin_only_and_rebuilds_template_l
     assert "from PIL" not in script_text
     assert "InsertImage" not in script_text
     assert "label -r DL{index}" in script_text
-    assert "max(FIXED_CURVE_COUNT, len(labels))" in script_text
+    assert "for index in range(1, len(labels) + 1):" in script_text
 
 
 def test_xrd_no_card_origin_script_restricts_output_dir_to_output_root() -> None:
@@ -739,3 +735,46 @@ class _FakeFreshXrdOperations:
 
     def get_worksheet_data(self, book_name: str, sheet_name: str) -> OperationResult:
         return OperationResult(True, "read", {"columns": self.columns[(book_name, sheet_name)]})
+
+
+def test_xrd_no_card_direct_labels_sit_above_their_own_tail_and_below_the_next_trace() -> None:
+    import importlib.util
+    import re
+
+    import pandas as pd
+
+    spec = importlib.util.spec_from_file_location("xrd_no_card_script", XRD_NO_CARD_ORIGIN_SCRIPT)
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+
+    x = [5.0 + 0.5 * i for i in range(151)]
+    # Two widely spaced curves and two tightly stacked ones, listed top to bottom.
+    data = pd.DataFrame({
+        "2theta": x,
+        "A": [20.0 + (3.0 if 30 < v < 31 else 0.0) for v in x],
+        "B": [10.0 + (4.0 if 32 < v < 33 else 0.0) for v in x],
+        "C": [5.0 for _ in x],
+        "D": [4.4 for _ in x],
+    })
+
+    class App:
+        def __init__(self) -> None:
+            self.y: dict[str, float] = {}
+
+        def Execute(self, command: str) -> bool:
+            match = re.search(r"(DL\d+)\.x=[^;]+; \1\.y=([^;]+);", command)
+            if match:
+                self.y[match.group(1)] = float(match.group(2))
+            return True
+
+    app = App()
+    script.rebuild_direct_labels(app, "G", data, 71, ["A", "B", "C", "D"])
+    y_from, y_to = script._y_axis_limits(data)
+    span = y_to - y_from
+    half = script.LABEL_HEIGHT / 2.0 * span
+    centres = {name: app.y[name] - half for name in app.y}
+    # Room above: the label sits just above its own tail (the far-left peaks are ignored).
+    assert abs(centres["DL2"] - (10.0 + (script.LABEL_GAP * span + half))) < 1e-9
+    # A tight gap: the label is centred between its own tail and the trace above.
+    assert abs(centres["DL4"] - (4.4 + 5.0) / 2.0) < 1e-9
+    assert all(centres[name] > low for name, low in (("DL1", 20.0), ("DL2", 10.0), ("DL3", 5.0), ("DL4", 4.4)))
