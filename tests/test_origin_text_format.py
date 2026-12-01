@@ -36,3 +36,20 @@ def test_sample_codes_are_not_mistaken_for_single_element_formulas() -> None:
     assert origin_chemical_subscripts("O2") == r"O\-(2)"
     assert origin_chemical_subscripts("C60") == r"C\-(60)"
     assert origin_chemical_subscripts("TiO2") == r"TiO\-(2)"
+
+
+def test_formulas_whose_letters_also_spell_one_element_keep_their_subscripts() -> None:
+    # "CO" is C + O (not cobalt), "HO" is H + O (not holmium): case decides.
+    from src.origin.text_format import origin_chemical_subscripts
+
+    expected = {
+        "H2O": r"H\-(2)O",
+        "H2O2": r"H\-(2)O\-(2)",
+        "CO2": r"CO\-(2)",
+        "PO4": r"PO\-(4)",
+        "CS2": r"CS\-(2)",
+        "Co3O4": r"Co\-(3)O\-(4)",
+        "B3": "B3",  # a sample code, not boron-3
+        "FF7F0E": "FF7F0E",  # a colour, not a formula
+    }
+    assert {text: origin_chemical_subscripts(text) for text in expected} == expected

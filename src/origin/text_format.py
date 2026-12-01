@@ -68,15 +68,15 @@ def _formula_element_count(value: str) -> int | None:
             return None
         if char.islower():
             return None
+        # Element symbols are case-exact: "Co" is cobalt, "CO" is C + O.
         two = value[index : index + 2]
-        if len(two) == 2:
-            candidate = two[0].upper() + two[1].lower()
-            if candidate in _ELEMENTS:
-                index += 2
-                count += 1
-                continue
-        one = char.upper()
-        if one not in _ELEMENTS:
+        if len(two) == 2 and two[1].islower():
+            if two not in _ELEMENTS:
+                return None
+            index += 2
+            count += 1
+            continue
+        if char not in _ELEMENTS:
             return None
         index += 1
         count += 1
