@@ -44,6 +44,19 @@ from src.origin.user_style import ResolvedPlotStyle
 from src.processors.base import safe_name
 
 
+def _sample_plot_count(headers: list[str], plot_pairs: list[tuple[int, int]]) -> int:
+    """Plots that are samples, not XRD reference-card sticks.
+
+    Adaptive XRD plots the card sticks last on layer 1; only the sample
+    curves before them take the user's curve overrides.
+    """
+    return sum(
+        1
+        for _x_col, y_col in plot_pairs
+        if not is_template_xrd_reference_stick_header(str(headers[y_col - 1]))
+    )
+
+
 @dataclass
 class _SavedThemeRun:
     """State carried through one saved-format-theme export, filled phase by phase."""
@@ -1103,7 +1116,7 @@ def _export_saved_format_theme_product_with_origin(
             user_style,
             graph_name=run.reopened_graph,
             runtime_origin=runtime_origin,
-            sample_plot_limit=len(run.plot_pairs),
+            sample_plot_limit=_sample_plot_count(run.headers, run.plot_pairs),
         )
         if user_style_failure:
             return _plan_failure(plan, user_style_failure, user_style_overrides=user_style_record)

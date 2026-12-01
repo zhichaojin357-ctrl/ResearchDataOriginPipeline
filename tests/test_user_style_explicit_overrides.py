@@ -484,3 +484,14 @@ def test_geometry_check_allows_only_the_named_layer_fields() -> None:
     reasons = user_style_overrides._check_geometry(before, after, allowed={"layer.height"})
 
     assert reasons == ["layer.x.from changed from 1.0 to 2.0"]
+
+
+def test_adaptive_xrd_user_style_limit_excludes_the_reference_card_sticks() -> None:
+    from src.core.template_format.export_oth_json import _sample_plot_count
+
+    headers = ["two_theta_deg", "BOBC", "CWO", "CuWO4 PDF 01-072-0616 candidate_JCPDS_card_sticks"]
+    limit = _sample_plot_count(headers, [(1, 2), (1, 3), (1, 4)])
+    assert limit == 2
+    snapshot = {"plots": [_plot(1, 1, 1.0, 1.0), _plot(1, 2, 2.0, 2.0), _plot(1, 3, 3.0, 3.0)]}
+    curves = user_style_overrides.user_style_curve_plots("XRD", snapshot, sample_plot_limit=limit)
+    assert [plot["plot_index"] for plot in curves] == [1, 2]
