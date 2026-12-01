@@ -33,7 +33,6 @@ CWO_CARD_LABEL = r"CuWO\-(4) JCPDS card No.04-009-6293"
 XRD_OVERLAY_COLORS = (23709421, 33518174, 16814848, 22106449)
 XRD_SAMPLE_LEGEND_LEFT = 3569
 XRD_SAMPLE_LEGEND_TOP = 650
-XRD_SAMPLE_LEGEND_TEXT_LEFT = 4110
 XRD_SAMPLE_LEGEND_ROW_STEP = 236
 XRD_SAMPLE_LEGEND_WIDTH = 1900
 XRD_SAMPLE_LEGEND_FONT = 67
@@ -656,10 +655,6 @@ def _apply_xrd_native_text_and_axes(operations: OriginOperations, graph_name: st
     y_title = str(operations.get_labtalk_variable("__rdop_xrd_y_title$").payload.get("value") or "")
     if "θ" not in x_title or "Intensity" not in y_title:
         raise RuntimeError("fresh XRD OTPU native axis titles do not match the XRD contract")
-
-
-def _quote_origin_rich_text(value: object) -> str:
-    return str(value).replace('"', '\\"')
 
 
 def _set_graph_object_format(

@@ -1116,7 +1116,7 @@ def _style_verified_mott_post_plot(
         }
     guide_policy = reviewed_policy.get("mott_schottky_candidate_guides")
     # Omitted guides (no common linear window passed the quality gate) are
-    # recorded for manual check; any other guide failure stops the product.
+    # recorded in guide_policy; any other guide failure stops the product.
     if not isinstance(guide_policy, dict) or not (
         guide_policy.get("applied") or guide_policy.get("guides_omitted")
     ):

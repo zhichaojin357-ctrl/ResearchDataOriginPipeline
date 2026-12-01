@@ -41,7 +41,7 @@ from src.origin.operations import (
     run_origin_helper_process,
     to_origin_path,
 )
-from src.origin.plot_policy import Graph4FixedStyle, PlotPolicy, all_plot_policies, get_plot_policy, validate_graph4_style_config
+from src.origin.plot_policy import Graph4FixedStyle, PlotPolicy, get_plot_policy, validate_graph4_style_config
 
 
 ORIGIN_DISABLE_ENV_VARS = (
@@ -106,9 +106,6 @@ class OriginPlotOutputPaths:
     job_script: Path
 
 
-LINE_PLOT_TYPE = "200"
-LINE_SYMBOL_PLOT_TYPE = "202"
-COLUMN_PLOT_TYPE = "203"
 MAX_ORIGIN_PAGE_NAME = 24
 GENERIC_SERIES_LABELS = {
     "y",
@@ -210,9 +207,6 @@ MATERIAL_PATTERNS = (
     ("MB", re.compile(r"(?<![A-Z])MB(?=[A-Z0-9_\-\s]|$)")),
     ("MT", re.compile(r"(?<![A-Z])MT(?=[A-Z0-9_\-\s]|$)")),
 )
-
-
-PLOT_TYPE_CODES = {data_type: policy.origin_plot_code for data_type, policy in all_plot_policies().items()}
 
 
 def check_origin_available() -> tuple[bool, str]:

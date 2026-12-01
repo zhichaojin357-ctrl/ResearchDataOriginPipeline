@@ -482,7 +482,6 @@ def _analyze_hplc_injections(
     list[dict[str, Any]],
     list[dict[str, Any]],
     list[dict[str, Any]],
-    list[dict[str, Any]],
 ]:
     vendor_peaks_by_injection: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for peak in dataset.get("peaks", []):
@@ -587,7 +586,6 @@ def _build_hplc_repeat_containers(
     uncertain_ids: set[str] = set()
     for item in uncertain:
         uncertain_ids.update((item["left"], item["right"]))
-        left = records_by_id[item["left"]]
 
     for container_id, members in groups.items():
         if container_id.startswith("RG"):
@@ -751,31 +749,22 @@ def _resolve_hplc_group_results(
 def _collect_hplc_c0_areas(
     final_rows: list[dict[str, Any]],
     records_by_id: dict[str, dict[str, Any]],
-) -> tuple[dict[str, list[tuple[float, str]]], set[str]]:
+) -> dict[str, list[tuple[float, str]]]:
     c0_candidate_rows: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for row in final_rows:
         if not row["is_pre_reaction"] or not row["used_injection_ids"]:
             continue
         c0_candidate_rows[row["experiment_batch_key"]].append(row)
     c0_areas: dict[str, list[tuple[float, str]]] = defaultdict(list)
-    ambiguous_c0_keys: set[str] = set()
     for batch_key, candidate_rows in c0_candidate_rows.items():
         if len(candidate_rows) > 1:
-            ambiguous_c0_keys.add(batch_key)
-            candidate_ids = list(
-                dict.fromkeys(
-                    injection_id
-                    for candidate_row in candidate_rows
-                    for injection_id in candidate_row["used_injection_ids"]
-                )
-            )
             continue
         for injection_id in candidate_rows[0]["used_injection_ids"]:
             source_record = records_by_id[injection_id]
             area = source_record["targets"]["thioanisole"]["area"]
             if area is not None:
                 c0_areas[batch_key].append((float(area), injection_id))
-    return c0_areas, ambiguous_c0_keys
+    return c0_areas
 
 
 def _assign_hplc_row_c0(
@@ -870,7 +859,6 @@ def _apply_hplc_row_conversion_metrics(
 
 def _flag_hplc_row_missing_c0(
     row: dict[str, Any],
-    ambiguous_c0_keys: set[str],
     generated_at: str,
     processing_log: list[dict[str, Any]],
 ) -> None:
@@ -927,7 +915,7 @@ def _apply_hplc_c0_and_reaction_metrics(
     generated_at: str,
     processing_log: list[dict[str, Any]],
 ) -> None:
-    c0_areas, ambiguous_c0_keys = _collect_hplc_c0_areas(
+    c0_areas = _collect_hplc_c0_areas(
         final_rows, records_by_id
     )
     for row in final_rows:
@@ -951,7 +939,7 @@ def _apply_hplc_c0_and_reaction_metrics(
             )
         elif row["used_injection_ids"]:
             _flag_hplc_row_missing_c0(
-                row, ambiguous_c0_keys, generated_at, processing_log
+                row, generated_at, processing_log
             )
         _log_hplc_row_below_intercept(row, generated_at, processing_log)
 
