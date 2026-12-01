@@ -47,3 +47,29 @@ def test_posix_report_paths_keep_known_roots_relative(tmp_path: Path) -> None:
 def test_relative_paths_units_and_web_links_remain_unchanged(value: str) -> None:
     assert scrub_output_text(value) == value
     assert not contains_local_absolute_path(value)
+
+
+@pytest.mark.parametrize(
+    "markup",
+    [
+        r"\b(BiOBr\-(0.5)Cl\-(0.5))",
+        r"\l(1) \b(BOBC)",
+        r"cm\+(2)",
+        r"\c3(red) \p120(big)",
+        r"\f:Times New Roman(Z')",
+    ],
+)
+def test_origin_rich_text_markup_keeps_its_backslashes(markup: str) -> None:
+    assert scrub_output_text(markup) == markup
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (r"saved \b(BC) to C:\Users\researcher\b(2)\sample.opju", r"saved \b(BC) to external/sample.opju"),
+        (r"relative metadata\XPS\plan.json", "relative metadata/XPS/plan.json"),
+        (r"\\lab\share\b(x)\sample.csv", "external/sample.csv"),
+    ],
+)
+def test_path_backslashes_are_still_normalised_and_scrubbed(text: str, expected: str) -> None:
+    assert scrub_output_text(text) == expected

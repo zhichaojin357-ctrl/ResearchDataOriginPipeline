@@ -84,9 +84,15 @@ def _root_forms(root: str) -> tuple[str, ...]:
     return tuple(forms)
 
 
+# A backslash that opens Origin rich-text markup (\b(...), \l(1), \-(0.5),
+# \+(2), \c3(...), \f:Arial(...)) is text, not a path separator.  Absolute
+# paths are still caught whole by the drive/UNC patterns below.
+_PATH_BACKSLASH = re.compile(r"\\(?!(?:[A-Za-z+\-][A-Za-z0-9+\-]{0,7}|f:[^()\\\r\n]{1,40})\()")
+
+
 def scrub_output_text(text: object, *, project_root: Path | None = None, output_root: Path | None = None) -> str:
     """Best-effort cleanup for strings that may already contain local paths."""
-    rendered = str(text).replace("\\", "/")
+    rendered = _PATH_BACKSLASH.sub("/", str(text))
     for root in (project_root, output_root):
         if root is None:
             continue
