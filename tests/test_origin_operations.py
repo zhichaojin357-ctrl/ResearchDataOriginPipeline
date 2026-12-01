@@ -1405,8 +1405,8 @@ class OriginOperationsSmokeTest(unittest.TestCase):
         with (
             mock.patch("src.origin.operations.origin_process_ids", return_value=set()),
             mock.patch(
-                "src.origin.operations._wait_for_new_origin_process_ids",
-                return_value={8123},
+                "src.origin.operations._wait_for_task_origin_process_ids",
+                return_value=({8123}, False),
             ),
             mock.patch.dict(
                 "sys.modules",
@@ -1492,8 +1492,8 @@ class OriginOperationsSmokeTest(unittest.TestCase):
         with (
             mock.patch("src.origin.operations.origin_process_ids", return_value=set()),
             mock.patch(
-                "src.origin.operations._wait_for_new_origin_process_ids",
-                return_value=set(),
+                "src.origin.operations._wait_for_task_origin_process_ids",
+                return_value=(set(), False),
             ),
             mock.patch.dict(
                 "sys.modules",

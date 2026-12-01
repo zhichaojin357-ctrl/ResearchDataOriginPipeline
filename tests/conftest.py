@@ -83,3 +83,12 @@ def isolate_external_output_roots(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr(tempfile, "tempdir", str(temporary_root))
     for name in ("TMPDIR", "TEMP", "TMP"):
         monkeypatch.setenv(name, str(temporary_root))
+
+
+@pytest.fixture(autouse=True)
+def fake_origin_pids_are_com_started(monkeypatch: pytest.MonkeyPatch):
+    # Tests stand in fake Origin PIDs; treat each as a COM-started Origin
+    # unless a test says otherwise.
+    from src.origin import operations
+
+    monkeypatch.setattr(operations, "origin_launch_kind", lambda _pid: "automation")

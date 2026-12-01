@@ -58,3 +58,48 @@ def windows_process_snapshot() -> list[tuple[int, str, int]]:
     finally:
         close(handle)
     return records
+
+
+def process_command_line(process_id: int) -> str | None:
+    """Return a process's command line, or None when Windows will not tell us.
+
+    Uses ``NtQueryInformationProcess(ProcessCommandLineInformation)`` with
+    limited-query rights, so it works for the user's own processes without
+    WMI or COM.  Elevated or protected processes return None.
+    """
+
+    try:
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        ntdll = ctypes.WinDLL("ntdll")
+    except (AttributeError, OSError):
+        return None
+    open_process = kernel32.OpenProcess
+    open_process.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    open_process.restype = wintypes.HANDLE
+    close = kernel32.CloseHandle
+    close.argtypes = [wintypes.HANDLE]
+    close.restype = wintypes.BOOL
+    query = ntdll.NtQueryInformationProcess
+    query.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.ULONG, ctypes.POINTER(wintypes.ULONG)]
+    query.restype = ctypes.c_long
+
+    class UnicodeString(ctypes.Structure):
+        _fields_ = [("Length", wintypes.USHORT), ("MaximumLength", wintypes.USHORT), ("Buffer", ctypes.c_void_p)]
+
+    handle = open_process(0x1000, False, int(process_id))  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return None
+    try:
+        needed = wintypes.ULONG(0)
+        query(handle, 60, None, 0, ctypes.byref(needed))  # ProcessCommandLineInformation
+        if needed.value < ctypes.sizeof(UnicodeString):
+            return None
+        buffer = ctypes.create_string_buffer(needed.value)
+        if query(handle, 60, buffer, needed.value, ctypes.byref(needed)) != 0:
+            return None
+        text = UnicodeString.from_buffer(buffer)
+        if not text.Buffer or not text.Length:
+            return ""
+        return ctypes.wstring_at(text.Buffer, text.Length // 2)
+    finally:
+        close(handle)

@@ -222,3 +222,128 @@ def test_unmocked_origin_launch_is_blocked_by_test_guardrail(monkeypatch: pytest
     import importlib
     with pytest.raises(RuntimeError, match="real originpro while Origin is disabled"):
         importlib.import_module("originpro")
+
+
+def test_external_launch_never_claims_an_origin_the_user_opens_meanwhile(monkeypatch: pytest.MonkeyPatch) -> None:
+    from contextlib import nullcontext
+
+    # The user's desktop Origin (7001) appears before the helper's COM Origin (5151).
+    snapshots = iter([{9001}, {9001, 7001}, {9001, 7001}, {9001, 7001, 5151}])
+    monkeypatch.setattr(operations, "origin_process_ids", lambda: next(snapshots, {9001, 7001, 5151}))
+    monkeypatch.setattr(operations, "origin_launch_kind", lambda pid: "desktop" if pid == 7001 else "automation")
+    monkeypatch.setattr(operations, "ORIGIN_PROCESS_POLL_SECONDS", 0.001)
+    monkeypatch.setattr(operations, "_origin_launch_lock", lambda: nullcontext())
+    monkeypatch.setattr(operations, "_acquire_origin_slot", lambda: (lambda: None))
+    terminated: list[set[int]] = []
+    monkeypatch.setattr(
+        operations,
+        "_terminate_owned_origin_processes",
+        lambda pids: terminated.append(set(pids)) or {"ok": True, "failures": []},
+    )
+
+    launch = operations.ExternalOriginLaunch()
+    with launch.window(timeout_seconds=1.0):
+        pass
+    assert launch.owned_pids == {5151}
+    assert launch.ambiguous is False
+    launch.finish(timeout_seconds=0.005)
+    assert terminated == [{5151}]
+
+
+def test_external_launch_keeps_an_origin_started_before_the_body_failed(monkeypatch: pytest.MonkeyPatch) -> None:
+    from contextlib import nullcontext
+
+    monkeypatch.setattr(operations, "origin_process_ids", lambda: next(snapshots, {9001, 5151}))
+    snapshots = iter([{9001}])
+    monkeypatch.setattr(operations, "ORIGIN_PROCESS_POLL_SECONDS", 0.001)
+    monkeypatch.setattr(operations, "_origin_launch_lock", lambda: nullcontext())
+    released: list[bool] = []
+    monkeypatch.setattr(operations, "_acquire_origin_slot", lambda: (lambda: released.append(True)))
+    terminated: list[set[int]] = []
+    monkeypatch.setattr(
+        operations,
+        "_terminate_owned_origin_processes",
+        lambda pids: terminated.append(set(pids)) or {"ok": True, "failures": []},
+    )
+
+    launch = operations.ExternalOriginLaunch()
+    with pytest.raises(RuntimeError, match="new project failed"):
+        with launch.window(timeout_seconds=1.0):
+            raise RuntimeError("new project failed")  # after Origin (5151) started
+    assert launch.owned_pids == {5151}
+    assert released == []  # the running Origin keeps its slot until finish()
+    launch.finish(timeout_seconds=0.005)
+    assert terminated == [{5151}]
+    assert released == [True]
+
+
+def test_ambiguous_external_launch_counts_as_exited_once_one_candidate_exits(monkeypatch: pytest.MonkeyPatch) -> None:
+    from contextlib import nullcontext
+
+    snapshots = iter([{9001}, {9001, 5151, 5152}])
+    monkeypatch.setattr(operations, "origin_process_ids", lambda: next(snapshots, {9001, 5152}))
+    monkeypatch.setattr(operations, "_origin_launch_lock", lambda: nullcontext())
+    monkeypatch.setattr(operations, "_acquire_origin_slot", lambda: (lambda: None))
+    monkeypatch.setattr(operations, "_terminate_owned_origin_processes", lambda pids: pytest.fail("must not terminate"))
+
+    launch = operations.ExternalOriginLaunch()
+    with launch.window(timeout_seconds=0.05):
+        pass
+    assert launch.ambiguous is True
+    summary = launch.finish(timeout_seconds=0.005)
+    assert summary["exited"] is True
+    assert summary["remaining_pids"] == [5152]
+    assert "skipped" in str(summary["termination"])
+
+
+def test_unreadable_new_origin_is_waited_for_but_never_force_closed(monkeypatch: pytest.MonkeyPatch) -> None:
+    snapshots = iter([{9001, 6001}])
+    monkeypatch.setattr(operations, "origin_process_ids", lambda: next(snapshots, {9001, 6001}))
+    monkeypatch.setattr(operations, "origin_launch_kind", lambda pid: "unknown")
+    owned, ambiguous = operations._wait_for_task_origin_process_ids({9001}, timeout_seconds=0.0)
+    assert owned == {6001} and ambiguous is True
+
+
+def test_origin_slots_are_capped_machine_wide_across_different_command_limits(monkeypatch: pytest.MonkeyPatch) -> None:
+    pytest.importorskip("win32event")
+    import uuid
+
+    monkeypatch.setattr(operations, "_SYNC_HANDLES", {})
+    monkeypatch.setattr(operations, "_LOCAL_SLOTS", {})
+    monkeypatch.setattr(operations, "_ORIGIN_SLOT_SEMAPHORE_NAME", rf"Local\rdop-test-{uuid.uuid4().hex}")
+    monkeypatch.setattr(operations, "ORIGIN_MAX_CONCURRENT_INSTANCES", 3)
+    monkeypatch.setattr(operations, "ORIGIN_SLOT_WAIT_SECONDS", 0.05)
+
+    monkeypatch.setenv("RESEARCH_PIPELINE_MAX_ORIGIN", "2")
+    first = operations._acquire_origin_slot()
+    second = operations._acquire_origin_slot()
+    monkeypatch.setenv("RESEARCH_PIPELINE_MAX_ORIGIN", "3")  # e.g. another command's limit
+    third = operations._acquire_origin_slot()
+    with pytest.raises(RuntimeError, match="at most 3 task-owned Origin processes may run at once on this computer"):
+        operations._acquire_origin_slot()
+    for release in (first, second, third):
+        release()
+
+
+def test_session_summary_reports_a_failed_worker_close() -> None:
+    with shared_origin_session() as session:
+        session.worker_close_results.extend(
+            [OperationResult(True, "closed"), OperationResult(False, "Origin close could not verify termination")]
+        )
+    summary = session.summary()
+    assert summary["final_close_ok"] is False
+    assert "could not verify" in summary["final_close_message"]
+    assert summary["origin_close_count"] == 2
+
+
+def test_parallel_worker_close_results_reach_the_command_session(launches) -> None:
+    with shared_origin_session() as session:
+        results = operations.run_origin_jobs(
+            [lambda: connect_origin().close().ok, lambda: connect_origin().close().ok],
+            max_workers=2,
+        )
+    assert results == [True, True]
+    assert session.close_results == []
+    # One close per worker process actually launched (a fast worker may take both jobs).
+    assert len(session.worker_close_results) == len(launches["closed"]) >= 1
+    assert session.summary()["final_close_ok"] is True

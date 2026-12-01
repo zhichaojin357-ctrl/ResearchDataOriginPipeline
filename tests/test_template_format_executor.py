@@ -4035,6 +4035,28 @@ def test_cli_template_format_products_passes_asset_only(tmp_path: Path, monkeypa
     assert options.exemplar_driven is False
 
 
+def test_cli_template_format_products_fails_when_the_final_origin_close_fails(tmp_path: Path, monkeypatch) -> None:
+    project_root = tmp_path / "project"
+    project_root.mkdir()
+    pairing = tmp_path / "pairing.json"
+    pairing.write_text("[]", encoding="utf-8")
+    accepted = {"product_count": 1, "accepted_count": 1, "required_product_count": 1, "blocked_count": 0, "failed_count": 0}
+
+    def fake_run(close_ok: bool | None):
+        def run(project: Path, options: TemplateFormatExecutorOptions) -> dict[str, object]:
+            return {
+                "run_root": str(tmp_path / "out" / "runs" / "one"),
+                "summary": dict(accepted),
+                "origin_session": {"final_close_ok": close_ok, "final_close_message": "close not verified"},
+            }
+        return run
+
+    monkeypatch.chdir(project_root)
+    for close_ok, expected in ((True, 0), (None, 0), (False, 1)):
+        monkeypatch.setattr("src.core.template_format_executor.run_template_format_executor", fake_run(close_ok))
+        assert main(["template-format-products", "--pairing", str(pairing), "--asset-only"]) == expected
+
+
 def test_asset_only_builder_options_disable_external_template_inputs(tmp_path: Path) -> None:
     options = TemplateFormatExecutorOptions(
         pairing_path=tmp_path / "pairing.json",

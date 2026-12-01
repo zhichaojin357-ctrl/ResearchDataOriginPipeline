@@ -564,10 +564,16 @@ def _command_template_format_products(args: argparse.Namespace, project_root: Pa
     print(f"failed_count={result['summary']['failed_count']}")
     if args.uvvis_bundle:
         print(f"uvvis_bundle={result['uvvis_bundle']['origin_file']}")
+    origin_session = result.get("origin_session") if isinstance(result.get("origin_session"), dict) else {}
+    # Products are closed together when the shared Origin session ends; a
+    # failed final close fails the command even if every product passed.
+    origin_close_failed = origin_session.get("final_close_ok") is False
+    if origin_close_failed:
+        print(f"origin_close_failed={origin_session.get('final_close_message', '')}")
     summary = result["summary"]
     accepted_count = int(summary.get("accepted_count", summary.get("success_count", 0)) or 0)
     required_count = int(summary.get("required_product_count", 11) or 11)
-    return 0 if summary["product_count"] == required_count and accepted_count == required_count and summary["blocked_count"] == 0 and summary["failed_count"] == 0 else 1
+    return 0 if summary["product_count"] == required_count and accepted_count == required_count and summary["blocked_count"] == 0 and summary["failed_count"] == 0 and not origin_close_failed else 1
 
 
 def _command_export_origin_style_assets(args: argparse.Namespace, project_root: Path) -> int:

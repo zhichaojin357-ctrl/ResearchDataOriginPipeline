@@ -1,12 +1,12 @@
 from __future__ import annotations
 
 import gc
-import math
 import re
+import threading
 import time
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable, Iterator
 
@@ -50,18 +50,22 @@ from src.origin.ops_mixins.graph_objects import GraphObjectsMixin
 from src.origin.ops_mixins.plotting import PlottingMixin
 from src.origin.ops_mixins.project_io import ProjectIoMixin
 from src.origin.ops_mixins.styling import StylingMixin
-from src.origin.plot_policy import GRAPH4_FIXED_STYLE, Graph4FixedStyle
-from src.origin.process_snapshot import windows_process_snapshot
-from src.origin.text_format import origin_bold_text, origin_chemical_subscripts
+from src.origin.process_snapshot import process_command_line, windows_process_snapshot
 
 
 ORIGIN_PROCESS_START_TIMEOUT_SECONDS = 3.0
 ORIGIN_PROCESS_EXIT_TIMEOUT_SECONDS = 3.0
 ORIGIN_PROCESS_POLL_SECONDS = 0.1
+# After a launch body fails, how long to look for an Origin it may already
+# have started, so that process can still be closed.
+ORIGIN_FAILED_LAUNCH_CAPTURE_SECONDS = 2.0
 # Task-owned Origin processes this project may run at once (all pipeline
 # processes in the Windows session together).  RESEARCH_PIPELINE_MAX_ORIGIN
-# may lower it; it is never raised above the default.
+# lowers the limit for one command; the machine-wide cap stays at the default.
 ORIGIN_MAX_CONCURRENT_INSTANCES = 5
+# COM starts an automation server with "-Embedding" (or "/Embedding") on its
+# command line; an Origin the user opens from the desktop never has it.
+_COM_EMBEDDING_ARGUMENT = re.compile(r"(?:^|\s)[-/]embedding(?:\s|$)", re.IGNORECASE)
 ORIGIN_SLOT_WAIT_SECONDS = 3600.0
 _ORIGIN_LAUNCH_MUTEX_NAME = r"Local\ResearchDataOriginPipeline.OriginLaunch"
 _ORIGIN_SLOT_SEMAPHORE_NAME = r"Local\ResearchDataOriginPipeline.OriginSlots"
@@ -102,15 +106,28 @@ class _SharedOriginSession:
         self.leased = False
         self.launch_count = 0
         self.lease_count = 0
-        self.close_result: OperationResult | None = None
+        # Every process close of this session, plus those of parallel worker
+        # sessions started under it (see run_origin_jobs).
+        self.close_results: list[OperationResult] = []
+        self.worker_close_results: list[OperationResult] = []
+
+    @property
+    def close_result(self) -> OperationResult | None:
+        return self.close_results[-1] if self.close_results else None
 
     def summary(self) -> dict[str, object]:
-        close = self.close_result
+        closes = [*self.close_results, *self.worker_close_results]
+        failed = [close for close in closes if not close.ok]
         return {
             "origin_launch_count": self.launch_count,
             "origin_lease_count": self.lease_count,
-            "final_close_ok": None if close is None else close.ok,
-            "final_close_message": "" if close is None else close.message,
+            "origin_close_count": len(closes),
+            "final_close_ok": None if not closes else not failed,
+            "final_close_message": (
+                "" if not closes
+                else "; ".join(close.message for close in failed) if failed
+                else closes[-1].message
+            ),
         }
 
     def lease(self, entrypoint: str) -> "OriginOperations":
@@ -161,17 +178,19 @@ class _SharedOriginSession:
         self.entrypoint = ""
         if operations is None:
             return OperationResult(True, "Origin already closed")
-        self.close_result = operations.close()
-        return self.close_result
+        closed = operations.close()
+        self.close_results.append(closed)
+        return closed
 
 
 @contextmanager
 def shared_origin_session() -> Iterator[_SharedOriginSession]:
     """Reuse one task-owned Origin process for the products of one command.
 
-    Origin is still launched lazily by the first ``connect_origin`` call and
-    the same pre-existing-process refusal applies.  Nested scopes join the
-    outer one.  The process is closed and verified when the scope exits.
+    Origin is still launched lazily by the first ``connect_origin`` call, next
+    to any Origin the user has open.  Nested scopes join the outer one.  The
+    process is closed and verified when the scope exits; ``summary()`` reports
+    whether every close of the session (and of its parallel workers) succeeded.
     """
     active = _SHARED_ORIGIN_SESSION.get()
     if active is not None:
@@ -207,7 +226,9 @@ def run_origin_jobs(jobs: list, *, max_workers: int = 1) -> list:
     calling thread (inside any active :func:`shared_origin_session`).  With
     more workers each thread initialises COM, keeps its own shared Origin
     session for the jobs it takes, and closes that process when the queue is
-    empty; the machine-wide slot limit still applies to every launch.
+    empty; the machine-wide slot limit still applies to every launch.  Each
+    worker's close result is added to the caller's active shared session, so
+    a failed final close is not lost.
     """
     results: list = [None] * len(jobs)
     workers = max(1, min(int(max_workers or 1), len(jobs), _max_concurrent_origin_instances()))
@@ -233,6 +254,7 @@ def run_origin_jobs(jobs: list, *, max_workers: int = 1) -> list:
     pending: "queue.SimpleQueue[int]" = queue.SimpleQueue()
     for index in range(len(jobs)):
         pending.put(index)
+    parent_session = _SHARED_ORIGIN_SESSION.get()
 
     def worker() -> None:
         try:
@@ -241,8 +263,9 @@ def run_origin_jobs(jobs: list, *, max_workers: int = 1) -> list:
             pythoncom = None
         if pythoncom is not None:
             pythoncom.CoInitialize()
+        session: _SharedOriginSession | None = None
         try:
-            with shared_origin_session():
+            with shared_origin_session() as session:
                 while True:
                     try:
                         index = pending.get_nowait()
@@ -251,8 +274,12 @@ def run_origin_jobs(jobs: list, *, max_workers: int = 1) -> list:
                     try:
                         results[index] = jobs[index]()
                     except Exception as exc:
-                        results[index] = exc
+                        # Drop the traceback: its frames may hold this
+                        # thread's COM proxies past CoUninitialize.
+                        results[index] = exc.with_traceback(None)
         finally:
+            if parent_session is not None and session is not None:
+                parent_session.worker_close_results.extend(session.close_results)
             if pythoncom is not None:
                 pythoncom.CoUninitialize()
 
@@ -298,7 +325,7 @@ def _launch_origin_unlocked(entrypoint: str, *, visible: bool, isolated: bool) -
     except Exception:
         pass
     try:
-        owned_pids = _wait_for_new_origin_process_ids(
+        owned_pids, ambiguous = _wait_for_task_origin_process_ids(
             pre_existing_pids,
             timeout_seconds=ORIGIN_PROCESS_START_TIMEOUT_SECONDS,
         )
@@ -320,7 +347,7 @@ def _launch_origin_unlocked(entrypoint: str, *, visible: bool, isolated: bool) -
     return OriginOperations(
         app,
         owned_process_ids=owned_pids,
-        ownership_ambiguous=len(owned_pids) > 1,
+        ownership_ambiguous=ambiguous,
     )
 
 
@@ -336,22 +363,33 @@ def _max_concurrent_origin_instances() -> int:
 
 
 _SYNC_HANDLES: dict[str, Any] = {}
+_LOCAL_SLOTS: dict[int, threading.Semaphore] = {}
+_LOCAL_SLOTS_LOCK = threading.Lock()
 
 
-def _named_sync_handle(kind: str, limit: int = 0) -> Any:
-    key = f"{kind}:{limit}"
-    handle = _SYNC_HANDLES.get(key)
+def _named_sync_handle(kind: str) -> Any:
+    handle = _SYNC_HANDLES.get(kind)
     if handle is None:
         import win32event
 
         if kind == "mutex":
             handle = win32event.CreateMutex(None, False, _ORIGIN_LAUNCH_MUTEX_NAME)
         else:
-            # One kernel semaphore per limit value: processes sharing a limit
-            # share its slots.
-            handle = win32event.CreateSemaphore(None, limit, limit, f"{_ORIGIN_SLOT_SEMAPHORE_NAME}.{limit}")
-        handle = _SYNC_HANDLES.setdefault(key, handle)
+            # One machine-wide count for every pipeline process, whatever
+            # limit each command chose for itself.
+            handle = win32event.CreateSemaphore(
+                None,
+                ORIGIN_MAX_CONCURRENT_INSTANCES,
+                ORIGIN_MAX_CONCURRENT_INSTANCES,
+                _ORIGIN_SLOT_SEMAPHORE_NAME,
+            )
+        handle = _SYNC_HANDLES.setdefault(kind, handle)
     return handle
+
+
+def _local_origin_slots(limit: int) -> threading.Semaphore:
+    with _LOCAL_SLOTS_LOCK:
+        return _LOCAL_SLOTS.setdefault(limit, threading.Semaphore(limit))
 
 
 @contextmanager
@@ -372,18 +410,30 @@ def _origin_launch_lock() -> Iterator[None]:
 
 
 def _acquire_origin_slot():
-    """Reserve one machine-wide task-owned Origin slot; returns its release."""
+    """Reserve one task-owned Origin slot; returns its release.
+
+    A command may run at most ``RESEARCH_PIPELINE_MAX_ORIGIN`` Origin
+    processes, and all pipeline processes together at most
+    ``ORIGIN_MAX_CONCURRENT_INSTANCES``.
+    """
 
     try:
         import win32event
     except ImportError:
         return lambda: None
     limit = _max_concurrent_origin_instances()
-    handle = _named_sync_handle("semaphore", limit)
-    if win32event.WaitForSingleObject(handle, int(ORIGIN_SLOT_WAIT_SECONDS * 1000)) != win32event.WAIT_OBJECT_0:
+    local = _local_origin_slots(limit)
+    if not local.acquire(timeout=ORIGIN_SLOT_WAIT_SECONDS):
         raise RuntimeError(
             "Timed out waiting for a free Origin slot; "
             f"at most {limit} task-owned Origin processes may run at once."
+        )
+    handle = _named_sync_handle("semaphore")
+    if win32event.WaitForSingleObject(handle, int(ORIGIN_SLOT_WAIT_SECONDS * 1000)) != win32event.WAIT_OBJECT_0:
+        local.release()
+        raise RuntimeError(
+            "Timed out waiting for a free Origin slot; at most "
+            f"{ORIGIN_MAX_CONCURRENT_INSTANCES} task-owned Origin processes may run at once on this computer."
         )
     released = False
 
@@ -392,6 +442,7 @@ def _acquire_origin_slot():
         if not released:
             released = True
             win32event.ReleaseSemaphore(handle, 1)
+            local.release()
 
     return release
 
@@ -412,18 +463,53 @@ def origin_process_ids() -> set[int]:
     }
 
 
-def _wait_for_new_origin_process_ids(
+def origin_launch_kind(process_id: int) -> str:
+    """How an Origin process was started, read from its command line.
+
+    ``"automation"``: started through COM (``-Embedding``), as every pipeline
+    launch is.  ``"desktop"``: opened by a person.  ``"unknown"``: Windows does
+    not reveal the command line (e.g. an elevated process).
+    """
+
+    return _origin_launch_kind_from_command_line(process_command_line(process_id))
+
+
+def _origin_launch_kind_from_command_line(command: str | None) -> str:
+    if command is None:
+        return "unknown"
+    return "automation" if _COM_EMBEDDING_ARGUMENT.search(command) else "desktop"
+
+
+def _wait_for_task_origin_process_ids(
     pre_existing_pids: set[int],
     *,
     timeout_seconds: float,
-) -> set[int]:
+    gave_up: Any = None,
+) -> tuple[set[int], bool]:
+    """Wait for the Origin this launch started; return (PIDs, ownership ambiguous).
+
+    Only a new COM-started Origin can be the task's.  An Origin the user opens
+    during the launch window is ignored, so it can never be waited on or
+    force-closed as the task's process.  A new Origin whose command line
+    cannot be read is claimed only when no COM-started one appears, and then
+    as ambiguous (waited for, never force-closed); so is more than one new
+    COM-started Origin.
+    """
+
+    kinds: dict[int, str] = {}
     deadline = time.monotonic() + max(0.0, float(timeout_seconds))
     while True:
-        current = origin_process_ids()
-        owned = current - set(pre_existing_pids)
-        if owned or time.monotonic() >= deadline:
-            return owned
+        for process_id in origin_process_ids() - set(pre_existing_pids):
+            if process_id not in kinds:
+                kinds[process_id] = origin_launch_kind(process_id)
+        automation = {pid for pid, kind in kinds.items() if kind == "automation"}
+        if automation or time.monotonic() >= deadline or (gave_up is not None and gave_up()):
+            break
         time.sleep(ORIGIN_PROCESS_POLL_SECONDS)
+    if automation:
+        return automation, len(automation) > 1
+    unknown = {pid for pid, kind in kinds.items() if kind == "unknown"}
+    return unknown, bool(unknown)
 
 
 def _wait_for_owned_origin_exit(
@@ -463,6 +549,9 @@ def _terminate_owned_origin_processes(owned_pids: set[int]) -> dict[str, object]
                 if not name.casefold().startswith("origin"):
                     failures.append({"pid": process_id, "error": "PID no longer identifies an Origin process"})
                     continue
+                if origin_launch_kind(process_id) == "desktop":
+                    failures.append({"pid": process_id, "error": "PID now identifies an Origin opened by the user"})
+                    continue
                 try:
                     handle = win32api.OpenProcess(0x0001, False, process_id)  # PROCESS_TERMINATE
                     try:
@@ -492,8 +581,9 @@ class ExternalOriginLaunch:
     scripts (``New-Object -ComObject Origin.Application``) create a new Origin
     process exactly like ``connect_origin`` does, so the user's own Origin
     windows may stay open.  :meth:`window` reserves a task slot and holds the
-    project-wide launch lock until the new PID appears; only those PIDs are
-    later waited on or terminated.
+    project-wide launch lock until the new COM-started PID appears; only
+    those PIDs are later waited on or terminated.  Callers always pair
+    :meth:`window` with :meth:`finish` (in a ``finally``), which frees the slot.
     """
 
     def __init__(self) -> None:
@@ -512,7 +602,9 @@ class ExternalOriginLaunch:
         """Run the body that starts Origin, then capture the PIDs it added.
 
         ``gave_up`` (optional callable) ends the wait early, e.g. when a helper
-        process exited without starting Origin.
+        process exited without starting Origin.  If the body raises after it
+        started Origin, that process is still captured so :meth:`finish` can
+        close it.
         """
 
         if self._release_slot is not None:
@@ -521,43 +613,61 @@ class ExternalOriginLaunch:
         try:
             with _origin_launch_lock():
                 self.baseline_pids = origin_process_ids()
-                yield self
-                if timeout_seconds is None:
-                    timeout_seconds = ORIGIN_PROCESS_START_TIMEOUT_SECONDS
-                deadline = time.monotonic() + max(0.0, float(timeout_seconds))
-                while True:
-                    added = origin_process_ids() - self.baseline_pids
-                    if added or time.monotonic() >= deadline or (gave_up is not None and gave_up()):
-                        break
-                    time.sleep(ORIGIN_PROCESS_POLL_SECONDS)
+                try:
+                    yield self
+                except BaseException:
+                    self._capture(timeout_seconds=ORIGIN_FAILED_LAUNCH_CAPTURE_SECONDS, gave_up=None)
+                    raise
+                self._capture(
+                    timeout_seconds=ORIGIN_PROCESS_START_TIMEOUT_SECONDS if timeout_seconds is None else timeout_seconds,
+                    gave_up=gave_up,
+                )
         except BaseException:
-            release()
+            if self.owned_pids:
+                # A started Origin still holds its slot until finish() closes it.
+                self._release_slot = release
+            else:
+                release()
             raise
-        self.owned_pids = added
-        self.ambiguous = len(added) > 1
         self._release_slot = release
+
+    def _capture(self, *, timeout_seconds: float, gave_up: Any) -> None:
+        self.owned_pids, self.ambiguous = _wait_for_task_origin_process_ids(
+            self.baseline_pids,
+            timeout_seconds=timeout_seconds,
+            gave_up=gave_up,
+        )
 
     def remaining(self) -> set[int]:
         return origin_process_ids() & self.owned_pids if self.owned_pids else set()
 
     def finish(self, *, timeout_seconds: float | None = None) -> dict[str, object]:
-        """Wait for the owned Origin to exit, force-close leftovers we provably own, free the slot."""
+        """Wait for the owned Origin to exit, force-close leftovers we provably own, free the slot.
+
+        ``exited`` reports whether the task's Origin closed by itself.  When
+        ownership is ambiguous it is true once any captured PID has exited
+        (the task's own process), as in ``OriginOperations.close``.
+        """
 
         if timeout_seconds is None:
             timeout_seconds = ORIGIN_HELPER_EXIT_TIMEOUT_SECONDS
         try:
             remaining = _wait_for_owned_origin_exit(self.owned_pids, timeout_seconds=timeout_seconds)
+            exited = bool(self.owned_pids - remaining) if self.ambiguous else not remaining
             summary: dict[str, object] = {
                 "owned_pids": sorted(self.owned_pids),
                 "ownership_ambiguous": self.ambiguous,
-                "exited": not remaining,
+                "exited": exited,
             }
             if remaining:
                 summary["remaining_pids"] = sorted(remaining)
                 if self.ambiguous:
-                    summary["termination"] = "skipped: more than one Origin PID appeared during the launch"
+                    summary["termination"] = "skipped: the launch's Origin PID could not be identified uniquely"
                 else:
                     summary["termination"] = _terminate_owned_origin_processes(remaining)
+                    summary["remaining_after_termination"] = sorted(
+                        _wait_for_owned_origin_exit(remaining, timeout_seconds=ORIGIN_PROCESS_EXIT_TIMEOUT_SECONDS)
+                    )
             return summary
         finally:
             release, self._release_slot = self._release_slot, None

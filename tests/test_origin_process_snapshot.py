@@ -87,3 +87,20 @@ def test_toolhelp_snapshot_can_return_an_empty_process_list(monkeypatch):
     assert process_snapshot.windows_process_snapshot() == []
     kernel.Process32NextW.assert_not_called()
     kernel.CloseHandle.assert_called_once_with(123)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Requires the real Windows process API")
+def test_command_line_of_the_current_process_is_readable_and_missing_pids_are_none():
+    command = process_snapshot.process_command_line(os.getpid())
+    assert command and "python" in command.casefold()
+    assert process_snapshot.process_command_line(0x7FFFFFF0) is None
+
+
+def test_origin_launch_kind_reads_the_com_embedding_argument():
+    from src.origin.operations import _origin_launch_kind_from_command_line as kind
+
+    assert kind(r"D:\Origin\Origin64.exe -Embedding") == "automation"
+    assert kind(r"D:\Origin\Origin64.exe /Embedding") == "automation"
+    assert kind(r'"D:\Origin\Origin64.exe" "C:\data\embedding-test.opju"') == "desktop"
+    assert kind(r"D:\Origin\Origin64.exe") == "desktop"
+    assert kind(None) == "unknown"
