@@ -1500,13 +1500,20 @@ try {
   # process. The pipeline-wide launch mutex keeps concurrent pipeline launches
   # out of the before/after PID window, so only this script's PID is owned.
   $launchMutex = New-Object System.Threading.Mutex($false, 'Local\ResearchDataOriginPipeline.OriginLaunch')
+  $mutexAcquired = $false
   try {
-    try { [void]$launchMutex.WaitOne() } catch [System.Threading.AbandonedMutexException] { }
+    try {
+      $mutexAcquired = $launchMutex.WaitOne()
+    } catch [System.Threading.AbandonedMutexException] {
+      $mutexAcquired = $true
+    }
     $originPidsBefore = Get-OriginProcessIds
     $app = New-Object -ComObject Origin.Application
     $ownedOriginPids = @(Get-OriginProcessIdsStartedByScript $originPidsBefore)
   } finally {
-    $launchMutex.ReleaseMutex()
+    if ($mutexAcquired) {
+      $launchMutex.ReleaseMutex()
+    }
     $launchMutex.Dispose()
   }
   $app.Visible = if ($Headless) { 0 } else { 1 }
