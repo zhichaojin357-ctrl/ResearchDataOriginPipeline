@@ -109,3 +109,23 @@ def test_conformance_reference_for_fixed_products_is_the_reference_itself():
         saved_data_snapshot=None, plot_count=1, product_style={}, data_range_changed=True,
     )
     assert result is reference
+
+
+def test_mott_window_tolerates_repeated_potentials() -> None:
+    from src.core.template_numeric import _mott_best_linear_window
+
+    points = [(0.0, 1.0), (0.1, 1.1), (0.2, 2.0), (0.2, 2.0), (0.3, 3.0), (0.4, 4.0), (0.5, 5.0)]
+    window = _mott_best_linear_window(points)
+    assert window is not None and window["fit_potentials"][-1] == 0.5
+    assert _mott_best_linear_window([(0.2, 1.0), (0.2, 2.0), (0.2, 3.0), (0.2, 4.0)]) is None
+
+
+def test_mott_window_search_stays_fast_on_dense_curves() -> None:
+    import time
+
+    from src.core.template_numeric import _mott_best_linear_window
+
+    points = [(k / 96, 1e9 * max(0.0, k / 96 - 0.3) + 1e7 * (k % 3)) for k in range(96)]
+    started = time.perf_counter()
+    assert _mott_best_linear_window(points) is not None
+    assert time.perf_counter() - started < 0.5  # 0.8 s before the running-sum search

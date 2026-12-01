@@ -155,53 +155,83 @@ def _mott_best_linear_window(points: list[tuple[float, float]]) -> dict[str, obj
     rising = points[: peak + 1]
     if len(rising) < MOTT_GUIDE_MIN_POINTS:
         return None
+    # A repeated potential has no slope to its neighbour (None); it never
+    # sets the reference slope and counts as flat for the low-end skip.
     steps = [
-        (rising[index + 1][1] - rising[index][1]) / (rising[index + 1][0] - rising[index][0])
+        None
+        if rising[index + 1][0] == rising[index][0]
+        else (rising[index + 1][1] - rising[index][1]) / (rising[index + 1][0] - rising[index][0])
         for index in range(len(rising) - 1)
     ]
+    slopes = sorted(step for step in steps if step is not None)
+    if not slopes:
+        return None
     # The second-largest step, so one jump cannot inflate the reference slope.
-    steepest = sorted(steps)[-2] if len(steps) >= 2 else steps[0]
+    steepest = slopes[-2] if len(slopes) >= 2 else slopes[0]
     if steepest <= 0:
         return None
     foot = 0
-    while foot < len(steps) and steps[foot] < MOTT_GUIDE_FOOT_SLOPE_FRACTION * steepest:
+    while foot < len(steps) and (steps[foot] is None or steps[foot] < MOTT_GUIDE_FOOT_SLOPE_FRACTION * steepest):
         foot += 1
 
-    best: tuple[float, int, list[tuple[float, float]], tuple[float, float] | None, dict[str, float]] | None = None
-    candidates = []
+    # (r_squared, kept count, start, stop, dropped index or None), in the
+    # order windows and drops are tried; fits come from running sums.
+    candidates: list[tuple[float, int, int, int, int | None]] = []
     for start in range(foot, len(rising)):
-        for stop in range(start + MOTT_GUIDE_MIN_POINTS, len(rising) + 1):
-            window = rising[start:stop]
-            options: list[tuple[list[tuple[float, float]], tuple[float, float] | None]] = [(window, None)]
-            if len(window) - 1 >= MOTT_GUIDE_MIN_POINTS:
-                options.extend(
-                    (window[:drop] + window[drop + 1 :], window[drop])
-                    for drop in range(1, len(window) - 1)
-                )
-            for kept, dropped in options:
-                fit = _linear_fit([point[0] for point in kept], [point[1] for point in kept])
-                if not fit or fit["slope"] <= 0 or fit["r_squared"] < MOTT_GUIDE_R_SQUARED_GATE:
+        x0, y0 = rising[start]
+        sums = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]  # n, sx, sy, sxx, sxy, syy (relative to the window start)
+        for stop in range(start + 1, len(rising) + 1):
+            x_value, y_value = rising[stop - 1][0] - x0, rising[stop - 1][1] - y0
+            _add_fit_point(sums, x_value, y_value, 1.0)
+            if stop - start < MOTT_GUIDE_MIN_POINTS:
+                continue
+            fit = _fit_from_sums(sums)
+            if fit is not None and fit[0] > 0 and fit[2] >= MOTT_GUIDE_R_SQUARED_GATE:
+                candidates.append((fit[2], stop - start, start, stop, None))
+            if stop - start - 1 < MOTT_GUIDE_MIN_POINTS:
+                continue
+            gaps = [rising[index + 1][0] - rising[index][0] for index in range(start, stop - 1)]
+            prefix_min = list(gaps)
+            for index in range(1, len(gaps)):
+                prefix_min[index] = min(prefix_min[index - 1], gaps[index])
+            suffix_min = list(gaps)
+            for index in range(len(gaps) - 2, -1, -1):
+                suffix_min[index] = min(suffix_min[index + 1], gaps[index])
+            for drop in range(start + 1, stop - 1):
+                dx, dy = rising[drop][0] - x0, rising[drop][1] - y0
+                kept_sums = list(sums)
+                _add_fit_point(kept_sums, dx, dy, -1.0)
+                fit = _fit_from_sums(kept_sums)
+                if fit is None or fit[0] <= 0 or fit[2] < MOTT_GUIDE_R_SQUARED_GATE:
                     continue
-                if dropped is not None:
-                    residuals = [point[1] - (fit["slope"] * point[0] + fit["intercept"]) for point in kept]
-                    scatter = math.sqrt(sum(value * value for value in residuals) / len(residuals))
-                    jump = abs(dropped[1] - (fit["slope"] * dropped[0] + fit["intercept"]))
-                    step = min(kept[index + 1][0] - kept[index][0] for index in range(len(kept) - 1))
-                    if (
-                        jump < MOTT_GUIDE_JUMP_RMS_FACTOR * scatter
-                        or jump < MOTT_GUIDE_JUMP_STEP_FRACTION * fit["slope"] * step
-                    ):
-                        continue
-                candidates.append((fit["r_squared"], len(kept), kept, dropped, fit))
+                slope, intercept, r_squared, residual = fit
+                scatter = math.sqrt(max(residual, 0.0) / kept_sums[0])
+                jump = abs(dy - (slope * dx + intercept))
+                local = drop - start  # gaps[local - 1] and gaps[local] merge when it is dropped
+                step = gaps[local - 1] + gaps[local]
+                if local - 2 >= 0:
+                    step = min(step, prefix_min[local - 2])
+                if local + 1 < len(gaps):
+                    step = min(step, suffix_min[local + 1])
+                if (
+                    jump < MOTT_GUIDE_JUMP_RMS_FACTOR * scatter
+                    or jump < MOTT_GUIDE_JUMP_STEP_FRACTION * slope * step
+                ):
+                    continue
+                candidates.append((r_squared, stop - start - 1, start, stop, drop))
     if not candidates:
         return None
     top = max(candidate[0] for candidate in candidates)
-    best = max(
+    _r_squared, _count, start, stop, drop = max(
         (candidate for candidate in candidates if candidate[0] >= top - MOTT_GUIDE_R_SQUARED_TIE),
         key=lambda candidate: (candidate[1], candidate[0]),
     )
-    r_squared, _count, kept, dropped, fit = best
-    last = rising.index(kept[-1])
+    kept = [point for index, point in enumerate(rising[start:stop], start=start) if index != drop]
+    dropped = None if drop is None else rising[drop]
+    # The reported fit is the direct least-squares fit of the chosen points.
+    fit = _linear_fit([point[0] for point in kept], [point[1] for point in kept])
+    r_squared = fit["r_squared"]
+    last = stop - 1  # the last point of a window is never the dropped one
     guide_x_end = rising[min(last + 1, len(rising) - 1)][0]
     return {
         "fit_potentials": [point[0] for point in kept],
@@ -214,6 +244,32 @@ def _mott_best_linear_window(points: list[tuple[float, float]]) -> dict[str, obj
         "guide_x_end": guide_x_end,
         "kept_points": kept,
     }
+
+
+def _add_fit_point(sums: list[float], x_value: float, y_value: float, weight: float) -> None:
+    sums[0] += weight
+    sums[1] += weight * x_value
+    sums[2] += weight * y_value
+    sums[3] += weight * x_value * x_value
+    sums[4] += weight * x_value * y_value
+    sums[5] += weight * y_value * y_value
+
+
+def _fit_from_sums(sums: list[float]) -> tuple[float, float, float, float] | None:
+    """(slope, intercept, r_squared, residual sum of squares), as ``_linear_fit`` defines them."""
+    count, sx, sy, sxx, sxy, syy = sums
+    if count < 2:
+        return None
+    centered_xx = sxx - sx * sx / count
+    if centered_xx <= 0:
+        return None
+    centered_xy = sxy - sx * sy / count
+    centered_yy = syy - sy * sy / count
+    slope = centered_xy / centered_xx
+    intercept = (sy - slope * sx) / count
+    residual = centered_yy - slope * centered_xy
+    r_squared = 1.0 if centered_yy <= 0 else 1.0 - residual / centered_yy
+    return slope, intercept, r_squared, residual
 
 
 def _mott_schottky_candidate_guides(
