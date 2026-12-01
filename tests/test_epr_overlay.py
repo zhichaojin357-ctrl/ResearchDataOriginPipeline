@@ -596,3 +596,31 @@ def test_epr_overlay_report_commit_rolls_back_both_reports_when_second_install_f
 
     assert json_path.read_text(encoding="utf-8") == '{"old": true}\n'
     assert markdown_path.read_text(encoding="utf-8") == "old report\n"
+
+
+def test_report_commit_warns_instead_of_failing_when_a_rollback_file_stays_locked(tmp_path: Path) -> None:
+    out = tmp_path / "out"
+    json_path, markdown_path = out / "report.json", out / "report.md"
+    out.mkdir()
+    json_path.write_text("{}", encoding="utf-8")
+    markdown_path.write_text("old", encoding="utf-8")
+    payload = {key: "x" for key in ("reference_dir", "baseline_correction", "normalization", "smoothing", "background_subtraction", "offset_rule")}
+    payload["items"] = []
+    real_unlink = Path.unlink
+
+    def locked_rollback(self, *args, **kwargs):
+        if self.name.endswith(".epr-overlay.rollback"):
+            raise PermissionError("file in use")
+        return real_unlink(self, *args, **kwargs)
+
+    with patch.object(Path, "unlink", locked_rollback), pytest.warns(RuntimeWarning, match="rollback"):
+        epr_overlay._write_reports_atomically(tmp_path, json_path, markdown_path, payload, out, force=True)
+    assert json.loads(json_path.read_text(encoding="utf-8"))["offset_rule"] == "x"
+
+
+def test_offset_rule_text_matches_the_raised_step() -> None:
+    upper, lower = [0.0, 10.0], [0.0, 40.0]  # the lower trace reaches above the upper one's minimum
+    step = epr_overlay._offset_step([upper, lower])
+    median_range = 25.0
+    assert step == 50.0  # 0.85 * 25 = 21.25 is raised to 40 + 2.5, then rounded up to 50
+    assert step >= max(lower) - min(upper) + 0.1 * median_range

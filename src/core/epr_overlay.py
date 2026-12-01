@@ -6,6 +6,7 @@ import os
 import shutil
 import tempfile
 import uuid
+import warnings
 from dataclasses import dataclass
 from pathlib import Path
 from statistics import median
@@ -184,7 +185,11 @@ def run_epr_overlay(project_root: Path, options: EprOverlayOptions) -> int:
         "baseline_correction": "edge-region median baseline subtraction",
         "smoothing": f"moving_average_window_{options.smooth_window}" if options.smooth_window else "none by default",
         "background_subtraction": options.background or "none unless explicit dark/background mapping is supplied",
-        "offset_rule": "median peak-to-peak range * 0.85 rounded to a readable step; BC top, CWO middle, BOBC bottom",
+        "offset_rule": (
+            "median peak-to-peak range * 0.85, raised where needed so each trace's highest point stays "
+            "0.1 * median range below the lowest point of the trace above, then rounded up to a readable "
+            "step (10 up to 100, else 50); BC top, CWO middle, BOBC bottom"
+        ),
         "forbidden_claims": ["no automatic radical assignment", "no automatic mechanism claim"],
         "items": rows,
     }
