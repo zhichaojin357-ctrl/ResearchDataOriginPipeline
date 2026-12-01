@@ -374,6 +374,20 @@ def _write_template_xrd_origin_processing_plan(
     return plan
 
 
+def _xps_scaled_transform(
+    header: str, source_col: int, scale_col: int, offset: float, **extra: object
+) -> dict[str, object]:
+    """One ``normalize_with_offset`` entry of the XPS Origin processing plan."""
+    return {
+        "header": header,
+        "kind": "normalize_with_offset",
+        "source_col": source_col,
+        "scale_col": scale_col,
+        "offset": offset,
+        **extra,
+    }
+
+
 def _write_template_xps_origin_processing_plan(
     pairing: TargetPairing,
     type_root: Path,
@@ -429,24 +443,12 @@ def _write_template_xps_origin_processing_plan(
             f"{sample}_measured_raw",
             _xps_raw_series(record, "raw_intensity", point_count),
         )
-        measured_transform = {
-            "header": f"{sample}_measured",
-            "kind": "normalize_with_offset",
-            "source_col": measured_col,
-            "scale_col": measured_col,
-            "offset": offset,
-        }
+        measured_transform = _xps_scaled_transform(f"{sample}_measured", measured_col, measured_col, offset)
         envelope_values = _xps_raw_series(record, "envelope", point_count)
         envelope_transform: dict[str, object] | None = None
         if any(value is not None for value in envelope_values):
             envelope_col = add_raw_column(f"{sample}_envelope_raw", envelope_values)
-            envelope_transform = {
-                "header": f"{sample}_envelope",
-                "kind": "normalize_with_offset",
-                "source_col": envelope_col,
-                "scale_col": measured_col,
-                "offset": offset,
-            }
+            envelope_transform = _xps_scaled_transform(f"{sample}_envelope", envelope_col, measured_col, offset)
         background_values = _xps_raw_series_any(
             record,
             tuple(key for key in ("background", record.background_label, "Backgnd.", "Background") if key),
@@ -455,13 +457,7 @@ def _write_template_xps_origin_processing_plan(
         background_col = add_raw_column(f"{sample}_background_raw", background_values)
         background_transform: dict[str, object] | None = None
         if any(value is not None for value in background_values):
-            background_transform = {
-                "header": f"{sample}_background",
-                "kind": "normalize_with_offset",
-                "source_col": background_col,
-                "scale_col": measured_col,
-                "offset": offset,
-            }
+            background_transform = _xps_scaled_transform(f"{sample}_background", background_col, measured_col, offset)
         component_labels = list(record.component_labels)
         if pairing.product_key == "XPS_in_situ":
             component_labels.sort(
@@ -478,22 +474,14 @@ def _write_template_xps_origin_processing_plan(
             if not any(value is not None for value in component_values):
                 continue
             component_col = add_raw_column(f"{sample}_component_{component_index}_raw", component_values)
-            component_transform = {
-                "header": f"{sample}_component_{component_index}",
-                "kind": "normalize_with_offset",
-                "source_col": component_col,
-                "scale_col": measured_col,
-                "offset": offset,
-            }
-            baseline_transform = {
-                "header": f"{sample}_component_{component_index}_fill_baseline",
-                "kind": "normalize_with_offset",
-                "source_col": background_col,
-                "scale_col": measured_col,
-                "offset": offset,
-                "baseline_for_component_col": component_col,
-            }
-            component_transforms.append((component_transform, baseline_transform))
+            header = f"{sample}_component_{component_index}"
+            component_transforms.append((
+                _xps_scaled_transform(header, component_col, measured_col, offset),
+                _xps_scaled_transform(
+                    f"{header}_fill_baseline", background_col, measured_col, offset,
+                    baseline_for_component_col=component_col,
+                ),
+            ))
 
         if xps_component_fill_mode != "template_line_fill":
             transforms.append(measured_transform)
