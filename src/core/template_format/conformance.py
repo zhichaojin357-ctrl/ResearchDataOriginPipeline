@@ -137,6 +137,10 @@ def _verified_otpu_conformance_reference(
             numeric_fields=_DATA_DEPENDENT_LAYOUT_FIELDS,
             string_fields=string_fields,
         )
+    if product_key == "XPS_non_in_situ":
+        # The binding-energy axis is numbered (the template hides the numbers),
+        # so Origin sets the X title lower, centred under the current range.
+        return _copy_conformance_fields(reference_style, product_style, numeric_fields=("xb.x", "xb.y"))
     if product_key == "Mott-Schottky" and data_range_changed:
         # Visible current data left the reviewed axes, so the range, the
         # recentred axis titles and the legend follow the data.

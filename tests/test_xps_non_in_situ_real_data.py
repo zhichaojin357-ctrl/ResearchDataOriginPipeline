@@ -298,3 +298,96 @@ def test_xps_origin_processing_plan_sanitizes_written_source_paths(tmp_path: Pat
     assert written["source_files"] == ["external/BOBC.xlsx"]
     audit = _write_template_no_label_audit(run_root)
     assert audit["pass"] is True
+
+
+class _LabTalkRecorder:
+    def __init__(self) -> None:
+        self.commands: list[str] = []
+
+    def run_labtalk(self, command: str) -> OperationResult:
+        self.commands.append(command)
+        return OperationResult(True, "ok")
+
+
+def test_x_tick_labels_are_shown_with_the_title_centred_below_them() -> None:
+    ops = _LabTalkRecorder()
+
+    shown = xps_policies._show_xps_non_in_situ_x_tick_labels(ops, "Graph1")
+
+    assert shown == {"applied": True, "x_title_attach": 1}
+    assert ops.commands == [
+        'win -a "Graph1"; layer -s 1; '
+        "layer.x.showLabels=1; xb.x=(layer.x.from+layer.x.to)/2; xb.attach=1;"
+    ]
+
+
+def test_fixed_route_numbers_the_x_axis_even_when_the_reviewed_data_is_reused(monkeypatch, tmp_path: Path) -> None:
+    from src.core.template_format import objects_io, otpu_workbook
+
+    monkeypatch.setattr(
+        objects_io, "_uvvis_current_data_matches_reference", lambda _product, _reference: {"matches": True},
+    )
+    ops = _LabTalkRecorder()
+    product = SimpleNamespace(product_key="XPS_non_in_situ")
+
+    styled = otpu_workbook._style_verified_xps_post_plot(
+        ops, product, "Graph1", {}, None, runtime_theme=None, reference_data={},
+    )
+
+    assert styled["ok"] is True
+    assert styled["reference_annotations_preserved"] is True
+    assert styled["x_tick_labels"]["applied"] is True
+    assert any("layer.x.showLabels=1" in command for command in ops.commands)
+
+
+def test_fixed_route_stops_when_the_x_tick_labels_cannot_be_shown() -> None:
+    from src.core.template_format import otpu_workbook
+
+    class _Failing(_LabTalkRecorder):
+        def run_labtalk(self, command: str) -> OperationResult:
+            super().run_labtalk(command)
+            return OperationResult(False, "failed")
+
+    styled = otpu_workbook._style_verified_xps_post_plot(
+        _Failing(), SimpleNamespace(product_key="XPS_non_in_situ"), "Graph1", {}, None,
+        runtime_theme=None, reference_data={},
+    )
+
+    assert styled["ok"] is False
+    assert "tick labels" in styled["message"]
+
+
+def test_oth_route_numbers_the_x_axis_after_the_current_range_and_labels(monkeypatch) -> None:
+    from src.core.template_format import axis_ranges, oth_json_product_policies as policies
+
+    order: list[str] = []
+    monkeypatch.setattr(
+        axis_ranges, "_apply_xps_non_in_situ_data_axis_range",
+        lambda *_args, **_kwargs: order.append("range") or {"applied": True},
+    )
+    monkeypatch.setattr(
+        xps_policies, "_apply_adaptive_xps_non_in_situ_text_policy",
+        lambda *_args: order.append("labels") or {"applied": True},
+    )
+    ops = _LabTalkRecorder()
+    ctx = policies.PolicyContext(ops, SimpleNamespace(product_key="XPS_non_in_situ"), None, None, "Graph1", [], [], {}, {})
+
+    _axis, legend, failure = policies._xps_non_in_situ_legend(ctx, {})
+
+    assert failure is None
+    assert order == ["range", "labels"]
+    assert legend["x_tick_labels"]["applied"] is True
+    assert "layer.x.showLabels=1" in ops.commands[-1]
+
+
+def test_conformance_lets_only_the_x_title_position_follow_the_numbered_axis() -> None:
+    from src.core.template_format import conformance
+
+    reference = {"layout_values": {"xb.x": 162.0, "xb.y": -0.1, "layer.x.label.pt": 28.0, "layer.x.from": 169.0}}
+    product = {"layout_values": {"xb.x": 161.5, "xb.y": -0.3, "layer.x.label.pt": 20.0, "layer.x.from": 170.0}}
+
+    expected = conformance._verified_otpu_conformance_reference("XPS_non_in_situ", reference, product)
+
+    assert expected["layout_values"] == {
+        "xb.x": 161.5, "xb.y": -0.3, "layer.x.label.pt": 28.0, "layer.x.from": 169.0,
+    }

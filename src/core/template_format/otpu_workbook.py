@@ -793,6 +793,12 @@ def _style_verified_xps_post_plot(
             "ok": False,
             "message": f"Verified {label} OTPU runtime must not apply an OTH asset.",
         }
+    tick_labels: dict[str, object] = {}
+    if not is_in_situ:
+        shown = xps_policies._show_xps_non_in_situ_x_tick_labels(operations, graph_name)
+        if not shown.get("applied"):
+            return {"ok": False, "message": "Verified XPS non-in-situ X tick labels could not be shown."}
+        tick_labels = {"x_tick_labels": shown}
     same_data = (
         xps_policies._xps_in_situ_current_data_matches_reference(product, reference_data)
         if is_in_situ
@@ -806,6 +812,7 @@ def _style_verified_xps_post_plot(
             "format_theme_applied": False,
             "reference_annotations_preserved": True,
             "manual_check_required": True,
+            **tick_labels,
         }
     annotation_policy = (
         xps_policies._update_verified_xps_in_situ_annotations(operations, graph_name, product)
@@ -838,6 +845,7 @@ def _style_verified_xps_post_plot(
         "format_theme_applied": False,
         "reference_annotations_preserved": False,
         "manual_check_required": True,
+        **tick_labels,
     }
 
 

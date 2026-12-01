@@ -304,6 +304,20 @@ def _update_verified_xps_non_in_situ_annotations(
     )
 
 
+def _show_xps_non_in_situ_x_tick_labels(operations: object, graph_name: str) -> dict[str, object]:
+    """Number the binding-energy axis, which the reviewed template leaves blank.
+
+    Journals expect a numbered energy axis.  The template's label font and size
+    are kept; only visibility changes.  With attach=1 Origin sets the X title
+    below the numbers itself, so it is re-centred under the current range here.
+    """
+    result = operations.run_labtalk(
+        f'win -a "{quote_labtalk(graph_name)}"; layer -s 1; '
+        "layer.x.showLabels=1; xb.x=(layer.x.from+layer.x.to)/2; xb.attach=1;"
+    )
+    return {"applied": bool(getattr(result, "ok", False)), "x_title_attach": 1}
+
+
 # Reviewed XPS non-in-situ text objects and the stacked sample (0 = lower)
 # each one describes; peak labels first, so sample names avoid them.
 XPS_NON_IN_SITU_LABEL_SAMPLES = (

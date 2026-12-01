@@ -195,6 +195,10 @@ def _xps_non_in_situ_legend(ctx: PolicyContext, data_axis_policy: Policy) -> Leg
     legend_policy = xps_policies._apply_adaptive_xps_non_in_situ_text_policy(
         ctx.operations, ctx.graph_name, ctx.product, ctx.style, ctx.saved_style_snapshot, ctx.saved_data_snapshot,
     )
+    if legend_policy.get("applied"):
+        # After the range is final: the title is centred under the current axis.
+        shown = xps_policies._show_xps_non_in_situ_x_tick_labels(ctx.operations, ctx.graph_name)
+        legend_policy = {**legend_policy, "applied": bool(shown["applied"]), "x_tick_labels": shown}
     return _legend_failure(
         ctx, data_axis_policy, legend_policy, "Adaptive XPS non-in-situ current annotation/legend policy failed.",
     )
@@ -446,7 +450,7 @@ def adaptive_conformance_reference(
             ),
             product_style,
         )
-    if product_key in {"BET", "photocurrent", "UV-vis DRS", "Tauc"}:
+    if product_key in {"BET", "photocurrent", "UV-vis DRS", "Tauc", "XPS_non_in_situ"}:
         return _conformance_mod._verified_otpu_conformance_reference(
             product_key, reference_style_snapshot, product_style,
         )
