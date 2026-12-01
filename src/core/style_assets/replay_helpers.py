@@ -719,8 +719,9 @@ def _export_replay_tif_with_physical_validation(
 def _compare_replay_pngs(source_png: Path, asset_png: Path, product_dir: Path) -> dict[str, object]:
     from PIL import Image, ImageChops, ImageStat
 
-    source = Image.open(source_png).convert("RGBA")
-    asset = Image.open(asset_png).convert("RGBA")
+    with Image.open(source_png) as source_image, Image.open(asset_png) as asset_image:
+        source = source_image.convert("RGBA")
+        asset = asset_image.convert("RGBA")
     if source.size != asset.size:
         return {
             "image_size": list(source.size),

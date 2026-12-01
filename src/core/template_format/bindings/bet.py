@@ -58,7 +58,7 @@ def _prepare_verified_bet_otpu_binding(
     metadata_by_column: dict[int, dict[str, object]] = {}
     legend_entries = [str(value).strip() for value in product.legend_entries]
     source_schema = dict(contract.source_schema)
-    x_suffix = str(source_schema.get("x_header_suffix") or "")
+    y_suffix = str(source_schema.get("y_header_suffix") or "")
     for plot in contracted_plots:
         source_index = plot.source_series_index - 1
         x_index, y_index = source_pairs[source_index]
@@ -98,8 +98,8 @@ def _prepare_verified_bet_otpu_binding(
         # the instrument's "Quantity Adsorbed/Desorption" column names for its
         # first material; with other data that would leave a curve unnamed.
         fallback = str(headers[y_index])
-        if x_suffix and fallback.endswith(str(source_schema.get("y_header_suffix") or "")):
-            fallback = fallback[: -len(str(source_schema.get("y_header_suffix") or ""))]
+        if y_suffix and fallback.endswith(y_suffix):
+            fallback = fallback[: -len(y_suffix)]
         label = (
             legend_entries[source_index]
             if source_index < len(legend_entries) and legend_entries[source_index]

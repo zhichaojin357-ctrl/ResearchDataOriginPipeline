@@ -9,6 +9,7 @@ installed and restore the previous outputs.
 from __future__ import annotations
 
 import os
+import sys
 import warnings
 from collections.abc import Callable
 from pathlib import Path
@@ -166,14 +167,21 @@ def remove_safe_owned_tree_best_effort(
     *,
     output_root: Path,
     label: str,
+    committed: bool | None = None,
 ) -> None:
     """Like :func:`remove_safe_owned_tree` but only warns on failure."""
 
+    is_committed = (sys.exc_info()[0] is None) if committed is None else bool(committed)
     try:
         remove_safe_owned_tree(path, output_root=output_root)
     except Exception as exc:
+        prefix = (
+            f"{label} outputs were committed"
+            if is_committed
+            else f"{label} staging cleanup failed"
+        )
         warnings.warn(
-            f"{label} outputs were committed, but the task-owned staging "
+            f"{prefix}, but the task-owned staging "
             f"directory could not be removed safely: {path}: {exc}",
             RuntimeWarning,
             stacklevel=3,

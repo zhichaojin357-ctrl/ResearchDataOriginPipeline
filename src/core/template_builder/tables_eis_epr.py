@@ -193,7 +193,7 @@ def _build_template_eis_overlay_table(
 
     series_metadata = [
         {
-            "source_file": str(path),
+            "source_file": path.name,
             "plot_label": legend_entries[index],
             "raw_point_count": len(cleaning.raw_points),
             "cleaned_point_count": len(cleaning.cleaned_points),

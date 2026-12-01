@@ -4,6 +4,7 @@ import json
 import os
 import re
 import tempfile
+import warnings
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -564,6 +565,7 @@ def run_hplc_openlab_export(project_root: Path, options: HplcOpenLabExportOption
 
     dirs = _StageDirs()
     preserve_stage_for_recovery = False
+    committed = False
     try:
         stage_payload_root, staged_builder_copy = _create_stage_dirs(plan, dirs)
         stage_root = dirs.stage_root
@@ -593,16 +595,23 @@ def run_hplc_openlab_export(project_root: Path, options: HplcOpenLabExportOption
             stage_payload_root,
             dataset,
         )
+        committed = True
     except _HplcRollbackError:
         preserve_stage_for_recovery = True
         raise
     finally:
-        if dirs.builder_run_dir is not None:
-            _remove_safe_owned_tree(dirs.builder_run_dir, output_root=output_root)
-        if dirs.vendor_root is not None:
-            _remove_safe_owned_tree(dirs.vendor_root, output_root=output_root)
-        if dirs.stage_root is not None and not preserve_stage_for_recovery:
-            _remove_safe_owned_tree(dirs.stage_root, output_root=output_root)
+        cleanup_targets = (
+            dirs.builder_run_dir,
+            dirs.vendor_root,
+            None if preserve_stage_for_recovery else dirs.stage_root,
+        )
+        for cleanup_path in cleanup_targets:
+            if cleanup_path is not None:
+                _remove_safe_hplc_tree_best_effort(
+                    cleanup_path,
+                    output_root=output_root,
+                    committed=committed,
+                )
 
     return {
         "workbook": plan.workbook_path,
@@ -616,6 +625,27 @@ def run_hplc_openlab_export(project_root: Path, options: HplcOpenLabExportOption
         "vendor_log": plan.vendor_log_path,
         "summary": dataset["summary"],
     }
+
+
+def _remove_safe_hplc_tree_best_effort(
+    path: Path,
+    *,
+    output_root: Path,
+    committed: bool,
+) -> None:
+    try:
+        _remove_safe_owned_tree(path, output_root=output_root)
+    except Exception as exc:
+        prefix = (
+            "OpenLab HPLC outputs were committed"
+            if committed
+            else "OpenLab HPLC staging cleanup failed"
+        )
+        warnings.warn(
+            f"{prefix}, but the task-owned directory could not be removed safely: {path}: {exc}",
+            RuntimeWarning,
+            stacklevel=3,
+        )
 
 
 def _check_hplc_commit_inputs(
