@@ -484,6 +484,36 @@ def _route_explicit_otpu(ctx: _StyleRouteContext) -> tuple[dict[str, object], ob
     )
 
 
+def _adaptive_binding_blocked(
+    ctx: _StyleRouteContext,
+    **flags: bool,
+) -> tuple[dict[str, object], None] | None:
+    """Block an adaptive selection whose contract or current CSV binding is invalid."""
+    if ctx.contract is None:
+        return ctx.blocked(
+            "adaptive_binding_contract_invalid",
+            ctx.contract_error,
+            contract_series_count=0,
+            asset=ctx.adaptive.asset,
+            **flags,
+        )
+    source_validation = otpu_binding._strict_adaptive_source_validation(
+        ctx.contract,
+        ctx.headers,
+        ctx.rows,
+        ctx.source_pairs(),
+    )
+    if not bool(source_validation.get("ok")):
+        return ctx.blocked(
+            "adaptive_source_binding_invalid",
+            str(source_validation.get("message") or "Adaptive CSV binding is invalid."),
+            contract_series_count=ctx.contract_count,
+            asset=ctx.adaptive.asset,
+            **flags,
+        )
+    return None
+
+
 def _route_explicit_oth_json(ctx: _StyleRouteContext) -> tuple[dict[str, object], object | None]:
     if not ctx.bi4f_scope:
         return ctx.blocked(
@@ -505,31 +535,9 @@ def _route_explicit_oth_json(ctx: _StyleRouteContext) -> tuple[dict[str, object]
             asset=ctx.adaptive.asset,
             candidate_assets_allowed=True,
         )
-    if ctx.contract is None:
-        return ctx.blocked(
-            "adaptive_binding_contract_invalid",
-            ctx.contract_error,
-            contract_series_count=0,
-            asset=ctx.adaptive.asset,
-            candidate_assets_allowed=True,
-        )
-    explicit_source_validation = otpu_binding._strict_adaptive_source_validation(
-        ctx.contract,
-        ctx.headers,
-        ctx.rows,
-        ctx.source_pairs(),
-    )
-    if not bool(explicit_source_validation.get("ok")):
-        return ctx.blocked(
-            "adaptive_source_binding_invalid",
-            str(
-                explicit_source_validation.get("message")
-                or "Adaptive CSV binding is invalid."
-            ),
-            contract_series_count=ctx.contract_count,
-            asset=ctx.adaptive.asset,
-            candidate_assets_allowed=True,
-        )
+    blocked = _adaptive_binding_blocked(ctx, candidate_assets_allowed=True)
+    if blocked is not None:
+        return blocked
     return (
         ctx.decision(
             selected_mode="oth-json",
@@ -555,6 +563,9 @@ def _route_auto_without_fixed_otpu(
                 contract_series_count=ctx.contract_count,
                 asset=ctx.adaptive.asset,
             )
+        blocked = _adaptive_binding_blocked(ctx)
+        if blocked is not None:
+            return blocked
         return (
             ctx.decision(
                 selected_mode="oth-json",

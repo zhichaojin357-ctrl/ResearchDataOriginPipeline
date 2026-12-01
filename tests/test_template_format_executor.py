@@ -7497,6 +7497,29 @@ def test_explicit_oth_json_blocks_unpaired_numeric_source(tmp_path: Path, monkey
     assert decision["automatic_error_fallback"] is False
 
 
+@pytest.mark.parametrize(
+    "csv_text",
+    ["A_wavenumber_cm-1,A_transmittance\n1000,1\n", "A_wavenumber_cm-1,A_transmittance\n1000,\n900,1\n"],
+)
+def test_auto_mode_without_fixed_otpu_validates_the_adaptive_binding(tmp_path: Path, monkeypatch, csv_text: str) -> None:
+    processed = tmp_path / "ftir.csv"
+    processed.write_text(csv_text, encoding="utf-8")
+    product = _dual_mode_ftir_product(tmp_path, processed, ["A"])
+    _exact, adaptive = _dual_mode_assets(tmp_path)
+    monkeypatch.setattr("src.origin.style_registry.resolve_origin_runtime_style_asset", lambda *_a, **_k: None)
+    monkeypatch.setattr("src.origin.style_registry.resolve_origin_adaptive_style_asset", lambda *_a, **_k: adaptive)
+
+    decision, selected = _resolve_origin_style_execution_route(tmp_path, product, requested_mode="auto")
+
+    if ",\n" in csv_text:
+        # An unpaired numeric value is refused in auto mode just as in explicit OTH+JSON mode.
+        assert selected is None
+        assert decision["reason_code"] == "adaptive_source_binding_invalid"
+    else:
+        assert selected is adaptive
+        assert decision["reason_code"] == "accepted_adaptive_asset_without_fixed_otpu"
+
+
 def test_adaptive_eis_legend_uses_all_current_series_not_fixed_visible_slots(tmp_path: Path, monkeypatch) -> None:
     native = {}
     _mock_native_legend(monkeypatch, native)
