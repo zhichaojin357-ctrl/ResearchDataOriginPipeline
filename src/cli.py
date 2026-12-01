@@ -193,7 +193,7 @@ def _add_origin_style_asset_replay_parser(subparsers: argparse._SubParsersAction
         "origin-style-asset-replay",
         help=(
             "diagnostic style replay; supports explicit fresh-project same-data OTPU validation "
-            "but never promotes an asset or substitutes for manual preview"
+            "but never promotes an asset"
         ),
     )
     origin_style_replay.add_argument("--template-plan", type=Path, required=True, help="JSON plan with template OPJU items")
