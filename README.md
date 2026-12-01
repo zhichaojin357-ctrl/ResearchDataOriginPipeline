@@ -12,7 +12,7 @@ Formal entrypoints are `run.py` and `src/cli.py`. Helper scripts under `scripts/
 - Output labels and Origin-facing workbook metadata must not contain Codex names, full local paths, or comments copied from source files.
 - SEM, TEM, NMR, MS, and kinetics/reference folders are scan-only unless an explicit processor is added and tested.
 - No PPT or kinetics processor is part of this project.
-- High-risk scientific claims require manual review; the code must not infer mechanisms, valence, radical identity, or charge-transfer direction automatically. XRD may search the configured local Jade/PDF card database and emit manual-review reference-card candidate rankings with card IDs, matched peaks, alternatives, and candidate confidence; it does not confirm phase identity.
+- High-risk scientific claims are never generated; the code must not infer mechanisms, valence, radical identity, or charge-transfer direction automatically. XRD may search the configured local Jade/PDF card database and emit reference-card candidate rankings with card IDs, matched peaks, alternatives, and candidate confidence; it does not confirm phase identity.
 
 ## Main Commands
 
@@ -33,7 +33,7 @@ python run.py validate
 ```
 
 `xrd-analyze` is data-only: it writes processed CSV, `metadata.json`, and
-manual-review card candidates without launching Origin or creating plots.
+reference-card candidates without launching Origin or creating plots.
 Binary vendor `.raw` is not decoded by this command; use an instrument-exported
 TXT/CSV/XY/XLSX table. `--full-library-screen` is composition-blind exploratory
 screening, not an automatic phase-identification result.

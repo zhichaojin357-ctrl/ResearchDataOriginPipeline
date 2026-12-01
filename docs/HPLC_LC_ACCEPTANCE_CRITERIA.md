@@ -61,7 +61,6 @@ Allowed behavior:
 
 - Fit a candidate linear calibration.
 - Record candidate slope, intercept, and R squared.
-- Mark the candidate as requiring manual check.
 - Preserve analyte or manual-mapping provenance.
 
 Forbidden behavior:
@@ -91,7 +90,7 @@ If any required input is missing:
 If exported columns do not clearly identify chromatogram, peak table, or calibration data:
 
 - Do not generate a plot candidate.
-- Mark the table for manual review.
+- Mark the table `ambiguous_table`; do not plot or quantify it.
 - Record missing fields.
 - Do not guess a mode from generic numeric columns.
 
@@ -108,7 +107,7 @@ Allowed behavior:
 - Read only successful OpenLab `.rx` integration rows as target-peak measurements; the project does not implement or retain a native peak-integration fallback.
 - In default mode, record missing, unreadable, failed, or `NoMethodProvided` vendor results as unavailable and prohibit automatic quantification. In explicit vendor mode, derive a checksum-valid single-injection ACAML only in staging and require Agilent's Processing Server to produce a new `.rx` with the selected complete PMX.
 - Preserve sample, vial, method, detector, wavelength, point-count, source hash, and result-set provenance.
-- Write one data-only analysis workbook with exactly seven sheets: `样品结果`, `峰明细`, `数据处理记录`, `排除数据`, `重打分组明细`, `待人工复核`, and `分析参数`.
+- Write one data-only analysis workbook with exactly six sheets: `样品结果`, `峰明细`, `数据处理记录`, `排除数据`, `重打分组明细`, and `分析参数`.
 - Keep one row per final sample in `样品结果`; retain every injection/rerun/exclusion decision in the audit sheets instead of duplicating final samples.
 - Keep one row per final sample in `峰明细`; for each configured component, place peak ordinal immediately before peak time and peak area.
 - Represent acquisition/processing method as one user-facing `方法` column while retaining source provenance in the processed audit dataset.
@@ -143,7 +142,7 @@ Scientific boundary:
 - OpenLab peak rows are integration measurements, not chemical identities.
 - A configured RT window is a candidate user mapping and must not be promoted to product identity without the user's supporting evidence.
 - Calibration, analyte-role mapping, response factors, dilution/volume rules, and explicit formulas are required before candidate concentration, conversion, selectivity, yield, or recovery values can be calculated.
-- Derived values are not clamped to `0–100%`; unusual values are preserved and flagged for manual review.
+- Derived values are not clamped to `0–100%`; unusual values are preserved and flagged as anomalies.
 - Instrument telemetry channels are excluded from this Excel workflow unless a separate request defines their scope.
 
 ## Output Contract
@@ -152,4 +151,4 @@ Scientific boundary:
 - Formal outputs stay under an explicit external output root and never inside the raw-data tree.
 - The OpenLab raw workflow normally produces the seven-sheet data workbook and no Origin, OPJU, chart, or scientific figure. Absence of a plot is expected, not a fallback or incomplete success.
 - Workbook previews are verification artifacts only and are not scientific plots.
-- All peak identities and derived chemistry remain manual-review records until supported by user-supplied evidence.
+- All peak identities and derived chemistry remain candidates until supported by user-supplied evidence.

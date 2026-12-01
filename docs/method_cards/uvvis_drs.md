@@ -22,13 +22,13 @@
 - Kubelka-Munk transform from explicit reflectance data.
 - Photon energy conversion.
 - Tauc ordinate candidate for configured transition type.
-- Candidate linear ranges and `Eg_candidate`, flagged for manual review.
+- Candidate linear ranges and `Eg_candidate` (candidates only).
 
 ## Recommended Origin Plot Type
 - Line plot: reflectance/absorbance or `F(R)` versus wavelength.
 - Tauc plot: transformed ordinate versus photon energy.
 
-## Manual Checks Required
+## Not Verified by the Program
 - Confirm whether input is reflectance, absorbance, or already transformed.
 - Confirm transition type used for Tauc plot.
 - Confirm selected linear region and bandgap candidate.
@@ -43,7 +43,7 @@
 - `dataset_id`, `data_type`, `source_files`
 - `processor_name`, `processing_status`, `plot_type`
 - `origin_template_used`, `origin_file`, `figure_tif`, `processed_data`
-- `manual_check_required`, `manual_check_items`, `forbidden_claims`
+- `forbidden_claims`
 - `warnings`, `parameters`, `key_results`, `confidence_level`
 - Extra recommended fields: `input_signal_type`, `tauc_transition_type`, `linear_region_candidates`, `Eg_candidate_eV`
 
@@ -157,4 +157,4 @@ line colors/dash styles are read back after save/reopen. For example, BOB may
 use yellow, BVO pink, and BV-7.5% pink dashed, retaining linked native legends.
 
 ## Risk Level
-- High. Calculation candidates are allowed; final `Eg` and mechanism require manual review.
+- High. Calculation candidates are allowed; final `Eg` and mechanism are not generated.

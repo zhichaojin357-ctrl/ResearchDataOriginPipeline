@@ -4,7 +4,7 @@
 - `.csv`, `.txt`, `.xlsx`, `.xls`, `.dat`
 - Exported EPR/ESR spectra with magnetic field and intensity columns.
 - JEOL JES-FA/JES-X3 `cAcqu` raw files with no extension when the binary header is verified.
-- Bruker/native `.dta` and generic `.spc` files are inventory/manual-review inputs only until a format-specific reader is implemented; the table processor must not guess-decode them.
+- Bruker/native `.dta` and generic `.spc` files are inventory-only inputs until a format-specific reader is implemented; the table processor must not guess-decode them.
 
 ## Automatic Recognition Signals
 - Folder/name keywords: `EPR`, `ESR`, `spin trap`.
@@ -46,7 +46,7 @@
 - For EPR overlays, keep the Y-axis title and axis line, but hide Y-axis tick marks and numeric tick labels.
 - Prefer direct material/condition labels at the curve tails instead of a boxed legend.
 
-## Manual Checks Required
+## Not Verified by the Program
 - Confirm field unit and microwave frequency.
 - Confirm baseline correction and smoothing are scientifically acceptable.
 - Confirm spin-trap identity and blank/control comparison.
@@ -61,7 +61,7 @@
 - `dataset_id`, `data_type`, `subtype`, `source_files`, `source_hash`
 - `processor_name`, `processing_status`, `plot_type`
 - `origin_template_used`, `origin_file`, `figure_tif`, `processed_data`
-- `manual_check_required`, `manual_check_items`, `forbidden_claims`
+- `forbidden_claims`
 - `warnings`, `parameters`, `key_results`, `confidence_level`
 - Extra recommended fields: `field_unit`, `microwave_frequency_GHz`, `spin_trap`, `baseline_method`
 

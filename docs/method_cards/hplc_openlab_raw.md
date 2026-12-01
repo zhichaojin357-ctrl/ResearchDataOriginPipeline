@@ -76,17 +76,16 @@ An `.rx` processing state of `NoMethodProvided` does not mean that the `.dx` sig
 
 When `--vendor-reprocess` is selected, the previous state is historical input only: the copied injection must be reprocessed by Agilent with the selected complete PMX, and the newly generated `.rx` is labelled `agilent_processing_server_reprocessed_rx`. It is never mislabeled as a stored historical result.
 
-## Seven-Sheet Excel Contract
+## Six-Sheet Excel Contract
 
-The formal result is one compact analysis workbook with exactly these seven worksheets:
+The formal result is one compact analysis workbook with exactly these six worksheets:
 
-1. `样品结果`: one row per final sample after wash/pre-reaction exclusion and rerun resolution; contains batch/result-set/sample/method provenance, selected target RT/area, candidate concentrations and reaction metrics, quality status, and review reasons.
+1. `样品结果`: one row per final sample after wash/pre-reaction exclusion and rerun resolution; contains batch/result-set/sample/method provenance, selected target RT/area, candidate concentrations and reaction metrics, quality status, and anomaly reasons.
 2. `峰明细`: one row per final sample. Each of the three configured components uses the adjacent column order `峰序号 → 出峰时间 → 峰面积`, followed by quality and sample/method provenance.
 3. `数据处理记录`: normalization, classification, target matching, calibration, rerun selection, and calculation decisions.
 4. `排除数据`: wash, pre-reaction, superseded rerun, abnormal, or otherwise excluded records and explicit reasons.
 5. `重打分组明细`: every member of each rerun group, evidence, quality comparison, final-use flag, and selection method.
-6. `待人工复核`: unresolved quality, unavailable vendor results, ambiguous RT, unusual calculation, and other review items.
-7. `分析参数`: decoder/vendor-integration provenance, target RT windows, calibration equations, dilution factor, thresholds, date/light rules, and scientific-boundary statements.
+6. `分析参数`: decoder/vendor-integration provenance, target RT windows, calibration equations, dilution factor, thresholds, date/light rules, and scientific-boundary statements.
 
 The user-facing workbook uses one `采集方法` column because acquisition and processing method names represent the same method in this workflow. Workbook body rows are white with explicit thin gray borders and no alternating-row color fill. Raw signal points stay in the processed audit dataset rather than being crowded into Excel.
 
@@ -103,7 +102,7 @@ No chart sheet, Origin project, OPJU, TIF, PNG scientific figure, or other plot 
 - Any in-scope decode failure aborts the export instead of producing a partial workbook.
 - In default mode, missing `.rx` data and `NoMethodProvided` are recorded as unavailable vendor results and prohibit automatic quantification.
 - In `--vendor-reprocess` mode, every selected injection must complete Agilent processing and produce a readable `.rx`; bridge, checksum, PMX, load, processing, timeout, or output failures abort the package.
-- An invalid/short raw signal or failed required quality gate is recorded for manual review; successful vendor peak rows do not erase raw-signal quality evidence.
+- An invalid/short raw signal or failed required quality gate is recorded in the processing log and not quantified; successful vendor peak rows do not erase raw-signal quality evidence.
 - Workbook inspection searches for formula errors and every sheet in every generated workbook is rendered to a preview for visual QA.
 - Successful workbook verification requires the exact seven-sheet contract above.
 
@@ -112,7 +111,7 @@ No chart sheet, Origin project, OPJU, TIF, PNG scientific figure, or other plot 
 - Vendor peak integration is not chemical identification.
 - Target-window labels are user-configured candidate mappings; peak names and retention times alone are not proof of substrate or product identity.
 - Concentration, conversion, selectivity, yield, and recovery are calculated only when the user-supplied calibration, dilution, formula, and analyte-role mapping are complete. They remain candidate results requiring review and are never clamped to an expected range.
-- All peak identities and derived chemistry remain `manual_check_required`.
+- All peak identities and derived chemistry remain candidates.
 
 ## Registry Contract
 

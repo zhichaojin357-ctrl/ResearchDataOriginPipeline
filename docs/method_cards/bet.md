@@ -34,7 +34,7 @@
 - `F:\课题\LL\检测\BET` contains local OPJU exemplars. The BET target page is the multi-branch adsorption/desorption isotherm equivalent to the exported `Graph5`: relative pressure on X, quantity adsorbed on Y, line+symbol branches, visible numeric X/Y ticks, and explicit branch/sample legend rows.
 - Exemplar pages using row number as X, or pages that only visualize report metrics, are treated as intermediate/error pages and must not drive automatic plotting.
 
-## Manual Checks Required
+## Not Verified by the Program
 - Confirm BET fitting range and correlation quality in source report.
 - Confirm units and STP conventions.
 - Confirm whether hysteresis interpretation is appropriate.
@@ -50,7 +50,7 @@
 - `dataset_id`, `data_type`, `subtype`, `source_files`, `source_hash`
 - `processor_name`, `processing_status`, `plot_type`
 - `origin_template_used`, `origin_file`, `figure_tif`, `processed_data`
-- `manual_check_required`, `manual_check_items`, `forbidden_claims`
+- `forbidden_claims`
 - `warnings`, `parameters`, `key_results`, `confidence_level`
 - Extra recommended fields: `adsorbate`, `temperature_K`, `degassing_condition`, `surface_area_source`
 

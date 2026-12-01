@@ -27,7 +27,7 @@
 - Line plot: current-time.
 - Multi-sample overlay or stacked line plot when multiple samples are present.
 
-## Manual Checks Required
+## Not Verified by the Program
 - Confirm light on/off timing and cycle segmentation.
 - Confirm electrode area before any current-density calculation.
 - Confirm baseline drift and noisy segments.
@@ -42,7 +42,7 @@
 - `dataset_id`, `data_type`, `subtype`, `source_files`, `source_hash`
 - `processor_name`, `processing_status`, `plot_type`
 - `origin_template_used`, `origin_file`, `figure_tif`, `processed_data`
-- `manual_check_required`, `manual_check_items`, `forbidden_claims`
+- `forbidden_claims`
 - `warnings`, `parameters`, `key_results`, `confidence_level`
 - Extra recommended fields: `current_unit`, `time_unit`, `light_cycle_source`, `electrode_area_cm2`
 

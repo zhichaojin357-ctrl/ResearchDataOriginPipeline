@@ -27,7 +27,7 @@
 - Line plot: intensity versus wavelength.
 - Multi-sample overlay line plot.
 
-## Manual Checks Required
+## Not Verified by the Program
 - Confirm excitation wavelength and slit/settings.
 - Confirm normalization method.
 - Confirm background subtraction.
@@ -42,7 +42,7 @@
 - `dataset_id`, `data_type`, `subtype`, `source_files`, `source_hash`
 - `processor_name`, `processing_status`, `plot_type`
 - `origin_template_used`, `origin_file`, `figure_tif`, `processed_data`
-- `manual_check_required`, `manual_check_items`, `forbidden_claims`
+- `forbidden_claims`
 - `warnings`, `parameters`, `key_results`, `confidence_level`
 - Extra recommended fields: `excitation_wavelength_nm`, `normalization`, `integration_ranges`
 

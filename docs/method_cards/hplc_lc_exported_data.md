@@ -7,7 +7,7 @@ This method card covers exported HPLC/LC tabular data only:
 - chromatogram exports;
 - peak table exports;
 - calibration or standard-curve exports;
-- ambiguous exported tables that require manual review.
+- ambiguous exported tables (kept, but not plotted or quantified).
 
 Raw vendor directories and raw mass-spectrometry files are out of scope.
 
@@ -56,7 +56,7 @@ The processor may emit candidate-level records only:
 - `lc_calibration_candidate`;
 - `lc_quantification_boundary`;
 - `lc_missing_fields`;
-- manual-review warnings and metadata provenance.
+- warnings and metadata provenance.
 
 The processor must not emit final scientific conclusions.
 
@@ -80,14 +80,13 @@ Calibration candidate:
 
 - fit a linear candidate when concentration and response are present;
 - record slope, intercept, R squared, point count, analyte, and fit method;
-- plot intent: `calibration_curve`;
-- mark manual check required.
+- plot intent: `calibration_curve`.
 
 Ambiguous exported table:
 
-- processing status: `manual_review`;
+- processing status: `ambiguous_table`;
 - plot intent: no candidate;
-- record missing fields and manual-review reason.
+- record missing fields and the reason.
 
 ## Quantification Boundary
 
@@ -99,9 +98,9 @@ Conversion, selectivity, yield, and final concentration are blocked unless all r
 - dilution, volume, concentration, and response-factor rules;
 - explicit user-provided manual mapping where needed.
 
-Without those inputs, the processor may preserve the table and emit candidate metadata only. It must record `requires_manual_calibration` or an equivalent manual-review boundary.
+Without those inputs, the processor may preserve the table and emit candidate metadata only. It must record `requires_manual_calibration` as the quantification boundary.
 
-## Manual Checks Required
+## Not Verified by the Program
 
 - Confirm source file is an exported table, not a raw vendor directory.
 - Confirm detector, wavelength, units, and integration settings.

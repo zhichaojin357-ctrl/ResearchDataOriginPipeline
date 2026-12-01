@@ -2,7 +2,7 @@
 
 This matrix records the current supported behavior of the maintained pipeline. Fresh counts must be regenerated with the formal `triage` and `validate` commands before making a release decision.
 
-| data_type | automated processing | Origin product | required manual checks |
+| data_type | automated processing | Origin product | interpretation boundary |
 |---|---|---|---|
 | XRD | reviewed/manual only for real files | supported through template-backed products and the XRD overlay command | no automatic phase, crystal-plane, or reference-card assignment |
 | XPS | reviewed/manual only for raw spectra and fitted exports | supported for in-situ and non-in-situ template-backed products | no automatic valence, electron-transfer, or heterojunction-mechanism conclusion |
@@ -19,7 +19,7 @@ This matrix records the current supported behavior of the maintained pipeline. F
 | HPLC/LC exported data | supported for exported chromatograms, peak tables, and calibration products | supported for calibration products through the Origin script/module path | confirm standards, units, and regression choice |
 | HPLC/LC OpenLab raw data | supported through `run.py hplc-openlab-export` for `.rslt/.dx/.rx` detector signals and vendor peak results | none in the raw-to-Excel workflow | confirm acquisition cutoff, detector/wavelength, integration boundaries, standards, and analyte mapping |
 | reaction_condition_screening | supported when a clear categorical-condition/numeric-response table exists | supported through the generic Origin processor path | confirm condition semantics manually |
-| SEM/TEM/NMR/MS | scan-only unless a maintained processor is added | no automatic Origin product | keep as metadata/manual-review records |
+| SEM/TEM/NMR/MS | scan-only unless a maintained processor is added | no automatic Origin product | keep as scan-only metadata records |
 | reference_literature | scan-only | no automatic Origin product | never process as experimental kinetic data |
 
 ## Regeneration Commands

@@ -28,7 +28,7 @@
 - Line plot for time series or ordered parameter sweeps.
 - Grouped bar chart when multiple metrics are present.
 
-## Manual Checks Required
+## Not Verified by the Program
 - Confirm formula and basis for conversion, selectivity, yield, or rate.
 - Confirm replicate handling and error bars.
 - Confirm whether the chosen metric defines "best".
@@ -43,7 +43,7 @@
 - `dataset_id`, `data_type`, `subtype`, `source_files`, `source_hash`
 - `processor_name`, `processing_status`, `plot_type`
 - `origin_template_used`, `origin_file`, `figure_tif`, `processed_data`
-- `manual_check_required`, `manual_check_items`, `forbidden_claims`
+- `forbidden_claims`
 - `warnings`, `parameters`, `key_results`, `confidence_level`
 - Extra recommended fields: `condition_columns`, `metric_columns`, `replicate_columns`, `best_candidate_rule`
 
@@ -52,4 +52,4 @@
 - Planned processor: `condition_screening_processor`.
 
 ## Risk Level
-- Medium-high. Ranking candidates are allowed; final optimization claims require manual review.
+- Medium-high. Ranking candidates are allowed; final optimization claims are not generated.

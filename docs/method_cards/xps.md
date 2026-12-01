@@ -27,7 +27,7 @@
 - Line plot: intensity versus binding energy with reversed x-axis.
 - Multi-line plot for raw, background, envelope, and component peaks.
 
-## Manual Checks Required
+## Not Verified by the Program
 - Confirm charge correction reference.
 - Confirm background model and fitting constraints.
 - Confirm all peak assignments and component counts.
@@ -43,7 +43,7 @@
 - `dataset_id`, `data_type`, `subtype`, `source_files`, `source_hash`
 - `processor_name`, `processing_status`, `plot_type`
 - `origin_template_used`, `origin_file`, `figure_tif`, `processed_data`
-- `manual_check_required`, `manual_check_items`, `forbidden_claims`
+- `forbidden_claims`
 - `warnings`, `parameters`, `key_results`, `confidence_level`
 - Extra recommended fields: `energy_reference`, `background_model`, `fit_source`, `x_axis_reversed`
 
@@ -52,4 +52,4 @@
 - Planned processor: `xps_processor`.
 
 ## Risk Level
-- High. XPS plotting is allowed; interpretation and assignments require manual review.
+- High. XPS plotting is allowed; interpretation and assignments are not generated.

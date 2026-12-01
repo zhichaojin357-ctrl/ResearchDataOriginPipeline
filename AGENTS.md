@@ -33,8 +33,8 @@
 
 正式链路包括：
 
-- 扫描、分类、triage、自动队列和人工审核队列。
-- 支持数据的表格读取、规范化处理、`metadata.json`、报告和人工检查项。
+- 扫描、分类、triage 和自动队列。
+- 支持数据的表格读取、规范化处理、`metadata.json` 和报告。
 - OriginPro 作图、`.opju` 保存、原生 600 dpi `.tif` 导出和 PNG 预览。
 - XPS、XRD、EPR 等专用产品流程。
 - JEOL JES-FA/JES-X3 `cAcqu` EPR 原始数据解码。
@@ -57,10 +57,10 @@ run.py -> src/cli.py -> src/core / src/processors / src/origin
 但用户明确指定单一数据类型时，不得为了走通用入口而强制执行全库识别。每次任务按当前代码动态确定模块：
 
 1. 从 `config/processor_registry.yaml` 读取该类型的 `supported_in_pipeline`、`selected_processor`、`special_handling` 和方法卡。
-2. 从 `src/processors/profiles.py` 核对 processor、manual check 和 forbidden claims。
+2. 从 `src/processors/profiles.py` 核对 processor 和 forbidden claims。
 3. 普通表格类型使用现有 `src.processors.base.process_table_dataset`；它通过 `src/core/table_reader.py`、`src/processors/calculations/`、`src/processors/eis.py` 和 `src/adapters/` 完成当前类型的读取与计算。
 4. `special_handling` 指向 dedicated workflow，或用户要求专用多文件产品时，直接使用当前 `src/cli.py` / `docs/PROJECT_INDEX.md` 登记的既有专用 core API 或正式子命令。
-5. `src/origin/type_mimic/` 只定义作图风格与人工检查策略，不是数据 reader 或 processor，不得用于代替数据分析模块。
+5. `src/origin/type_mimic/` 只定义作图风格与科学结论边界，不是数据 reader 或 processor，不得用于代替数据分析模块。
 
 以当前 `python run.py --help`、`src/cli.py`、processor registry 和 `docs/PROJECT_INDEX.md` 为入口事实来源。本文件不维护可能随版本变化的完整命令或数据类型白名单。
 
@@ -84,7 +84,7 @@ run.py -> src/cli.py -> src/core / src/processors / src/origin
 - 用户要求识别、盘点或分类未知数据。
 - 输入目录确实包含多种类型，且用户要求批量处理。
 - 文件类型未说明，无法通过目标 reader 的局部结构检查安全确定。
-- `MANUAL_REVIEW`、ambiguous 或批量授权需要正式队列留痕。
+- 批量处理需要正式队列留痕；`AMBIGUOUS` 文件不进入处理队列。
 
 即使在混合流程中，也采用小批量和先数据后作图；队列只包含当前任务批准的文件，不扩大到无关目录。
 
@@ -94,7 +94,7 @@ run.py -> src/cli.py -> src/core / src/processors / src/origin
 
 - 用户只说数据处理、数据分析、读取、转换、提取、候选计算、拟合候选或导出表格，且没有明确要求作图时，默认执行完整的数据处理流程但不启动 Origin。
 - 普通表格 processor 使用 `no_origin=True`；专用模块使用其当前数据产出的非 Origin 模式，例如 `with_origin=False`。不要把只生成计划、不生成 processed data 的 dry-run 冒充数据处理完成。
-- 纯数据任务仍必须生成该流程要求的 processed data、`metadata.json`、报告、来源追踪、candidate 结果和 `manual_check_required`；不得创建空 OPJU、占位 TIF/PNG 或伪造作图成功状态。
+- 纯数据任务仍必须生成该流程要求的 processed data、`metadata.json`、报告、来源追踪和 candidate 结果；不得创建空 OPJU、占位 TIF/PNG 或伪造作图成功状态。
 - 纯数据任务不得运行 `origin-test`、Origin style harvest/replay、模板回放或其他会启动 Origin 的命令。
 - 只有用户明确要求作图、OPJU、TIF、PNG 或 Origin 产品时，才在数据结果核对后对该数据类型运行 Origin 路径；不得顺带绘制其他类型。
 - 用户后续再要求作图时，复用已核对的 processed data 和 metadata，不重新扫描或处理无关原始数据。
@@ -126,7 +126,7 @@ run.py -> src/cli.py -> src/core / src/processors / src/origin
 
 ## 6. 科学结论边界
 
-以 `config/claim_policy.yaml` 为正式规则。程序输出可追溯数据、候选值和人工检查材料，不自动形成高风险科学定论。
+以 `config/claim_policy.yaml` 为正式规则。程序输出可追溯数据和候选值，不自动形成高风险科学定论。
 
 不得自动证明或定论：
 
@@ -140,9 +140,9 @@ run.py -> src/cli.py -> src/core / src/processors / src/origin
 - HPLC 转化率、选择性、收率或峰身份，除非用户提供完整标准、公式和审核依据。
 - 仅由光电流升高、PL 降低、EIS 圆弧变化或 Mott-Schottky 截距推出的机理结论。
 
-高风险结果必须进入 `manual_check_required`。峰位、拟合区间、Eg、平带电位、g 值和积分面积等默认标为 candidate。
+程序不输出高风险结论。峰位、拟合区间、Eg、平带电位、g 值和积分面积等默认标为 candidate。
 
-XRD 可使用已配置的本地 Jade/PDF 卡库输出自动物相匹配，但必须记录数据库、卡号、匹配峰、备选相和置信度；单相、无杂质、定量相含量和晶面归属仍需额外证据与人工审核。
+XRD 可使用已配置的本地 Jade/PDF 卡库输出自动物相匹配，但必须记录数据库、卡号、匹配峰、备选相和置信度；单相、无杂质、定量相含量和晶面归属仍需额外证据，程序不作结论。
 
 ## 7. Origin 运行与作图非回归
 
@@ -279,7 +279,7 @@ Origin 运行规则：
 - 在纯数据分析任务中启动 Origin、生成占位图形，或把 dry-run 计划冒充处理结果。
 - 创建 kinetics processor，或把“动力学”文献当实验动力学数据处理。
 - 修改原始数据、用户模板或锁定结果包。
-- 未经审核批量处理 `MANUAL_REVIEW` 或 ambiguous 文件。
+- 绕过 triage 批量处理 `AMBIGUOUS` 文件。
 - 自动生成高风险科学定论。
 - 用一次性脚本或手工整理产物冒充正式项目结果。
 - 为通过测试而降低验收标准、放宽像素/结构检查或隐藏错误。

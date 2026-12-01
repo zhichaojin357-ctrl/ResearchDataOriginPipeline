@@ -1,4 +1,4 @@
-# Template Manual Calibration Entrypoint
+# Template-Format Acceptance Evidence
 
 Template-format products are produced by `run.py template-format-products`. The command copies or embeds the approved Origin style structure into the generated run so future plotting does not depend on hand-edited external templates.
 
@@ -19,4 +19,4 @@ Acceptance requires:
 - OPJU comments are blank
 - no generated product contains an automation/tool name or absolute local path
 
-If a product falls back to a legacy graph-template mode or reports manual-check-only reference-format comparison, the run is not release evidence for strict one-to-one image matching.
+If a product falls back to a legacy graph-template mode or reports a diagnostic-only reference-format comparison, the run is not release evidence for strict one-to-one image matching.

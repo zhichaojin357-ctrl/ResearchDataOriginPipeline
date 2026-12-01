@@ -14,4 +14,4 @@
 - PPT generation.
 - Kinetics processor creation.
 - Automatic high-risk scientific conclusions.
-- Unreviewed bulk processing of ambiguous/manual-review files.
+- Bulk processing of ambiguous files outside the triage queue.

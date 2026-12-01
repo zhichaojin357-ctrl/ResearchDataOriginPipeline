@@ -20,8 +20,8 @@ The executor must not copy or infer:
 - Conversion/selectivity/yield values.
 - Mechanism arrows or explanatory mechanism text.
 
-## Required Manual Review
+## Interpretation Boundary
 
-Each generated product is for visual calibration only. Scientific assignments,
-sample-role confirmation, component labels, binding-energy direction, standard
-card usage, and radical identity remain manual-review items.
+Each generated product is a figure only. Scientific assignments, sample roles,
+component labels, binding-energy direction, standard-card usage, and radical
+identity are never inferred by the program.

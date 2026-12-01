@@ -37,7 +37,7 @@
   `XRD_no_card.oth` plus explicit JSON/style replay. Both paths rebuild labels
   from current data and do not load a reference OPJU as the product base.
 
-## Manual Checks Required
+## Not Verified by the Program
 - Confirm wavelength/source and scan range.
 - Confirm background subtraction or smoothing choices.
 - Confirm candidate peaks, database provenance, card identifiers, match tolerances, alternatives, and any reference pattern comparison.
@@ -52,7 +52,7 @@
 - `dataset_id`, `data_type`, `subtype`, `source_files`, `source_hash`
 - `processor_name`, `processing_status`, `plot_type`
 - `origin_template_used`, `origin_file`, `figure_tif`, `processed_data`
-- `manual_check_required`, `manual_check_items`, `forbidden_claims`
+- `forbidden_claims`
 - `warnings`, `parameters`, `key_results`, `confidence_level`
 - Extra recommended fields: `x_axis_unit`, `normalization`, `peak_detection_parameters`, `radiation_source`
 

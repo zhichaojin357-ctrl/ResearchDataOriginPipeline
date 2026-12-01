@@ -27,7 +27,7 @@
 - Line plot with optional light-on/off markers.
 - Overlay line plot for multiple samples.
 
-## Manual Checks Required
+## Not Verified by the Program
 - Confirm light switching times.
 - Confirm whether current should be baseline-corrected.
 - Confirm cycle boundary detection.
@@ -42,7 +42,7 @@
 - `dataset_id`, `data_type`, `subtype`, `source_files`, `source_hash`
 - `processor_name`, `processing_status`, `plot_type`
 - `origin_template_used`, `origin_file`, `figure_tif`, `processed_data`
-- `manual_check_required`, `manual_check_items`, `forbidden_claims`
+- `forbidden_claims`
 - `warnings`, `parameters`, `key_results`, `confidence_level`
 - Extra recommended fields: `bias_voltage`, `electrolyte`, `light_source`, `cycle_detection_method`
 

@@ -26,7 +26,7 @@
 - Bode magnitude/phase plotting.
 - High-frequency intercept candidate when clearly detectable.
 - No automatic equivalent-circuit fitting in the current automated pipeline.
-- `draft_fit_eis_randles_cpe` remains an explicit diagnostic API for separately approved manual-review work; the formal default processor does not call it.
+- `draft_fit_eis_randles_cpe` remains an explicit diagnostic API for separately approved diagnostic work; the formal default processor does not call it.
 
 ### Explicitly requested fit review
 
@@ -64,7 +64,7 @@ make an unmeasured right-hand arc reliable.
 - Nyquist scatter-line plot.
 - Bode line plot: `|Z|` and phase versus frequency, often log-scaled.
 
-## Manual Checks Required
+## Not Verified by the Program
 - Confirm sign convention for imaginary impedance.
 - Confirm frequency, impedance, and phase units plus any log scaling.
 - Confirm electrode area and electrolyte conditions.
@@ -79,7 +79,7 @@ make an unmeasured right-hand arc reliable.
 - `dataset_id`, `data_type`, `subtype`, `source_files`, `source_hash`
 - `processor_name`, `processing_status`, `plot_type`
 - `origin_template_used`, `origin_file`, `figure_tif`, `processed_data`
-- `manual_check_required`, `manual_check_items`, `forbidden_claims`
+- `forbidden_claims`
 - `warnings`, `parameters`, `key_results`, `confidence_level`
 - Extra recommended fields: `frequency_unit`, `impedance_unit`, `imaginary_sign_convention`, `plot_panels`
 

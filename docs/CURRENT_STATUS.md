@@ -132,7 +132,7 @@ merge commit `ca095d1`. This module is separate from Origin plotting and does
 not require a graph test when only its data-processing behavior changes.
 
 XRD card matching remains candidate-only. It must record the selected local
-database/card source, matches, alternatives, and manual-review requirements.
+database/card source, matches, and alternatives.
 It does not automatically prove phase purity, hkl assignments, quantitative
 phase fractions, or absence of impurities.
 
@@ -144,7 +144,7 @@ phase fractions, or absence of impurities.
 - Successful Origin products must be saved, reopened, read back, and natively
   exported as 600 dpi TIFF plus PNG preview.
 - High-risk scientific conclusions remain governed by
-  `config/claim_policy.yaml` and require manual review.
+  `config/claim_policy.yaml` and are never generated automatically.
 - A file's presence, an old `accepted` label, or a self-replay is not
   independent asset validation.
 

@@ -5,7 +5,7 @@
 - Do not modify, move, delete, or rename raw source data.
 - Do not write outputs into source-data folders or external template folders.
 - Start with `scan` and `triage`.
-- Do not process every `MANUAL_REVIEW` item in bulk.
+- `AMBIGUOUS` items never enter the processing queue.
 - Process only the queue items you have checked (`process --from-queue <queue.json>`).
 - Keep scan-only entries scan-only until a tested processor exists.
 
@@ -19,9 +19,9 @@ python run.py process --input <data-root> --from-queue <checked-queue.json> --no
 
 Only explicitly approved rows should enter processing. Use `--no-origin` first when validating a new queue.
 
-## Manual Review
+## Ambiguous Files
 
-Manual-review rows usually indicate one or more of these conditions:
+`AMBIGUOUS` rows are listed in `reports/ambiguous_files.md` and are not processed. They usually indicate one or more of these conditions:
 
 - parser failure or proprietary/binary source format;
 - ambiguous folder/header evidence;
@@ -29,7 +29,7 @@ Manual-review rows usually indicate one or more of these conditions:
 - high-risk interpretation;
 - duplicate or same-data uncertainty.
 
-Manual review should decide whether to export a numeric table, keep the file scan-only, or approve a small no-Origin queue.
+To process such a file, export a clean numeric table from the instrument software and rerun `triage`.
 
 ## Origin Export
 

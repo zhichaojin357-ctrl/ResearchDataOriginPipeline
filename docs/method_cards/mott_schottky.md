@@ -20,13 +20,13 @@
 ## Automatic Calculations Allowed
 - 1/C^2 conversion from explicit capacitance.
 - Candidate linear-region fitting over configured or detected ranges.
-- Flat-band potential candidate from x-intercept, flagged for manual review.
+- Flat-band potential candidate from x-intercept (candidate only).
 
 ## Recommended Origin Plot Type
 - Line/scatter plot: 1/C^2 versus potential.
 - Multi-frequency overlay plot.
 
-## Manual Checks Required
+## Not Verified by the Program
 - Confirm reference electrode and potential scale.
 - Confirm capacitance unit and area normalization.
 - Confirm linear fitting region.
@@ -41,7 +41,7 @@
 - `dataset_id`, `data_type`, `subtype`, `source_files`, `source_hash`
 - `processor_name`, `processing_status`, `plot_type`
 - `origin_template_used`, `origin_file`, `figure_tif`, `processed_data`
-- `manual_check_required`, `manual_check_items`, `forbidden_claims`
+- `forbidden_claims`
 - `warnings`, `parameters`, `key_results`, `confidence_level`
 - Extra recommended fields: `potential_reference`, `frequency_Hz`, `capacitance_unit`, `linear_region_candidates`, `flat_band_candidate`
 

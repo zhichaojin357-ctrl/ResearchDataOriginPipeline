@@ -58,7 +58,7 @@
 - asset-only 预检只检查本次配对计划实际生成的类型。修改前，只画 DRS 也会因为 Raman、Mott、XPS 非原位的历史证据问题直接退出。
 - 不指定 `--only-type` 时，配对里没有的类型不再登记成"blocked 占位产品"。修改前会多出 10 个空产品，退出码也是 1。
 - 历史验收证据的检查结果分成两类：
-  - **阻断项**：证据中明确写了失败、人工审核未通过，或 OTPU、参考工程、证据文件本身的字节变了。
+  - **阻断项**：证据中明确写了失败，或 OTPU、参考工程、证据文件本身的字节变了（第十二轮起不再检查人工预览字段）。
   - **记录项**（`evidence_gaps`）：旧 schema 根本没有记录的检查，只记下来，不阻断。
   - 依据：manifest 已用哈希锁定这些文件。用当前代码对 Raman、Mott-Schottky、XPS 非原位做全新同数据回放，三者都逐像素一致，保存重开和轴标题加粗检查也都通过。
 - 删除不可达的遗留代码，共 1,863 行：
@@ -77,6 +77,13 @@
   - NMR 适配器：已安装依赖包时，`peaklist.xml` 的解析错误不再被丢弃。
   - XRD 寻峰：删去一段走不到的二次 SciPy 寻峰代码。适配器已经跑过 `find_peaks` 并记录了回退原因，这段代码只可能返回空列表。121 个真实 XRD 文件的寻峰结果一致。
   - 新增 `tests/test_error_surfacing.py`。
+- 第十二轮：删除全部人工复核机制（用户不做复核）。程序判断不了的数据照旧不处理、不定量，只是按原因标注，不再写"待复核"。
+  - triage：决策 `MANUAL_REVIEW` 改名为 `AMBIGUOUS`，这类文件只列在 `ambiguous_files.md`，不进处理队列。删去 `--include-ambiguous`、队列"晋升"字段校验、`review_dashboard/`（`triage_index.md`、`index.md`）和 `config/manual_overrides.yaml`。
+  - metadata：处理器、adapter 和模板产品都不再写 `manual_check_required`、`manual_check_items`、`manual_override_*`；processor profile 和 `write_metadata` 去掉对应参数。
+  - HPLC：删去集中配置里的人工覆盖（重打分组、最终采用），分析工作簿由 7 张表减为 6 张（去掉"待人工复核"）。判断不了的进样标"未自动定量"，异常结果标"存疑"或"定量结果异常"，记录仍在"数据处理记录"表里。导出表格的 LC 处理器遇到含义不明的表，状态由 `manual_review` 改为 `ambiguous_table`，作图类型为 `none`。
+  - 模板产品：删去 `reports/manual_review_checklist.md`、产品报告里的"Manual review needs"段和 type_mimic 的 `manual_review_items`。预览差异状态 `review_required` 改名为 `preview_mismatch`，仍只作诊断记录，判定逻辑不变。样式资产晋升判定不再要求证据里的 `manual_preview_passed`；现有 57 份证据中该字段都是 true，判定结果不变。
+  - XPS 异质结的 `manual_review.csv` 改为 `issues.csv`；XRD 卡片筛选状态去掉 `_manual_review_required` 后缀。
+  - 其余是说明文字："requires manual review"改为"不自动生成"或"仅候选"。AGENTS.md、README、方法卡、HPLC 验收标准等现行文档同步修改，删去 `docs/MANUAL_CALIBRATION_ENTRYPOINT.md`。
 
 ## 4. 架构拆分
 
@@ -318,6 +325,7 @@
 
 ## 7. 验证记录
 
+- 第十二轮全量 `pytest`：1366 passed，1 skipped，69 subtests passed（改前 1369；删去只测复核流程的 3 个用例：队列晋升留痕、复核看板、人工重打分组越界）。真实 Origin 主配对 11 个产品：自动路线（r11_auto → r12_auto）与强制 OTH+JSON（r11_oth → r12_oth）均 11/11 accepted，PNG、TIF 逐像素一致，CSV、XLSX、TXT 等全部一致；只有 16 个 JSON 和 11 个报告 Markdown 不同（删去的复核字段、改名的预览差异字段、改写的说明文字），另少了 `manual_review_checklist.md`。HPLC OpenLab（8 针标曲数据，不重处理）：同一输入用改前提交和改后代码各跑一次，工作簿由 7 张表变为 6 张，所有数值一致，只有 16 个单元格由"待人工复核"变为"未自动定量"、分析参数里一句说明改写；新表预览已看。
 - 第十一轮全量 `pytest`：1369 passed，1 skipped，69 subtests passed（改前 1496 passed、3 skipped；删去只覆盖已删代码的 130 个用例，其中含原来 3 个跳过项里的 2 个，新增 1 个）。真实 Origin，主配对 11 个产品：自动路线（r9_auto → r11_auto）与强制 OTH+JSON（r9_oth → r11_oth）均 11/11 accepted，各 174 个输出文件与第十轮逐文件比较全部一致（PNG、TIF 逐像素）。`chi-electrochem --replot` 在 20261030 CHI 包的副本上实跑（原包未动）：5 张 MT 图一次完成重绘并装入包内，元数据和处理报告更新、暂存区导出目录清理，5 张 PNG 与原包逐像素一致，已看图。
 - 第十轮全量 `pytest`：1496 passed，3 skipped，69 subtests passed（改前 1489；新增 20 个，删去只覆盖已删代码的 13 个）。
 - 第十轮真实 Origin，主配对 11 个产品，与改动前同一代码基线逐文件比较：自动路线（mt2_auto → r9_auto）与强制 OTH+JSON（mt2_oth → r9_oth）均 11/11 accepted，各只有 XPS 非原位的 PNG、TIF、元数据 3 个文件不同（新加的刻度数字），其余 10 个产品全部一致；`--exemplar-driven` 用当前提交的独立检出跑基准（r9_exem_base2 → r9_exem_new）：状态同为 11 个 blocked（诊断模式的既有结果，与 exem_r6 相同），45 张 PNG、9 张 TIF、CSV、Markdown 全部一致，只有光电流元数据里同一个原有 Origin 写入错误的回溯行号不同。用户样式回归（us6 → us7，主配对自动 11 个 + 6 类强制 OTH+JSON）：只有 XPS 非原位（刻度数字）、EIS（标题不再贴底边）和 Mott（us6 早于 Mott 标题修复）的图不同，其余 14 个产品逐像素一致。放大字号的 XPS（标题 44 pt、刻度 34 pt）由被截变为完整。看图：XPS 非原位两条路线、带样式 XPS 两张、EIS 前后对比。

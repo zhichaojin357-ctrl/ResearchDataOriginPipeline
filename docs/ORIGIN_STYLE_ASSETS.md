@@ -56,8 +56,8 @@ Mott-Schottky uses its accepted OTPU only when the current CSV exactly matches
 the fixed five-series binding contract. A different positive series count uses
 the separately accepted OTH+JSON bundle, keeps all current native Origin plots
 visible, and rebuilds the current legend. Both routes verify current X/Y values
-after save/reopen. Candidate fit guides are data-dependent and are omitted with
-a manual-check requirement when no defensible common linear window exists.
+after save/reopen. Candidate fit guides are data-dependent and are omitted
+when no defensible common linear window exists.
 
 The project-local reference preview must be freshly exported from that independent OPJU copy. A generated product preview cannot be copied or reused as its own reference. Outside `--asset-only`, an explicitly selected external reference still has priority.
 
