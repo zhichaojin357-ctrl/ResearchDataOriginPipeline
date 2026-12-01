@@ -72,7 +72,8 @@ def test_bundled_runtime_is_hash_verified_once_then_reused(
     elif cache_state == "concurrent":
         def concurrent_replace(staging: Path, destination: Path) -> None:
             shutil.copytree(staging, destination)
-            raise FileExistsError(destination)
+            # What Windows raises when the destination directory already exists.
+            raise PermissionError(5, "Access is denied", str(destination))
 
         monkeypatch.setattr(vendor.os, "replace", concurrent_replace)
 
@@ -202,3 +203,46 @@ def test_bundled_runtime_manifest_rejects_path_traversal(unsafe_path: str) -> No
 
     with pytest.raises(RuntimeError, match="Unsafe path"):
         vendor._runtime_records(manifest)
+
+
+def test_failed_cache_publish_is_raised_when_no_other_caller_created_the_cache(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    bundle = _write_synthetic_bundle(tmp_path, monkeypatch)
+
+    def failing_replace(_staging: Path, destination: Path) -> None:
+        raise PermissionError(5, "Access is denied", str(destination))
+
+    monkeypatch.setattr(vendor.os, "replace", failing_replace)
+    with pytest.raises(PermissionError):
+        vendor.resolve_bundled_openlab_vendor_assets()
+    assert not bundle["runtime_root"].exists()
+    assert not list(bundle["cache_root"].glob(".agilent-openlab-extract-*"))
+
+
+def test_bundled_runtime_file_with_forged_size_and_mtime_is_refused_before_it_runs(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    bundle = _write_synthetic_bundle(tmp_path, monkeypatch)
+    assets = vendor.resolve_bundled_openlab_vendor_assets()
+    hashed = {
+        assets.bridge_exe: hashlib.sha256(bundle["files"]["Bin/bridge.exe"]).hexdigest(),
+        assets.processing_method: hashlib.sha256(bundle["files"]["Methods/default.amx"]).hexdigest(),
+    }
+    vendor._verify_bundled_runtime_hashes(assets.runtime_bin, hashed)
+
+    # Same length and the original mtime: the cache stamp still matches ...
+    before = assets.bridge_exe.stat()
+    assets.bridge_exe.write_bytes(b"BRIDGE")
+    os.utime(assets.bridge_exe, ns=(before.st_atime_ns, before.st_mtime_ns))
+    assert vendor._runtime_cache_stamp_matches(bundle["runtime_root"], bundle["manifest"])
+
+    # ... but the hash the run records is compared with the manifest first.
+    forged = {**hashed, assets.bridge_exe: hashlib.sha256(b"BRIDGE").hexdigest()}
+    with pytest.raises(RuntimeError, match="does not match its manifest: Bin/bridge.exe"):
+        vendor._verify_bundled_runtime_hashes(assets.runtime_bin, forged)
+
+    # A runtime outside the bundled cache is an explicit override and is only recorded.
+    vendor._verify_bundled_runtime_hashes(tmp_path / "custom" / "Bin", forged)

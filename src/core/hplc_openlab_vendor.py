@@ -76,7 +76,8 @@ def resolve_bundled_openlab_vendor_assets() -> BundledOpenLabVendorAssets:
     a cache directory has been hash-verified it carries a stamp of each file's
     size and modification time, so later runs check that stamp (a few
     milliseconds) instead of re-hashing 140 MB.  Any change to the cache falls
-    back to the full per-file SHA-256 validation.
+    back to the full per-file SHA-256 validation, and every file a vendor run
+    starts is compared with the manifest hash before it runs.
     """
     manifest = _read_bundled_runtime_manifest(_BUNDLED_RUNTIME_MANIFEST)
     archive_record = dict(manifest["archive"])
@@ -94,9 +95,12 @@ def resolve_bundled_openlab_vendor_assets() -> BundledOpenLabVendorAssets:
             _write_runtime_cache_stamp(staging, manifest)
             try:
                 os.replace(staging, runtime_root)
-            except FileExistsError:
-                # Another caller populated the cache; its stamp is checked below.
-                pass
+            except OSError:
+                # Windows reports a directory that another caller created first
+                # as PermissionError, POSIX as FileExistsError or ENOTEMPTY.
+                if not runtime_root.exists():
+                    raise
+                # Its stamp is checked below.
         finally:
             if staging.exists():
                 shutil.rmtree(staging)
@@ -534,6 +538,33 @@ def _build_vendor_reprocess_manifest(
     return manifest
 
 
+def _verify_bundled_runtime_hashes(runtime_bin: Path, hashed: dict[Path, str]) -> None:
+    """Refuse to start a bundled-cache file whose SHA-256 differs from the manifest.
+
+    The cache stamp only compares sizes and modification times.  The files a
+    run hashes for its provenance anyway (bridge, required runtime files and a
+    bundled processing method) are checked against the checked-in manifest
+    here, before the bridge starts.  Explicit runtime overrides outside the
+    bundled cache are recorded as they are.
+    """
+    runtime_root = runtime_bin.parent
+    if runtime_root.parent != _LOCAL_RUNTIME_CACHE.resolve():
+        return
+    manifest = _read_bundled_runtime_manifest(_BUNDLED_RUNTIME_MANIFEST)
+    archive_sha256 = str(manifest["archive"]["sha256"])
+    if runtime_root.name != f"agilent_openlab_processing_2_5_{archive_sha256[:12]}":
+        return
+    records = _runtime_records(manifest)
+    for path, digest in hashed.items():
+        try:
+            relative = path.relative_to(runtime_root).as_posix()
+        except ValueError:
+            continue
+        record = records.get(relative)
+        if record is None or str(record["sha256"]) != digest:
+            raise RuntimeError(f"Bundled Agilent runtime file does not match its manifest: {relative}")
+
+
 def _hash_vendor_runtime_files(runtime_bin: Path) -> dict[str, dict[str, Any]]:
     runtime_files = {
         name: {
@@ -636,6 +667,14 @@ def reprocess_openlab_with_vendor_method(
     method_sha256 = file_sha256(processing_method)
     bridge_sha256 = file_sha256(bridge_exe)
     runtime_files = _hash_vendor_runtime_files(runtime_bin)
+    _verify_bundled_runtime_hashes(
+        runtime_bin,
+        {
+            processing_method: method_sha256,
+            bridge_exe: bridge_sha256,
+            **{runtime_bin / name: record["sha256"] for name, record in runtime_files.items()},
+        },
+    )
     result_set_reports, injection_provenance, log_parts = _reprocess_vendor_groups(
         source_root=source_root,
         effective_input_root=effective_input_root,
