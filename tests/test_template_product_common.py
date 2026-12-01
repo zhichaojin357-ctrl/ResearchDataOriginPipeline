@@ -276,3 +276,58 @@ class _FakeOriginApp:
 
     def FindGraphLayer(self, _name: str) -> _FakeLayer:
         return _FakeLayer(self.objects)
+
+
+def _xps_record(sample: str, start: float, count: int, peaks: tuple[float, float] = (0.0, 0.0)):
+    from src.core.xps_heterojunction import XpsFitRecord
+
+    data = []
+    for index in range(count):
+        energy = round(start - 0.1 * index, 2)
+        a = 100.0 + (50.0 if abs(energy - peaks[0]) < 0.25 else 0.0)
+        b = 100.0 + (50.0 if abs(energy - peaks[1]) < 0.25 else 0.0)
+        data.append({"binding_energy_eV": energy, "raw_intensity": a + b, "envelope": a + b - 100.0,
+                     "background": 100.0, "comp_a": a, "comp_b": b})
+    return XpsFitRecord(sample=sample, element="Bi", region="Bi4f", source_file=Path(f"{sample}.xlsx"), sheet_name="Bi4f",
+                        raw_label="counts", background_label="background", envelope_label="envelope", residual_label=None,
+                        component_labels=["comp_a", "comp_b"], data=data)
+
+
+def test_xps_energy_matching_keeps_the_overlap_of_a_longer_shifted_record() -> None:
+    from src.core.template_product_common import _xps_records_to_offset_table
+
+    first, second = _xps_record("A", 169.08, 151), _xps_record("B", 169.38, 157)
+    _headers, rows = _xps_records_to_offset_table([first, second], include_envelope=True)
+    assert len(rows) == 151  # 169.08 .. 154.08, every energy both records share
+    assert (rows[0][0], rows[-1][0]) == (169.08, 154.08)
+
+
+def test_xps_processing_plan_rows_and_columns_follow_the_product_table(tmp_path: Path) -> None:
+    from src.core.template_builder.plans import _write_template_xps_origin_processing_plan
+    from src.core.template_product_common import _xps_records_to_offset_table
+
+    # The second record is shifted by 0.3 eV and lists its components low-energy first.
+    records = [_xps_record("A", 169.08, 80, peaks=(165.0, 162.0)), _xps_record("B", 169.38, 84, peaks=(162.0, 165.0))]
+    pairing = type("P", (), {"product_key": "XPS_non_in_situ", "data_paths": []})()
+    for mode in ("plain", "template_line_fill"):
+        headers, rows = _xps_records_to_offset_table(
+            records,
+            include_envelope=True,
+            include_components=True,
+            component_fill_mode=mode,
+            series_layout="non_in_situ_template" if mode == "template_line_fill" else "compact",
+            higher_binding_component_first=True,
+        )
+        plan = _write_template_xps_origin_processing_plan(
+            pairing, tmp_path / mode, "x", xps_component_fill_mode=mode, selected_records=records, write_plan=False,
+        )
+        assert plan["final_headers"] == headers
+        raw = (tmp_path / mode / "processed_data" / "x_origin_raw_input.csv").read_text(encoding="utf-8").splitlines()
+        assert [float(line.split(",")[0]) for line in raw[1:]] == [row[0] for row in rows]
+        header_row = raw[0].split(",")
+        # Component 1 of each sample is its higher-binding-energy peak.
+        for sample, high in (("A", 165.0), ("B", 165.0)):
+            column = header_row.index(f"{sample}_component_1_raw")
+            energies = [float(line.split(",")[0]) for line in raw[1:]]
+            values = [float(line.split(",")[column]) for line in raw[1:]]
+            assert abs(energies[values.index(max(values))] - high) < 0.25

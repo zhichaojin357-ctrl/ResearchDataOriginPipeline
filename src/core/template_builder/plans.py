@@ -399,17 +399,29 @@ def _write_template_xps_origin_processing_plan(
     write_plan: bool = True,
 ) -> dict[str, object]:
     records = _select_template_xps_records_for_origin_processing(pairing) if selected_records is None else selected_records
+    in_situ = pairing.product_key == "XPS_in_situ"
     point_count = min(len(record.data) for record in records)
-    if pairing.product_key == "XPS_in_situ":
+    # Raw rows follow the product table: in situ pairs rows by index (each
+    # record has its own X column); otherwise rows are matched by binding
+    # energy on the first record's grid, keeping energies every record has.
+    row_indices = (
+        [[index] * len(records) for index in range(point_count)]
+        if in_situ
+        else _xps_rows_matched_by_binding_energy(records)
+    )
+
+    def raw_values(record_index: int, values: list[float | None]) -> list[float | None]:
+        return [values[indices[record_index]] for indices in row_indices]
+
+    if in_situ:
         raw_headers: list[str] = []
         raw_columns: list[list[float | None]] = []
         transforms: list[dict[str, object]] = []
     else:
         raw_headers = ["binding_energy_eV"]
-        raw_columns = [[
-            _models_mod._to_float(records[0].data[index].get("binding_energy_eV"))
-            for index in range(point_count)
-        ]]
+        raw_columns = [raw_values(0, [
+            _models_mod._to_float(row.get("binding_energy_eV")) for row in records[0].data
+        ])]
         transforms = [{"header": "binding_energy_eV", "kind": "copy", "source_col": 1}]
 
     def add_raw_column(header: str, values: list[float | None]) -> int:
@@ -424,7 +436,8 @@ def _write_template_xps_origin_processing_plan(
             else record_index * 1.35
         )
         sample = _series_sample_name(record.sample)
-        if pairing.product_key == "XPS_in_situ":
+        record_count = point_count if in_situ else len(record.data)
+        if in_situ:
             binding_energy_col = add_raw_column(
                 f"{sample}_binding_energy_eV_raw",
                 [
@@ -441,36 +454,34 @@ def _write_template_xps_origin_processing_plan(
             )
         measured_col = add_raw_column(
             f"{sample}_measured_raw",
-            _xps_raw_series(record, "raw_intensity", point_count),
+            raw_values(record_index, _xps_raw_series(record, "raw_intensity", record_count)),
         )
         measured_transform = _xps_scaled_transform(f"{sample}_measured", measured_col, measured_col, offset)
-        envelope_values = _xps_raw_series(record, "envelope", point_count)
+        envelope_values = raw_values(record_index, _xps_raw_series(record, "envelope", record_count))
         envelope_transform: dict[str, object] | None = None
         if any(value is not None for value in envelope_values):
             envelope_col = add_raw_column(f"{sample}_envelope_raw", envelope_values)
             envelope_transform = _xps_scaled_transform(f"{sample}_envelope", envelope_col, measured_col, offset)
-        background_values = _xps_raw_series_any(
+        background_values = raw_values(record_index, _xps_raw_series_any(
             record,
             tuple(key for key in ("background", record.background_label, "Backgnd.", "Background") if key),
-            point_count,
-        )
+            record_count,
+        ))
         background_col = add_raw_column(f"{sample}_background_raw", background_values)
         background_transform: dict[str, object] | None = None
         if any(value is not None for value in background_values):
             background_transform = _xps_scaled_transform(f"{sample}_background", background_col, measured_col, offset)
-        component_labels = list(record.component_labels)
-        if pairing.product_key == "XPS_in_situ":
-            component_labels.sort(
-                key=lambda label: _xps_raw_component_peak_binding_energy(
-                    record,
-                    label,
-                    point_count,
-                ),
-                reverse=True,
-            )
+        # Both XPS tables put the higher-binding-energy component first.
+        component_labels = sorted(
+            record.component_labels,
+            key=lambda label: _xps_raw_component_peak_binding_energy(record, label, record_count),
+            reverse=True,
+        )
         component_transforms: list[tuple[dict[str, object], dict[str, object]]] = []
         for component_index, label in enumerate(component_labels, start=1):
-            component_values = _xps_raw_series_any(record, (_component_key(label), label), point_count)
+            component_values = raw_values(
+                record_index, _xps_raw_series_any(record, (_component_key(label), label), record_count)
+            )
             if not any(value is not None for value in component_values):
                 continue
             component_col = add_raw_column(f"{sample}_component_{component_index}_raw", component_values)
@@ -484,11 +495,10 @@ def _write_template_xps_origin_processing_plan(
             ))
 
         if xps_component_fill_mode != "template_line_fill":
+            # The compact table has no background column.
             transforms.append(measured_transform)
             if envelope_transform is not None:
                 transforms.append(envelope_transform)
-            if background_transform is not None:
-                transforms.append(background_transform)
             transforms.extend(component for component, _baseline in component_transforms)
             continue
 
@@ -500,7 +510,7 @@ def _write_template_xps_origin_processing_plan(
             raise ValueError(f"XPS template Origin processing requires a real background curve for {record.sample}")
         if envelope_transform is None:
             raise ValueError(f"XPS template Origin processing requires a real envelope curve for {record.sample}")
-        if pairing.product_key == "XPS_in_situ":
+        if in_situ:
             transforms.append(measured_transform)
             for component_transform, baseline_transform in component_transforms:
                 transforms.extend((component_transform, baseline_transform))
@@ -522,7 +532,7 @@ def _write_template_xps_origin_processing_plan(
     if not compact_output:
         raw_rows = [
             [column[row_index] for column in raw_columns]
-            for row_index in range(point_count)
+            for row_index in range(len(row_indices))
         ]
         _write_csv(raw_csv, raw_headers, raw_rows)
     plan = {
@@ -547,6 +557,29 @@ def _write_template_xps_origin_processing_plan(
             encoding="utf-8",
         )
     return plan
+
+
+def _xps_rows_matched_by_binding_energy(records: list[XpsFitRecord]) -> list[list[int]]:
+    """Per-record row indices of the energies every record shares (first record's grid)."""
+
+    def energy_key(row: dict[str, object]) -> float | None:
+        value = _models_mod._to_float(row.get("binding_energy_eV"))
+        return None if value is None else round(value, 6)
+
+    lookups = [
+        {key: index for index, row in enumerate(record.data) if (key := energy_key(row)) is not None}
+        for record in records[1:]
+    ]
+    matched: list[list[int]] = []
+    for index, row in enumerate(records[0].data):
+        key = energy_key(row)
+        if key is None and len(records) > 1:
+            continue
+        others = [lookup.get(key) for lookup in lookups]
+        if any(other is None for other in others):
+            continue
+        matched.append([index, *others])  # type: ignore[list-item]
+    return matched
 
 
 def _xps_raw_component_peak_binding_energy(

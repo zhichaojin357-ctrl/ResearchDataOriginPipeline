@@ -967,6 +967,7 @@ def _xps_script_header_block(payload: dict[str, Any]) -> str:
 
 import csv
 import json
+import math
 import re
 import sys
 
@@ -1041,7 +1042,9 @@ _ARIAL_FONT = []
 def arial_font():
     # Origin font indices differ between machines; resolve Arial by name.
     if not _ARIAL_FONT:
-        _ARIAL_FONT.append(int(op.lt_float("font(Arial)")) or 67)
+        index = op.lt_float("font(Arial)")
+        # A missing value (NaN) or 0 keeps Origin's usual Arial index.
+        _ARIAL_FONT.append(int(index) if math.isfinite(index) and index > 0 else 67)
     return _ARIAL_FONT[0]
 
 
@@ -1898,8 +1901,12 @@ def _reconcile_avantage_fit_columns(
     background is constant beyond its end points).  Every curve keeps the same
     rows.  (2) Some exports carry the background summed once per component (an
     integer multiple k); inside the fitted region it is divided back by k on
-    the rows where it exceeds the components.  A background that exceeds the
-    components by a non-integer factor is only reported.
+    the rows that carry the multiple.  With an envelope (background + every
+    peak) the true background of a row is (sum of components - envelope) /
+    (components - 1), so a multiplied row is recognised even under
+    overlapping peaks; without one, a row is multiplied when its background
+    exceeds the components.  A background that exceeds the components by a
+    non-integer factor is only reported.
     """
 
     corrections: list[dict[str, Any]] = []
@@ -1928,13 +1935,18 @@ def _reconcile_avantage_fit_columns(
             peak_ratio = max(ratio for _row, ratio in exceeding)
             factor = round(peak_ratio)
             if factor >= 2 and abs(peak_ratio - factor) <= 0.02 * factor and len(exceeding) * 2 >= len(ratios):
-                for row, _ratio in exceeding:
+                multiplied = [
+                    row
+                    for row, ratio in ratios
+                    if _avantage_background_is_multiplied(row, component_keys, factor, ratio)
+                ]
+                for row in multiplied:
                     row["background"] = float(row["background"]) / factor  # type: ignore[arg-type]
                 corrections.append(
                     {
                         "reason": "avantage_background_column_multiple_divided",
                         "factor": factor,
-                        "rows": len(exceeding),
+                        "rows": len(multiplied),
                         "fit_region_rows": len(ratios),
                     }
                 )
@@ -1971,6 +1983,23 @@ def _reconcile_avantage_fit_columns(
         }
     )
     return corrections
+
+
+def _avantage_background_is_multiplied(
+    row: dict[str, float | str | None],
+    component_keys: list[str],
+    factor: int,
+    ratio_to_lowest_component: float,
+) -> bool:
+    """Whether this fitted-region row carries the background ``factor`` times."""
+
+    envelope = row.get("envelope")
+    if isinstance(envelope, float) and len(component_keys) >= 2:
+        components = [float(row[key]) for key in component_keys]  # type: ignore[arg-type]
+        true_background = (sum(components) - envelope) / (len(component_keys) - 1)
+        if true_background > 0:
+            return abs(float(row["background"]) / true_background - factor) <= 0.02 * factor  # type: ignore[arg-type]
+    return ratio_to_lowest_component > 1.05
 
 
 def _find_binding_header(frame: pd.DataFrame) -> int | None:

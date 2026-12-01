@@ -414,7 +414,10 @@ def _xps_records_to_offset_table(
         raise ValueError("No XPS records to plot")
     if series_layout not in {"compact", "in_situ_template", "non_in_situ_template"}:
         raise ValueError(f"Unsupported XPS series layout: {series_layout}")
-    point_count = min(len(record.data) for record in records)
+    # Independent X columns pair rows by index, so every record is cut to the
+    # shortest.  A shared X column matches rows by binding energy, so each
+    # record keeps all its rows (a shifted, longer window keeps its overlap).
+    shared_point_count = min(len(record.data) for record in records)
     headers = [] if independent_x_per_record else ["binding_energy_eV"]
     series_by_record: list[list[list[float | None]]] = []
     x_by_record: list[list[float | None]] = []
@@ -425,6 +428,7 @@ def _xps_records_to_offset_table(
             offset = float(vertical_offsets[record_index])
         else:
             offset = record_index * 1.35
+        point_count = shared_point_count if independent_x_per_record else len(record.data)
         common_scale = _xps_record_common_scale(record, point_count) if component_fill_mode == "template_line_fill" else None
         sample = _series_sample_name(record.sample)
         record_x = [
@@ -537,7 +541,7 @@ def _xps_records_to_offset_table(
                 )
             row_lookup[record_index] = positions
     rows: list[list[float | str | None]] = []
-    for index in range(point_count):
+    for index in range(shared_point_count if independent_x_per_record else len(x_by_record[0])):
         row: list[float | str | None] = []
         if not independent_x_per_record:
             shared_value = x_by_record[0][index]
