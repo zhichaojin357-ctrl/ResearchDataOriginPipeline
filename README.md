@@ -42,7 +42,7 @@ python run.py xrd-no-card-overlay --input-dir <xrd-folder> --with-origin
 python run.py epr-overlay --reference-dir <verified-epr-xlsx-dir> --output-root <external-output-root> --with-origin
 python run.py eis-fit-review --metadata <eis-metadata.json> --with-origin [--compare-models]
 python run.py chi-electrochem --input-dir <chi-folder> --workbook-node <node.exe> --node-modules <dir-with-node_modules> --with-origin
-python run.py chi-electrochem --replot --package-name <name> --force [--with-eis]
+python run.py chi-electrochem --input-dir <chi-folder> --output-root <external-output-root> --package-name <name> --replot --force [--with-eis]
 python run.py gc-calibration --source <workbook> --sheet <sheet> --selection-note <note> --with-origin
 ```
 

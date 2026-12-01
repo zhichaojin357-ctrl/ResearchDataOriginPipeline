@@ -737,6 +737,7 @@ function Apply-ReferenceStyle($app, [string]$PageName, [array]$Labels, $Style, $
   $app.Execute('doc -e DY {set %C -lw 3;};') | Out-Null
 }
 
+$script:ShiftedYAxisTitlePages = @{}
 function Apply-PlotPolicy($app, [string]$PageName, $Group) {
   $app.Execute('win -a ' + $PageName + '; layer -s 1;') | Out-Null
   $showYAxis = Convert-ToBoolean (Get-GroupValue $Group 'ShowYAxis' $true) $true
@@ -767,10 +768,11 @@ function Apply-PlotPolicy($app, [string]$PageName, $Group) {
   if (-not $layer) { return }
 
   if ($markerMode -eq 'direct_labels_preferred') {
-    if (-not $showYTickValues) {
+    if (-not $showYTickValues -and -not $script:ShiftedYAxisTitlePages.ContainsKey($PageName)) {
       # Without Y tick values Origin draws the Y title against the axis line;
       # keep the gap the reviewed EPR graphs have (3% of the X span).
       $app.Execute('win -a ' + $PageName + '; if(yl.attach==2) yl.x=yl.x+0.03*(layer.x.from-layer.x.to);') | Out-Null
+      $script:ShiftedYAxisTitlePages[$PageName] = $true
     }
     $legend = Get-GraphObjectByName $layer 'Legend'
     if ($legend) {
