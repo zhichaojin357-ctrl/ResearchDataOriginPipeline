@@ -89,22 +89,6 @@ def test_template_format_plan_blocks_without_opju_or_style_package(tmp_path: Pat
     assert "No OPJU exemplar or saved style package" in "; ".join(plan.warnings)
 
 
-def test_template_format_plan_can_use_embedded_snapshot_without_opju(tmp_path: Path) -> None:
-    plan = build_template_format_plan(
-        "EPR",
-        opju_path=tmp_path / "missing.opju",
-        graph_page="EPR0519OH",
-        embedded_snapshot_available=True,
-    )
-
-    assert plan.status == "ready"
-    assert plan.mode == "embedded_template_snapshot"
-    assert plan.can_execute is True
-    assert plan.graph_page == "EPR0519OH"
-    assert plan.plot_intent["origin_template_or_format_source_required"] is False
-    assert "embedded Origin template snapshot" in "; ".join(plan.warnings)
-
-
 def test_parse_origin_dataset_name_handles_book_column_tokens() -> None:
     assert parse_origin_dataset_name("Book8_B") == ("Book8", 1)
     assert parse_origin_dataset_name("Book10_AA") == ("Book10", 26)

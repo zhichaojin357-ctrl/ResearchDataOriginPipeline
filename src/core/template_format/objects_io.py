@@ -12,7 +12,6 @@ from src.core.template_inputs import invalidate_processed_table
 from src.core.template_numeric import _finite_float
 from src.core.template_numeric import _finite_numeric_value
 from src.core.template_product_common import ProductContext
-from src.origin.embedded_template_snapshots import embedded_template_snapshot
 from src.origin.operations import quote_labtalk
 from src.origin.style_registry import read_origin_style_json
 from src.origin.text_format import origin_bold_text
@@ -176,10 +175,6 @@ def _record_origin_runtime_cleanup_failure(
         encoding="utf-8",
     )
     return payload
-
-
-def _can_use_template_snapshot_fallback(product: ProductContext) -> bool:
-    return embedded_template_snapshot(product.product_key) is not None
 
 
 def _verified_otpu_failure(result: object, fallback: str) -> dict[str, object]:

@@ -10,9 +10,6 @@ from PIL import Image
 
 from src.core.template_product_common import _xps_records_to_offset_table
 from src.core.template_product_builder import (
-    _apply_template_xps_component_fill,
-    _apply_template_xps_peak_annotations,
-    _apply_template_xps_y_axis_title_overlay,
     _build_template_acceptance,
     _build_template_epr_table,
     _build_template_eis_table,
@@ -30,11 +27,9 @@ from src.core.template_product_builder import (
     _template_pl_candidate_files,
     _template_same_x_overlay_table,
     _template_xy_series_label,
-    _force_template_axis_titles_visible,
     _infer_template_epr_reference_dir,
     _load_independent_style_replay_evidence,
     _load_manifest_bound_otpu_replay_evidence,
-    _position_template_axis_titles_outside_plot,
     _preferred_template_xps_graph_name,
     _adaptive_oth_json_detached_acceptance,
     _adaptive_oth_json_strict_readback_values,
@@ -43,14 +38,12 @@ from src.core.template_product_builder import (
     _select_template_xps_template_for_product,
     _strict_style_readback,
     _template_conformance_acceptance_reasons,
-    _template_origin_processing_script,
     _template_plot_count,
     _template_strict_visual_reasons,
     _validate_independent_style_replay_item,
     _template_epr_origin_processing_script,
     _template_epr_explicit_label,
     _prepare_template_epr_origin_processed_workbook,
-    _create_template_epr_origin_processed_graph,
     _write_template_per_type_report,
     _write_template_identity_origin_processing_plan,
     _write_template_origin_processing_plan,
@@ -69,7 +62,6 @@ from src.core.template_product_builder import (
 from src.core.template_product_common import ProductContext, TargetPairing
 from src.core.template_format_executor import _prepare_verified_mott_otpu_binding
 from src.core.xps_heterojunction import XpsFitRecord
-from src.origin.style_mimic import OpjuStyleSnapshot
 from src.origin.user_style import ResolvedPlotStyle
 
 
@@ -1623,27 +1615,6 @@ def test_template_bet_series_label_matches_template_short_names() -> None:
     assert _template_bet_series_label_from_path(Path("XWM-LL-260421-4-BOBC-4-XIN-All Pore.XLS")) == "BOBC-4-XIN"
 
 
-def test_template_xps_fill_uses_origin_fill_to_next_plot_mode() -> None:
-    ops = _FakeOriginOps()
-
-    status = _apply_template_xps_component_fill(
-        ops,
-        "Graph1",
-        ["binding_energy_eV", "BOBC_measured", "BOBC_envelope", "BOBC_component_1", "BOBC_component_1_fill_baseline"],
-        {"required": True},
-        style=ResolvedPlotStyle(line_width_pt=3.0),
-    )
-
-    joined = "\n".join(ops.commands)
-    assert status["applied"] is True
-    assert "-pf 1" in joined
-    assert "-pfv 8" in joined
-    assert "-pfm 3" in joined
-    assert "-pff 33554431" in joined
-    assert "-pfb 30586738" in joined
-    assert "set baseline1 -s 1" in joined
-
-
 def test_template_simple_types_write_origin_processing_plan(tmp_path: Path) -> None:
     plan = _write_template_identity_origin_processing_plan(
         "XRD",
@@ -1655,14 +1626,10 @@ def test_template_simple_types_write_origin_processing_plan(tmp_path: Path) -> N
 
     plan_path = tmp_path / "XRD" / "metadata" / "origin_processing_plan.json"
     raw_input = (plan_path.parent / Path(plan["raw_origin_input_csv"])).resolve()
-    script = _template_origin_processing_script("XRDBook", int(plan["raw_column_count"]), list(plan["transforms"]))
 
     assert plan["processing_location"] == "Origin workbook LabTalk after raw data import"
     assert raw_input.exists()
     assert plan_path.exists()
-    assert "col(3)=col(1)" in script
-    assert "col(4)=col(2)" in script
-    assert "wks.col1.hidden=1" in script
 
 
 def test_template_xrd_multisource_labels_use_greek_theta_axis_title(tmp_path: Path) -> None:
@@ -1679,25 +1646,6 @@ def test_template_xrd_multisource_labels_use_greek_theta_axis_title(tmp_path: Pa
 
     assert table is not None
     assert table["labels"]["x_label"] == "2θ (degree)"
-
-
-def test_template_origin_processing_script_supports_xps_normalize_offset() -> None:
-    script = _template_origin_processing_script(
-        "XPSBook",
-        3,
-        [
-            {"header": "binding_energy_eV", "kind": "copy", "source_col": 1},
-            {"header": "BOBC_measured", "kind": "normalize_with_offset", "source_col": 2, "scale_col": 2, "offset": 0.0},
-            {"header": "BC_measured", "kind": "normalize_with_offset", "source_col": 3, "scale_col": 3, "offset": 1.35},
-        ],
-    )
-
-    assert 'win -a "XPSBook"' in script
-    assert "col(4)=col(1)" in script
-    assert "double __template_min_1=min(col(2))" in script
-    assert "col(5)=(col(2)-__template_min_1)/__template_span_1+0" in script
-    assert "double __template_min_2=min(col(3))" in script
-    assert "col(6)=(col(3)-__template_min_2)/__template_span_2+1.35" in script
 
 
 def test_template_epr_uses_template_group_overlay_not_single_seed_file(tmp_path: Path) -> None:
@@ -1974,10 +1922,6 @@ def test_template_epr_adaptive_four_trace_origin_columns_and_graph_are_dynamic(t
     assert "median(__template_epr_ranges)" in operations.scripts[-1]
     assert product.processed_data.read_text(encoding="utf-8").splitlines()[0] == "magnetic_field,trace_1,trace_2,trace_3,trace_4"
 
-    created = _create_template_epr_origin_processed_graph(operations, product)
-    assert created["ok"] is True
-    assert operations.graph_calls[-1] == (1, 14)
-    assert operations.added_columns == [15, 16, 17]
 
 
 def test_template_bet_selects_one_material_each_from_coherent_cohort(tmp_path: Path) -> None:
@@ -2848,85 +2792,6 @@ def test_template_plot_count_uses_visible_template_count_not_available_source_se
     assert _template_plot_count({}, metadata) == 3
 
 
-def test_template_axis_titles_are_explicitly_shown() -> None:
-    ops = _FakeOriginOps()
-
-    _force_template_axis_titles_visible(ops, "Graph1")
-
-    joined = "\n".join(ops.commands)
-    assert "xb.show=1" in joined
-    assert "yl.show=1" in joined
-    assert "layer.x.label.show=1" in joined
-    assert "layer.y.label.show=1" in joined
-    assert "xb.bold=1" in joined
-    assert "yl.bold=1" in joined
-
-
-def test_template_y_axis_title_position_handles_reversed_binding_energy_axis() -> None:
-    ops = _FakeOriginOps()
-
-    _position_template_axis_titles_outside_plot(ops, "Graph1")
-
-    joined = "\n".join(ops.commands)
-    assert "if(layer.x.from>layer.x.to)" in joined
-    assert "yl.x=layer.x.from+0.06*abs(layer.x.to-layer.x.from)" in joined
-
-
-def test_template_y_axis_title_position_uses_template_offset_ratio() -> None:
-    ops = _FakeOriginOps()
-    snapshot = OpjuStyleSnapshot(
-        source_opju="template.opju",
-        status="extracted",
-        graph_page="Bi_4f",
-        layout_values={
-            "layer.x.from": 168.18,
-            "layer.x.to": 154.22,
-            "yl.x": 169.04255357957138,
-            "layer.y.from": -0.25358644399754776,
-            "layer.y.to": 4.896041702188032,
-            "xb.y": -1.1829959934364163,
-        },
-    )
-
-    _position_template_axis_titles_outside_plot(ops, "Graph1", snapshot)
-
-    joined = "\n".join(ops.commands)
-    assert "yl.x=layer.x.from+0.061" in joined
-    assert "xb.y=layer.y.from-0.180" in joined
-    assert "0.08*abs(layer.x.to-layer.x.from)" not in joined
-
-
-def test_template_xps_y_axis_title_overlay_uses_rotated_named_label(tmp_path: Path) -> None:
-    ops = _FakeOriginOps()
-    product = ProductContext(
-        product_key="XPS_non_in_situ",
-        slug="XPS_non_in_situ_BOBC_BC_exemplar_template",
-        pairing=TargetPairing("XPS_non_in_situ", "XPS", "XPS_non_in_situ", "", [], "", tmp_path / "template.opju"),
-        type_root=tmp_path,
-        processed_data=tmp_path / "xps.csv",
-        input_copies=[],
-        reference_opju_copy=tmp_path / "template.opju",
-        reference_preview_png=tmp_path / "reference.png",
-        origin_file=tmp_path / "product.opju",
-        figure_tif=tmp_path / "product.tif",
-        preview_png=tmp_path / "product.png",
-        x_label="Binding Energy (eV)",
-        y_label="Intensity (a.u.)",
-        graph_title="XPS non-in-situ Bi exemplar",
-        plot_type="line",
-        x_descending=True,
-    )
-
-    status = _apply_template_xps_y_axis_title_overlay(ops, "Graph1", product, ResolvedPlotStyle())
-
-    joined = "\n".join(ops.commands)
-    assert status["applied"] is True
-    assert 'label -p 8 50 -n TemplateYTitleFix "\\b(Intensity (a.u.))";' in joined
-    assert "TemplateYTitleFix.rotate=90;" in joined
-    assert "TemplateYTitleFix.x=layer.x.from+0.04*abs(layer.x.to-layer.x.from)" in joined
-    assert "label -p -" not in joined
-
-
 def test_template_xps_peak_annotations_use_current_peak_positions(tmp_path: Path) -> None:
     processed = tmp_path / "xps.csv"
     processed.write_text(
@@ -2947,38 +2812,6 @@ def test_template_xps_peak_annotations_use_current_peak_positions(tmp_path: Path
     assert [item["text"] for item in annotations] == ["Bi 4f5/2 165.00 eV", "Bi 4f7/2 160.00 eV"]
     assert annotations[0]["x"] == 165.0
     assert annotations[1]["x"] == 160.0
-
-
-def test_template_xps_peak_annotations_emit_origin_labels(tmp_path: Path) -> None:
-    processed = tmp_path / "xps.csv"
-    processed.write_text(
-        "\n".join(
-            [
-                "binding_energy_eV,BOBC_measured,BOBC_envelope,BOBC_component_1,BOBC_component_1_fill_baseline",
-                "166,0,0,0.1,0.0",
-                "165,0,0,0.5,0.0",
-            ]
-        )
-        + "\n",
-        encoding="utf-8",
-    )
-    ops = _FakeOriginOps()
-
-    status = _apply_template_xps_peak_annotations(
-        ops,
-        "Graph1",
-        processed,
-        product_title="XPS in-situ Bi exemplar",
-        style=ResolvedPlotStyle(title_font_size=18),
-    )
-
-    joined = "\n".join(ops.commands)
-    assert status["applied"] is True
-    assert status["annotation_count"] == 1
-    assert "label -a 165" in joined
-    assert "Bi 4f" in joined
-    assert "165.00 eV" in joined
-    assert "\\b(" not in joined
 
 
 def test_template_prefers_xps_template_graph_matching_product_element() -> None:

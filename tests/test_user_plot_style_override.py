@@ -4,7 +4,6 @@ from pathlib import Path
 
 from src.origin.style_mimic import OpjuStyleSnapshot
 from src.origin.user_style import (
-    apply_resolved_style_overrides,
     load_user_plot_style,
     resolve_user_plot_style,
 )
@@ -85,31 +84,11 @@ def test_exemplar_origin_line_width_units_convert_to_points() -> None:
     assert style.line_width_pt == 3.0
 
 
-def test_apply_resolved_style_overrides_emits_line_width_and_bold_axis_policy() -> None:
-    fake = _FakeOps()
-    style = resolve_user_plot_style("XRD", user_config={"global": {"line_width_pt": 3.0, "font_bold": True}})
-
-    apply_resolved_style_overrides(fake, "Graph1", style)
-
-    joined = "\n".join(fake.scripts)
-    assert "set %C -wp 3" in joined
-    assert "xb.bold=1" in joined
-    assert "yl.bold=1" in joined
-    assert "legend.background=0" in joined
-    assert "legend.lineWidth=0" in joined
-
-
 def test_default_style_preserves_independent_graph4_x_and_y_tick_font_sizes() -> None:
     style = resolve_user_plot_style("XRD", user_config={})
 
     assert style.x_tick_label_font_size == 28
     assert style.y_tick_label_font_size == 36
-
-    fake = _FakeOps()
-    apply_resolved_style_overrides(fake, "Graph4", style)
-    joined = "\n".join(fake.scripts)
-    assert "layer.x.label.pt=28" in joined
-    assert "layer.y.label.pt=36" in joined
 
 
 def test_legacy_shared_tick_font_size_config_applies_to_both_axes() -> None:
@@ -134,16 +113,6 @@ def test_explicit_axis_tick_font_sizes_override_legacy_shared_value() -> None:
 
     assert style.x_tick_label_font_size == 29
     assert style.y_tick_label_font_size == 37
-
-
-def test_apply_resolved_style_overrides_targets_the_named_graph_for_every_script() -> None:
-    fake = _FakeOps()
-    style = resolve_user_plot_style("EIS", user_config={"global": {"line_width_pt": 3.0, "font_bold": True}})
-
-    apply_resolved_style_overrides(fake, "Graph_Target", style)
-
-    assert fake.scripts
-    assert all('win -a "Graph_Target"' in script for script in fake.scripts)
 
 
 class _FakeOps:

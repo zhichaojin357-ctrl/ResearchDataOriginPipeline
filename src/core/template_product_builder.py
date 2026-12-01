@@ -26,7 +26,6 @@ from src.core.template_product_common import (
     _copy_inputs,
     _copy_reference,
     _csv_header,
-    _csv_x_bounds,
     _forbidden_claims,
     _load_pairing_items,
     _manual_items,
@@ -34,7 +33,6 @@ from src.core.template_product_common import (
     _relative_to_run,
     _selected_relative_paths,
     _series_sample_name,
-    _set_bold_axis_title_objects,
     _write_csv,
     _xps_in_situ_sample_files,
     _xps_non_in_situ_sample_files,
@@ -109,7 +107,6 @@ from src.origin.style_mimic import (
 from src.origin.text_format import origin_bold_text
 from src.origin.user_style import (
     ResolvedPlotStyle,
-    apply_resolved_style_overrides,
     load_user_plot_style,
     resolve_user_plot_style,
 )
@@ -322,28 +319,10 @@ from src.core.template_builder.plans import (
 from src.core.template_builder.origin_export import (
     _export_native_tif_with_physical_validation,
     _OriginLifecycleFinalizationError,
-    export_template_product_with_origin,
-    _export_template_product_with_origin_connected,
-    _create_template_origin_processed_graph,
-    _template_origin_processing_script,
-    _create_template_epr_origin_processed_graph,
     _prepare_template_epr_origin_processed_workbook,
     _template_epr_origin_processing_script_legacy_three_trace,
     _template_epr_origin_processing_script,
-    _apply_template_plot_style,
-    _style_template_series,
-    _template_xps_series_color,
-    _apply_template_xps_component_fill,
-    _apply_template_axis_range,
-    _restore_template_legend_position,
-    _position_template_axis_titles_outside_plot,
-    _force_template_axis_titles_visible,
-    _apply_template_xps_y_axis_title_overlay,
-    _quote_template_origin_rich_text,
-    _bounded_axis_title_ratio,
     _xps_peak_annotations_from_processed_data,
-    _apply_template_xps_peak_annotations,
-    _apply_template_xps_sample_labels,
     _assign_xps_peak_text,
 )
 from src.core.template_builder.acceptance import (

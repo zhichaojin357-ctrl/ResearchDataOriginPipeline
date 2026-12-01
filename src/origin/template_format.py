@@ -94,7 +94,6 @@ def build_template_format_plan(
     product_preview_png: str | Path | None = None,
     curve_line_width_pt: float = 3.0,
     axis_title_bold: bool = True,
-    embedded_snapshot_available: bool = False,
 ) -> TemplateFormatPlan:
     source_opju = Path(opju_path) if opju_path is not None and str(opju_path).strip() else None
     style_package = Path(style_package_path) if style_package_path is not None and str(style_package_path).strip() else None
@@ -178,22 +177,6 @@ def build_template_format_plan(
             can_execute=False,
             one_to_one_claim_allowed=False,
             plot_intent=intent,
-            warnings=tuple(warnings),
-        )
-    if embedded_snapshot_available:
-        warnings.append("No live OPJU template is required; using the reviewed embedded Origin template snapshot.")
-        return TemplateFormatPlan(
-            data_type=data_type,
-            status="ready",
-            mode="embedded_template_snapshot",
-            source_opju=source_opju,
-            graph_page=graph_page,
-            style_package_path=style_package,
-            reference_preview_png=_optional_path(reference_preview_png),
-            product_preview_png=_optional_path(product_preview_png),
-            can_execute=True,
-            one_to_one_claim_allowed=False,
-            plot_intent={**intent, "origin_template_or_format_source_required": False},
             warnings=tuple(warnings),
         )
     warnings.append("No OPJU exemplar or saved style package is available; one-to-one plotting must be blocked.")

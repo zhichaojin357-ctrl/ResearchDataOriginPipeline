@@ -76,7 +76,6 @@ def run_template_format_executor(project_root: Path, options: TemplateFormatExec
                     product,
                     style,
                     project_root=project_root,
-                    prefer_project_style_asset=not options.exemplar_driven,
                     preserve_exemplar_style=options.exemplar_driven,
                     asset_only=options.asset_only,
                     origin_style_mode=options.origin_style_mode,
@@ -577,20 +576,11 @@ def _route_auto_without_fixed_otpu(
             ),
             ctx.legacy_oth_asset,
         )
-    if not ctx.asset_only:
-        return (
-            ctx.decision(
-                selected_mode="existing-template",
-                reason_code="no_project_runtime_asset",
-                message="No project runtime asset was selected; existing template resolution remains active.",
-                contract_series_count=0,
-                asset=None,
-            ),
-            None,
-        )
+    # No silent fallback to the old reference-OPJU route: the formal routes
+    # need a verified asset; --exemplar-driven is the explicit OPJU mode.
     return ctx.blocked(
-        "asset_only_runtime_asset_unavailable",
-        "Asset-only mode requires a verified OTPU or accepted adaptive OTH+JSON asset.",
+        "runtime_asset_unavailable",
+        "No verified OTPU or accepted adaptive OTH+JSON asset is available for this product.",
         contract_series_count=0,
         asset=None,
     )

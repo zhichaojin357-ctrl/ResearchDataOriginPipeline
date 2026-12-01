@@ -151,27 +151,6 @@ def resolve_user_plot_style(
     return replace(style, **extras, explicit_fields=explicit, baseline=baseline)
 
 
-def apply_resolved_style_overrides(operations: object, graph_name: str, style: ResolvedPlotStyle) -> None:
-    graph_activation = f'win -a "{graph_name}"; '
-    operations.run_labtalk(
-        graph_activation +
-        f"layer.x.thickness={style.axis_line_width_pt}; layer.y.thickness={style.axis_line_width_pt}; "
-        f"layer.x.label.pt={style.x_tick_label_font_size}; layer.y.label.pt={style.y_tick_label_font_size}; "
-        f"xb.font$=\"{style.font_family}\"; yl.font$=\"{style.font_family}\"; legend.font$=\"{style.font_family}\"; "
-        f"xb.fsize={style.axis_title_font_size}; yl.fsize={style.axis_title_font_size}; "
-        f"legend.fsize={style.legend_font_size}; title.fsize={style.title_font_size};"
-    )
-    if style.font_bold:
-        operations.run_labtalk(graph_activation + "xb.bold=1; yl.bold=1; layer.x.label.bold=1; layer.y.label.bold=1; legend.bold=1;")
-    if style.legend_no_frame:
-        operations.run_labtalk(
-            graph_activation
-            + "legend.background=0; legend.border=0; legend.frame=0; legend.fill=0; "
-            + "legend.fillColor=0; legend.borderColor=0; legend.lineWidth=0;"
-        )
-    operations.run_labtalk(graph_activation + f"doc -e DY {{set %C -wp {float(style.line_width_pt):g}; set %C -z {style.marker_size};}}")
-
-
 _TEXT_OBJECTS = ("xb", "yl", "legend", "title")
 _BOLD_MARKUP = "\\b("
 

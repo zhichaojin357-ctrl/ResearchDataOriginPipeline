@@ -111,7 +111,6 @@ from src.origin.template_format import (
 from src.origin.text_format import origin_bold_text
 from src.origin.user_style import (
     ResolvedPlotStyle,
-    apply_resolved_style_overrides,
 )
 from src.processors.base import safe_name
 
@@ -156,7 +155,6 @@ from src.core.template_format.objects_io import (
     _read_template_plot_dataset_names,
     _compact_graph_data_snapshot,
     _record_origin_runtime_cleanup_failure,
-    _can_use_template_snapshot_fallback,
     _verified_otpu_failure,
     _uvvis_current_data_matches_reference,
     _load_saved_style_snapshot,
@@ -327,7 +325,6 @@ from src.core.template_format.export_base import (
     apply_template_base_data_replacement,
     export_template_base_product_with_origin,
     _export_template_base_product_with_origin_impl,
-    _export_template_snapshot_fallback_product_with_origin,
 )
 from src.core.template_format.dispatch import (
     _normalize_origin_style_mode,

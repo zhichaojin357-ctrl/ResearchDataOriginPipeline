@@ -815,10 +815,6 @@ def test_verified_eis_post_plot_order_preserves_snapshot_style_then_fits_current
     monkeypatch.setattr("src.core.template_format.axis_ranges._apply_embedded_snapshot_data_axis_range", axis_apply)
     monkeypatch.setattr("src.core.template_format.objects_io._refresh_graph_for_export", refresh)
     monkeypatch.setattr("src.core.template_format.legends_styles._finalize_reviewed_template_legend", legend)
-    monkeypatch.setattr(
-        "src.origin.user_style.apply_resolved_style_overrides",
-        lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError("3 pt override must not run")),
-    )
 
     result = _apply_verified_otpu_post_plot_style(
         StyleOps(),
@@ -3888,118 +3884,41 @@ def test_export_template_base_uses_project_format_theme_for_exemplar_driven(tmp_
     assert [path.name for path in fake.applied_themes] == [theme.name]
 
 
-def test_export_template_base_photocurrent_falls_back_when_template_workbook_is_locked(tmp_path: Path, monkeypatch) -> None:
-    native = {}
-    _mock_native_legend(monkeypatch, native)
-
-    class LockedTemplateOps(_FakeCachedStyleOps):
-        def replace_template_workbook_columns(self, _workbook_columns: dict[str, dict[int, list[float]]]) -> OperationResult:
-            raise RuntimeError("simulated PutWorksheet memory lock")
-
+def test_export_template_base_never_falls_back_without_a_verified_asset(tmp_path: Path, monkeypatch) -> None:
+    project_root = tmp_path / "project"
+    style_root = project_root / "templates" / "origin_styles"
+    style_root.mkdir(parents=True)
+    (style_root / "manifest.json").write_text(json.dumps({"schema_version": 2, "assets": []}), encoding="utf-8")
     processed = tmp_path / "processed.csv"
-    processed.write_text("time_s,BOBC,CWO,BiCu-10\n0,1,2,3\n1,1.5,2.5,3.5\n", encoding="utf-8")
-    product = replace(
-        _product(tmp_path, processed),
-        product_key="photocurrent",
-        slug="photocurrent_BOBC_exemplar",
-        x_label="Time (s)",
-        y_label="Current (A)",
-        legend_entries=["BOBC", "CWO", "BiCu-10"],
-    )
+    processed.write_text("x,a,b\n0,10,20\n1,11,21\n", encoding="utf-8")
+    product = _product(tmp_path, processed)
     product.reference_opju_copy.write_bytes(b"opju")
-    fake = LockedTemplateOps()
-    snapshot = OpjuStyleSnapshot(
-        source_opju="reference.opju",
-        status="extracted",
-        graph_page="Graph1",
-        graph_pages=["Graph1"],
-        layout_values={"page.width": 6432.0, "page.height": 4923.0, "layer.left": 17.89},
-        layer_count=1,
-        plot_count=3,
-        plot_line_widths=[30.0, 30.0, 30.0],
-        plot_colors=[4.0, 2.0, 1.0],
-        audit_numeric_values={"xb.show": 1, "yl.show": 1, "xb.bold": 1, "yl.bold": 1, "legend.show": 1},
-        audit_string_values={"xb.text$": "Time (s)", "yl.text$": "Current (A)"},
-    )
+    fake = _FakeCachedStyleOps()
     monkeypatch.setattr("src.origin.operations.connect_origin", lambda **_kwargs: fake)
-    monkeypatch.setattr("src.origin.style_mimic.extract_style_snapshot", lambda *_args, **_kwargs: snapshot)
-    monkeypatch.setattr("src.origin.style_mimic.read_graph_style_snapshot", lambda *_args, **_kwargs: snapshot)
-    monkeypatch.setattr("src.core.template_format.objects_io._strip_raster_metadata", lambda *_args, **_kwargs: "")
 
-    result = export_template_base_product_with_origin(
-        product,
-        ResolvedPlotStyle(legend_font_size=26),
-        prefer_project_style_asset=False,
-    )
+    result = export_template_base_product_with_origin(product, ResolvedPlotStyle(), project_root=project_root)
 
-    assert result["ok"] is True
-    assert result["origin_processing"]["method"] == "opju_template_snapshot_fallback_graph"
-    assert result["template_base_replacement"]["fallback_applied"] is True
-    assert "simulated PutWorksheet memory lock" in result["origin_processing"]["fallback_reason"]
-    assert fake.created_graphs
-    assert product.origin_file.exists()
-    assert product.figure_tif.exists()
-    assert product.preview_png.exists()
-    commands = "\n".join(fake.commands)
-    assert native["entries"] == ["BOBC", "CWO", "BiCu-10"]
-    assert "plain_legend:" not in commands
-    assert "label -n rdop_plain_legend_1 -s \\b(BOBC);" not in commands
-    assert "legend.text$" not in commands
-    assert "\\l(" not in commands
-    assert "label -s -xb \\b(Time (s));" in commands
-    assert "label -s -yl \\b(Current (A));" in commands
-    assert fake.closed is True
+    assert result["ok"] is False
+    assert result["origin_style_decision"]["selected_mode"] == "blocked"
+    assert result["origin_style_decision"]["reason_code"] == "runtime_asset_unavailable"
+    assert fake.created_graphs == []
+    assert not product.origin_file.exists()
 
 
-def test_export_template_base_blocks_embedded_snapshot_without_independent_reference_preview(
-    tmp_path: Path,
-    monkeypatch,
-) -> None:
+def test_exemplar_mode_without_a_reference_opju_is_blocked(tmp_path: Path, monkeypatch) -> None:
     processed = tmp_path / "processed.csv"
     processed.write_text("x,a,b\n0,10,20\n1,11,21\n", encoding="utf-8")
     product = _product(tmp_path, processed)
     assert not product.reference_opju_copy.exists()
     fake = _FakeCachedStyleOps()
-    snapshot = OpjuStyleSnapshot(
-        source_opju="embedded:BET",
-        status="embedded",
-        graph_page="BET_template",
-        graph_pages=["BET_template"],
-        layout_values={"page.width": 6432.0, "page.height": 4923.0, "layer.left": 17.89},
-        layer_count=1,
-        plot_count=2,
-        plot_line_widths=[1500.0, 1500.0],
-        audit_numeric_values={"xb.show": 1, "yl.show": 1, "xb.bold": 1, "yl.bold": 1, "legend.show": 1},
-        audit_string_values={"xb.text$": "Relative Pressure", "yl.text$": "Quantity Adsorbed"},
-    )
     monkeypatch.setattr("src.origin.operations.connect_origin", lambda **_kwargs: fake)
-    monkeypatch.setattr("src.origin.style_mimic.read_graph_style_snapshot", lambda *_args, **_kwargs: snapshot)
-    monkeypatch.setattr("src.core.template_format.objects_io._strip_raster_metadata", lambda *_args, **_kwargs: "")
 
-    result = export_template_base_product_with_origin(
-        product,
-        ResolvedPlotStyle(legend_font_size=26),
-        prefer_project_style_asset=False,
-        preserve_exemplar_style=True,
-    )
+    result = export_template_base_product_with_origin(product, ResolvedPlotStyle(), preserve_exemplar_style=True)
 
     assert result["ok"] is False
-    assert result["template_format_plan"]["mode"] == "embedded_template_snapshot"
-    assert "requires an independent reference preview" in result["message"]
-    assert result["reference_preview"] == {
-        "required": True,
-        "available": False,
-        "generated_preview_reuse_blocked": True,
-    }
-    assert result["template_base_replacement"]["embedded_template_snapshot"] is True
+    assert result["template_format_plan"]["mode"] == "missing_template_source"
     assert fake.created_graphs == []
-    assert fake.exported_paths == []
     assert not product.origin_file.exists()
-    assert not product.figure_tif.exists()
-    assert not product.preview_png.exists()
-    assert not product.reference_preview_png.exists()
-    assert all(path.name != product.reference_opju_copy.name for path in fake.loaded_paths)
-    assert fake.closed is True
 
 
 def test_strip_raster_metadata_never_rewrites_native_tiff(tmp_path: Path) -> None:

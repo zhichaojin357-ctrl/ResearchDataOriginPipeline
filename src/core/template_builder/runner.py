@@ -26,7 +26,6 @@ from . import helpers as _helpers_mod
 from . import discovery as _discovery_mod
 from . import tables as _tables_mod
 from . import plans as _plans_mod
-from . import origin_export as _origin_export_mod
 from . import acceptance as _acceptance_mod
 from . import reports as _reports_mod
 
@@ -147,7 +146,9 @@ def run_template_product_builder_all_types(
     user_config = load_user_plot_style(project_root, options.user_style_path)
     if options.global_style_override:
         user_config = _discovery_mod._merge_global_style_override(user_config, options.global_style_override)
-    exporter = origin_exporter or (lambda product, style: _origin_export_mod.export_template_product_with_origin(product, style))
+    if options.with_origin and origin_exporter is None:
+        raise ValueError("Origin export needs the template-format exporter (run template-format-products).")
+    exporter = origin_exporter
     products: list[dict[str, object]] = []
     failures: list[dict[str, str]] = []
     uvvis_cache: _models_mod.UvvisProcessedCache = {}
