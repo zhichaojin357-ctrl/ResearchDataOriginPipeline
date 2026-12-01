@@ -225,6 +225,9 @@ ADAPTIVE_STYLE = {
     "layer_width": 68.19,
     "layer_height": 71.81,
     "axis_thickness": 3.0,
+    # With the Y tick labels hidden Origin draws the bold Y title against
+    # the axis line; move it left by this share of the X span (as for EPR).
+    "y_title_gap_fraction": 0.03,
 }
 
 
@@ -320,10 +323,10 @@ def apply_adaptive_style(
     if yl is not None:
         yl.Text = r"\b(Intensity (a.u.))"
         set_graph_object_style(yl, font_code, 36)
-        try:
-            yl.Left = max(65, int(yl.Left))
-        except Exception:
-            pass
+        labtalk(
+            app,
+            f"if(yl.attach==2) yl.x=yl.x-{ADAPTIVE_STYLE['y_title_gap_fraction']}*(layer.x.to-layer.x.from);",
+        )
 
     remove_legend(layer)
     for index in range(layer.DataPlots.Count):
