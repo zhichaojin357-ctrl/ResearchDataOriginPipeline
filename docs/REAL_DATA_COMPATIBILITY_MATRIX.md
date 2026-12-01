@@ -1,6 +1,6 @@
 # Real Data Compatibility Matrix
 
-This matrix records the current supported behavior of the maintained pipeline. Fresh counts must be regenerated with the formal `triage`, `readiness`, and `validate` commands before making a release decision.
+This matrix records the current supported behavior of the maintained pipeline. Fresh counts must be regenerated with the formal `triage` and `validate` commands before making a release decision.
 
 | data_type | automated processing | Origin product | required manual checks |
 |---|---|---|---|
@@ -25,7 +25,6 @@ This matrix records the current supported behavior of the maintained pipeline. F
 ## Regeneration Commands
 
 - `python run.py triage`
-- `python run.py readiness --no-desktop-review-xlsx`
 - `python run.py validate`
 
 Generated reports belong under the configured external output root, usually `../输出/reports` or `../输出/runs/<timestamp>_*`.

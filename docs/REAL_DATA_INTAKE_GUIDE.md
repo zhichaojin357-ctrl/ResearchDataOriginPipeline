@@ -6,7 +6,7 @@
 - Do not write outputs into source-data folders or external template folders.
 - Start with `scan` and `triage`.
 - Do not process every `MANUAL_REVIEW` item in bulk.
-- Use `reviewed-queue` or `auto-queue` dry-run plans before explicit processing.
+- Process only the queue items you have checked (`process --from-queue <queue.json>`).
 - Keep scan-only entries scan-only until a tested processor exists.
 
 ## Recommended Flow
@@ -14,9 +14,7 @@
 ```powershell
 python run.py scan --input <data-root>
 python run.py triage --input <data-root> --explain --force-refresh
-python run.py auto-queue
-python run.py reviewed-queue --proposals <proposals.json> --write-template
-python run.py reviewed-queue --proposals <proposals.json> --decisions <decisions.csv> --dry-run
+python run.py process --input <data-root> --from-queue <checked-queue.json> --no-origin
 ```
 
 Only explicitly approved rows should enter processing. Use `--no-origin` first when validating a new queue.

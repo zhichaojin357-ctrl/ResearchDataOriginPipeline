@@ -138,7 +138,7 @@ phase fractions, or absence of impurities.
 
 ## Safety and interpretation boundaries
 
-- Raw data, user templates, and locked result packages remain read-only.
+- Raw data and user templates remain read-only.
 - Origin is started only for explicit plotting work, and task-owned instances
   are closed by code.
 - Successful Origin products must be saved, reopened, read back, and natively
@@ -172,9 +172,8 @@ pre-existing failures without expanding the task to fix them:
 ```powershell
 python -m pytest
 python run.py validate
-python run.py readiness --no-desktop-review-xlsx
 ```
 
-The validate and readiness commands must run in that order. Plot-format changes also
+Plot-format changes also
 require the affected formal Origin run and actual PNG inspection; data-only or
 documentation-only changes do not.

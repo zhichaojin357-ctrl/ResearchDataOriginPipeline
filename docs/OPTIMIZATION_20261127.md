@@ -69,7 +69,7 @@
   - 文档写明有意保留的许可探针 adapter 和交互式复核函数，没有删除。
 - `gc-calibration` 去掉了重复的"有 Origin 就拒绝"预检，进程归属统一由 `connect_origin` 负责。
 - OpenLab 厂商运行时：仓库里仍保留压缩包，日常流程只用解压后的本地缓存（`.local_vendor_runtime/`）。缓存存在时完全不读压缩包；只有缓存缺失时才从压缩包解压一次。
-- 第二轮：先由子代理逐个审计 triage、readiness、origin_batch、table_reader、style_assets、HPLC、EPR、XRD、processors 和 adapters 里约 132 处异常处理，再挑出会把程序错误伪装成"输入有问题"或悄悄换成默认值的几处修改。包住 Origin/COM 调用的那些属于有记录的规避手段，保留不动。
+- 第二轮（其中 readiness、origin_batch 两个模块已在第十一轮整体删除）：先由子代理逐个审计 triage、readiness、origin_batch、table_reader、style_assets、HPLC、EPR、XRD、processors 和 adapters 里约 132 处异常处理，再挑出会把程序错误伪装成"输入有问题"或悄悄换成默认值的几处修改。包住 Origin/COM 调用的那些属于有记录的规避手段，保留不动。
   - `triage` 解析探测：只包住读文件这一步，后续整理表头、列角色的纯 Python 代码出错时直接报错，不再记成"文件解析失败"。用全部 6,680 个真实数据文件对比新旧实现：结果完全一致，没有异常漏出。
   - `readiness`：宽泛的 `except Exception` 收窄为读取或解析会抛出的异常类型；JSON 顶层不是对象时如实报告，不再悄悄当成空对象；自动队列检查在解析失败时，与同类检查一样返回失败说明，不再直接崩溃。
   - `origin-batch`：处理后的 CSV 读不出来时，这一行判为失败，不再用"X/Y"当坐标轴标题继续作图；暂存目录没能清理时，在导出结果里写明保留的路径。
@@ -296,6 +296,19 @@
 - **Sonnet 分支 `sonnet/split-acceptance-r7` 不合并**：其中验收函数的拆分与当前分支上的 `76ac633` 逐字相同，已在主线；剩下的是 XPS 处理计划写入函数的拆分，主函数缩短了，但新增的辅助函数要 8 个、11 个位置参数，并以 7 个值的元组返回，净增 95 行，参数耦合比原来更紧。性能上该函数每个 XPS 产品只调用一次，拆不拆没有差别。分支保留未删。
 - **`src/origin/eis_fit_review.py` 保留**：它是 `eis-fit-review` 命令（EIS 等效电路拟合审查）的 Origin 出图部分，有命令入口、测试和文档。工作区里一处未提交的改动（证据记录的键名 `source_project_unchanged_during_render` 改为 `source_project_unchanged`）没有任何代码读取，且会与以前的输出不一致，已还原。
 
+第十一轮（2026-12-01，按用户意见删除用不着的功能和代码）：
+
+| 删除对象 | 判断依据 | 处理 |
+|---|---|---|
+| 围绕旧结果包 `locked_origin_results_20260531_041538` 的一整套命令：`origin-batch`、`manifest-normalize`、`reviewed-queue`、`auto-queue`、`readiness`、`origin-governance`，以及 `scripts/reports/regenerate_manual_review_filtered.py` | Codex 第一阶段（5 月 30–31 日）为批量整理那批结果包写的清单、队列和治理报告；结果包已不在磁盘上，输出目录里这几个命令从未留下产物，作图路线不依赖它们 | 删除 7 个模块（3,809 行）、1 个脚本和 6 个命令入口；`validate` 去掉检查治理报告的部分；`process` 去掉"跳过旧结果包里已处理文件"的查重（结果包不存在时本来就是空操作）；配置里的结果包路径和路径解析函数一并删除。`scan`、`triage`、`process`、`validate`、`deps-audit`、`origin-test` 保留。合计约 4,440 行 |
+| `src/adapters` 下 7 个"未来格式探针"（NMR、MS、Raman、SEM/TEM 图像元数据、HPLC 目录、pyimpspec、ixdat） | 正式代码从未导入，只有测试在测它们自己 | 删除，382 行 |
+| 68 个无人调用的函数和常量（按语法树统计生产代码里的引用，`import ... as` 别名算作引用，纯转导出不算；删一轮再扫一轮，直到没有新的） | 其中 28 个是 adapters 统一接口里没人调用的 `capabilities`/`smoke_test`/`version_info`/`is_available`；其余是上一轮删旧路线后留下的模板构建辅助函数、HPLC 表格辅助接口、EIS 写 CSV 与画图行函数、输出清洗里三个检测函数等 | 删除，约 710 行。测试按情况处理：只测已删函数本身的测试删去；用已删的薄包装间接测在用代码的，改为直接测在用函数（严格预览判定、TIF 分辨率校验、XRD 卡片查找、单个数据集不覆盖）；拿已删函数当对照答案的，把这个小函数挪进测试文件（插值对照、XPS 全曲线对照） |
+| 3 个"人工看图后登记"函数（CHI、GC 的 `record_*_visual_review`，CHI 的 `accept_chi_origin_redraw`） | 只能手动调用，用户确认不再需要 | 两个纯登记函数删除。`accept_chi_origin_redraw` 实际是 `chi-electrochem --replot` 的后半截（把暂存区的重绘结果装进正式包），删除后把"装入正式包、更新元数据和报告、清理暂存区"并入 `--replot` 本身，与首次 `--with-origin` 一样一次完成，不再需要看图备注。新输出不再写"视觉核查：pending"字段（没有登记步骤后它永远是 pending）；旧包里已有的 `passed` 仍阻止 `--resume` 覆盖。顺带修正 `--replot` 原有的问题：命令行给了 `--output-root` 时，函数内部仍只按配置里的输出根目录校验，包不在默认 `../输出` 下就报错；现在与首次处理一样认 `--output-root` |
+
+保留未删：`chi_electrochem` 读旧包 `visual_review_status == "passed"` 的保护；EPR/通用导出写的 `locked_result_material_color_map` 报告（名字带 locked，实际是"同一材料同一颜色"记录，与结果包无关，改名会让新旧报告不能合并）；`.agents/skills` 下的 Codex 技能目录（不是代码）；历史审计报告（`docs/agent_reports`、`CODEBASE_AUDIT_2026-07-31.md` 等）作为记录保留。
+
+总量：源代码、脚本、配置净减 5,584 行（58 个文件，其中删除 16 个）；测试净减 3,790 行（删除 8 个测试文件，130 个只覆盖已删代码的用例删去，22 个用例改写或删去其中针对已删函数的断言，新增 1 个 `--replot` 直接装入的用例）。命令从 25 个减到 19 个。
+
 ## 6. 遗留问题
 
 - Raman 恰好 3 条曲线时走固定模板路线（中间曲线在第二图层，有自己的纵轴）；其他条数走自适应单图层，按原始强度错开，信号很弱的样品会显得较平（例如 BOBC/MS），这是原始强度的真实比例。
@@ -305,6 +318,7 @@
 
 ## 7. 验证记录
 
+- 第十一轮全量 `pytest`：1369 passed，1 skipped，69 subtests passed（改前 1496 passed、3 skipped；删去只覆盖已删代码的 130 个用例，其中含原来 3 个跳过项里的 2 个，新增 1 个）。真实 Origin，主配对 11 个产品：自动路线（r9_auto → r11_auto）与强制 OTH+JSON（r9_oth → r11_oth）均 11/11 accepted，各 174 个输出文件与第十轮逐文件比较全部一致（PNG、TIF 逐像素）。`chi-electrochem --replot` 在 20261030 CHI 包的副本上实跑（原包未动）：5 张 MT 图一次完成重绘并装入包内，元数据和处理报告更新、暂存区导出目录清理，5 张 PNG 与原包逐像素一致，已看图。
 - 第十轮全量 `pytest`：1496 passed，3 skipped，69 subtests passed（改前 1489；新增 20 个，删去只覆盖已删代码的 13 个）。
 - 第十轮真实 Origin，主配对 11 个产品，与改动前同一代码基线逐文件比较：自动路线（mt2_auto → r9_auto）与强制 OTH+JSON（mt2_oth → r9_oth）均 11/11 accepted，各只有 XPS 非原位的 PNG、TIF、元数据 3 个文件不同（新加的刻度数字），其余 10 个产品全部一致；`--exemplar-driven` 用当前提交的独立检出跑基准（r9_exem_base2 → r9_exem_new）：状态同为 11 个 blocked（诊断模式的既有结果，与 exem_r6 相同），45 张 PNG、9 张 TIF、CSV、Markdown 全部一致，只有光电流元数据里同一个原有 Origin 写入错误的回溯行号不同。用户样式回归（us6 → us7，主配对自动 11 个 + 6 类强制 OTH+JSON）：只有 XPS 非原位（刻度数字）、EIS（标题不再贴底边）和 Mott（us6 早于 Mott 标题修复）的图不同，其余 14 个产品逐像素一致。放大字号的 XPS（标题 44 pt、刻度 34 pt）由被截变为完整。看图：XPS 非原位两条路线、带样式 XPS 两张、EIS 前后对比。
 - 第九轮（用户样式）全量 `pytest`：1481 passed，3 skipped，69 subtests passed；新增 9 个单测（字段识别、基线、只写显式字段、刻度与边框、配色分组、XPS/XRD 结构保护、核对逻辑），两处故意改坏（刻度方向不保留刻度种类、配色不按颜色分组）都被单测拦下。

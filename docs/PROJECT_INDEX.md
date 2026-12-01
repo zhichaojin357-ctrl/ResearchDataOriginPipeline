@@ -25,9 +25,6 @@ PowerShell helper for all MT groups and each measured EIS record.
 
 - `src/core/process.py`: queue and input processing orchestration.
 - `src/core/triage.py`: classification, parser probes, and processing decisions.
-- `src/core/auto_queue.py`: dry-run AUTO_PROCESS queue builder.
-- `src/core/reviewed_queue.py`: user-reviewed queue template and dry-run planner.
-- `src/core/origin_batch.py`: manifest-backed Origin batch dry-run/execution planner.
 - `src/core/template_format_executor.py`: all-types template-format product command; a thin compatibility facade over `src/core/template_format/`:
   - `dispatch.py` (route selection and command entry), `export_base.py` / `export_otpu.py` / `export_oth_json.py` (the fixed-OTPU and adaptive OTH+JSON export engines; the adaptive per-product axis, guide, legend and conformance-reference steps are in `oth_json_product_policies.py`);
   - `otpu_binding.py` (dispatcher; per-type preparers and shared contract checks in `bindings/`) / `otpu_workbook.py` (verified binding contracts, workbook population, post-plot styling), `conformance.py` (style conformance references);
@@ -46,8 +43,6 @@ PowerShell helper for all MT groups and each measured EIS record.
 - `src/core/epr_overlay.py`: verified EPR condition overlays, explicit output-root routing, package transaction, and optional Origin export.
 - `src/core/staged_publish.py`: the staged commit/rollback transaction shared by the JEOL EPR and EPR overlay packages.
 - `src/core/hplc_openlab.py`: Agilent OpenLab `.rslt/.dx/.rx` raw-data decode and verified Excel export workflow (orchestration, extraction and the package commit); `src/core/hplc_analysis.py`: injection analysis pipeline. Their helpers live in `src/core/hplc/` (`sample_names.py`, `peak_matching.py`, `repeats.py`, `report_rows.py`, `openlab_xml.py`, `openlab_workbook.py`, `openlab_publish.py`).
-- `src/core/origin_governance.py`: Origin plotting governance and journal-ready report generation.
-- `src/core/readiness.py`: project readiness checks.
 - `src/core/validate.py`: configuration, dependency, output, safety, and Origin contract validation.
 
 ## Data Processing
@@ -94,7 +89,6 @@ PowerShell helper for all MT groups and each measured EIS record.
 
 ## Script Set
 
-- `scripts/reports/regenerate_manual_review_filtered.py`
 - `scripts/origin/origin_plot_from_template.ps1`
 - `scripts/data_types/hplc_lc/plot_hplc_calibration_origin.ps1` (fixed-data calibration regression/rebuild helper, not a generic HPLC entrypoint)
 - `scripts/data_types/hplc_lc/build_openlab_workbook.mjs`

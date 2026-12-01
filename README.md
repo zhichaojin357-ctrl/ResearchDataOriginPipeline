@@ -20,7 +20,6 @@ Formal entrypoints are `run.py` and `src/cli.py`. Helper scripts under `scripts/
 python run.py scan --input <data-root>
 python run.py triage --input <data-root> --explain --force-refresh
 python run.py process --input <data-root> --no-origin
-python run.py origin-batch --manifest <manifest.csv> --dry-run
 python run.py template-format-products --pairing <pairing-plan.json> --with-origin
 python run.py template-format-products --pairing <pairing-plan.json> --asset-only --with-origin
 python run.py origin-style-asset-replay --template-plan <template-plan.json> --output-dir <run-dir> --with-origin
@@ -31,7 +30,6 @@ python run.py jeol-epr-decode --out <external-output-root> <raw-epr-folder>
 python run.py epr-overlay --reference-dir <verified-epr-xlsx-dir> --output-root <external-output-root> --with-origin
 python run.py hplc-openlab-export --input <openlab-root> --since <YYYY-MM-DD> --output-root <external-output-root> <required builder options>
 python run.py validate
-python run.py readiness --no-desktop-review-xlsx
 ```
 
 `xrd-analyze` is data-only: it writes processed CSV, `metadata.json`, and
