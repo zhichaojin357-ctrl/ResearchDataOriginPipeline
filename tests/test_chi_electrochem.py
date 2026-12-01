@@ -158,3 +158,113 @@ def test_replot_installs_redrawn_graphs_in_the_same_run(tmp_path, monkeypatch):
     assert written['plot_count'] == 1 and written['eis_plot_count'] == 0
     assert 'visual_review_status' not in written and 'visual_review_note' not in written
     assert not (stage / 'export_png').exists()
+
+
+@pytest.mark.parametrize('previous, refused', [
+    ({'origin_status': 'saved_reopened_native_exported'}, True),
+    ({'origin_status': 'not_requested', 'visual_review_status': 'passed'}, True),
+    ({'origin_status': 'failed'}, False),
+])
+def test_resume_refuses_a_finished_package(tmp_path, previous, refused):
+    import json
+    import src.core.chi_electrochem as chi
+
+    input_dir = tmp_path / 'chi_in'
+    input_dir.mkdir()
+    output_root = tmp_path / 'out'
+    root = output_root / 'pkg'
+    root.mkdir(parents=True)
+    (root / 'metadata.json').write_text(json.dumps({'input_directory': str(input_dir.resolve()), **previous}), encoding='utf-8')
+    (tmp_path / 'project').mkdir()
+    call = lambda: chi.run_chi_electrochem(tmp_path / 'project', input_dir=input_dir, output_root=output_root, package_name='pkg',
+                                           with_origin=False, workbook_node=tmp_path / 'node.exe',
+                                           node_modules=tmp_path, resume=True)
+    if refused:
+        with pytest.raises(ValueError, match='incomplete matching package'):
+            call()
+    else:
+        with pytest.raises(Exception) as caught:  # passes the guard, then fails on the empty input
+            call()
+        assert 'incomplete matching package' not in str(caught.value)
+
+
+def test_chi_install_restores_previous_graphs_when_a_copy_fails(tmp_path, monkeypatch):
+    import src.origin.chi_mott as chi_mott
+
+    root = tmp_path / 'pkg'
+    stage = root / '07_自动化处理脚本' / 'origin_replot_x'
+    stage.mkdir(parents=True)
+    installs = []
+    for name in ('a.png', 'b.png'):
+        (stage / name).write_bytes(b'new ' + name.encode())
+        target = root / '05_MT高清图像' / 'PNG' / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(b'old ' + name.encode())
+        installs.append([str(stage / name), str(target)])
+
+    real_replace = chi_mott.os.replace
+    calls = []
+
+    def flaky_replace(source, target):
+        calls.append(target)
+        if len(calls) == 4:  # two backups, the first install, then the second install fails
+            raise OSError('disk full')
+        real_replace(source, target)
+
+    monkeypatch.setattr(chi_mott.os, 'replace', flaky_replace)
+    with pytest.raises(RuntimeError, match='previous outputs were restored'):
+        chi_mott._install_chi_products(root, {'installs': installs}, force=True)
+    monkeypatch.setattr(chi_mott.os, 'replace', real_replace)
+    assert [(root / '05_MT高清图像' / 'PNG' / n).read_bytes() for n in ('a.png', 'b.png')] == [b'old a.png', b'old b.png']
+    assert [(stage / n).read_bytes() for n in ('a.png', 'b.png')] == [b'new a.png', b'new b.png']  # stage kept
+    assert not list((root / '07_自动化处理脚本').glob('origin_install_*'))
+
+    chi_mott._install_chi_products(root, {'installs': installs}, force=True)
+    assert (root / '05_MT高清图像' / 'PNG' / 'a.png').read_bytes() == b'new a.png'
+
+
+def test_replot_without_eis_keeps_the_installed_eis_graphs_listed(tmp_path, monkeypatch):
+    import json
+    import src.core.chi_electrochem as chi
+    import src.origin.chi_mott as chi_mott
+
+    output_root = tmp_path / 'out'
+    root = output_root / 'pkg'
+    (root / chi.DIRECTORIES[5]).mkdir(parents=True)
+    point = {'status': 'valid', 'Cs_F': 1e-6}
+    metadata = {
+        'input_directory': 'in', 'origin_status': 'saved_reopened_native_exported',
+        'origin_verification': {'graphs': [{'kind': 'MT', 'project': 'old.opju'}, {'kind': 'EIS', 'project': 'eis.opju'}]},
+        'records': [{'kind': 'MT', 'material': 'BOB', 'repeat': 1, 'condition': 3000, 'id': 'r1',
+                     'calculation': {'plot_eligible': True, 'points': [point]}}],
+    }
+    (root / 'metadata.json').write_text(json.dumps(metadata), encoding='utf-8')
+
+    def fake_render(project_root, package_root, plots, eis, *, stage=None, redraw_kinds=None):
+        assert eis == []
+        staged = package_root / chi.DIRECTORIES[6] / 'origin_replot_x' / 'export_png' / 'BOB_rep1.png'
+        staged.parent.mkdir(parents=True)
+        staged.write_bytes(b'png')
+        return {'stage': str(staged.parent.parent), 'installs': [[str(staged), str(package_root / chi.DIRECTORIES[4] / 'BOB_rep1.png')]],
+                'graphs': [{'kind': 'MT', 'project': 'p1.opju'}]}
+
+    monkeypatch.setattr(chi_mott, 'render_chi_with_existing_helper', fake_render)
+    monkeypatch.setattr(chi, '_write_report', lambda *args: None)
+    monkeypatch.setattr(chi, '_snapshot_scripts', lambda *args: None)
+    chi.replot_chi_electrochem(tmp_path / 'project', root, with_eis=False, force=True, output_root=output_root)
+
+    written = json.loads((root / 'metadata.json').read_text(encoding='utf-8'))
+    assert written['plot_count'] == 1 and written['eis_plot_count'] == 1 and written['total_plot_count'] == 2
+    report = json.loads((root / chi.DIRECTORIES[5] / 'Origin重绘核查.json').read_text(encoding='utf-8'))
+    assert [g['kind'] for g in report['graphs']] == ['MT', 'EIS']
+
+
+def test_replot_rejects_the_output_root_as_package(tmp_path):
+    import src.core.chi_electrochem as chi
+
+    output_root = tmp_path / 'out'
+    output_root.mkdir()
+    (output_root.parent / 'out.zip').write_bytes(b'not ours')
+    with pytest.raises(ValueError, match='inside the output root'):
+        chi.replot_chi_electrochem(tmp_path / 'project', output_root / '.', with_eis=False, force=True, output_root=output_root)
+    assert (output_root.parent / 'out.zip').exists()

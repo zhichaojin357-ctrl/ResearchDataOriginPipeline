@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import csv
 import math
+import os
 import re
 import shutil
 import tempfile
@@ -10,7 +11,8 @@ from collections import defaultdict
 from dataclasses import replace
 from pathlib import Path
 
-from src.core.file_utils import ensure_safe_output_file_target, prepare_safe_output_file_targets
+from src.core.file_utils import ensure_safe_output_file_target
+from src.core.staged_publish import commit_staged_files, remove_safe_owned_tree_best_effort
 from src.origin.adapter import build_origin_plot_job, _run_origin_job
 from src.origin.operations import connect_origin, quote_labtalk, to_origin_path
 from src.origin.plot_policy import GRAPH4_FIXED_STYLE
@@ -232,16 +234,49 @@ def render_chi_with_existing_helper(project_root, root, plots, eis_records, *, s
         op.close()
 
 
+class _ChiInstallRollbackError(RuntimeError):
+    """Installing CHI products failed and the previous files could not all be restored."""
+
+
 def _install_chi_products(root, result, *, force=False):
-    targets = [Path(target) for _, target in result["installs"]]
-    for source, target in result["installs"]:
-        if not Path(source).is_file() or not Path(source).stat().st_size:
-            raise ValueError("Staged artifact missing: " + source)
-        ensure_safe_output_file_target(Path(target), output_root=root)
-    prepare_safe_output_file_targets(targets, output_root=root, force=force, context="CHI Origin products")
-    for source, target in result["installs"]:
-        Path(target).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(source, target)
+    """Install the staged graphs all-or-nothing.
+
+    Staged files are copied (a later ``--replot`` may reuse the stage) into a
+    task-owned install directory and then committed with backup and rollback:
+    if any copy or move fails, the package keeps its previous graphs.
+    """
+    root = Path(root)
+    pairs = [(Path(source), Path(target)) for source, target in result["installs"]]
+    for source, target in pairs:
+        if not source.is_file() or not source.stat().st_size:
+            raise ValueError("Staged artifact missing: " + str(source))
+        ensure_safe_output_file_target(target, output_root=root)
+    scripts_root = root / "07_自动化处理脚本"
+    scripts_root.mkdir(parents=True, exist_ok=True)
+    install_root = Path(tempfile.mkdtemp(prefix="origin_install_", dir=scripts_root))
+    try:
+        mappings = []
+        for index, (source, target) in enumerate(pairs):
+            copy = install_root / "files" / f"{index:03d}{source.suffix}"
+            copy.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, copy)
+            mappings.append((copy, target))
+        commit_staged_files(
+            tuple(mappings),
+            label="CHI Origin products",
+            rollback_error=_ChiInstallRollbackError,
+            replace=lambda source, target: os.replace(source, target),
+            output_root=root,
+            stage_root=install_root,
+            force=force,
+            require_distinct=True,
+        )
+    except _ChiInstallRollbackError:
+        raise  # recovery files stay under install_root
+    except BaseException:
+        remove_safe_owned_tree_best_effort(install_root, output_root=scripts_root, label="CHI Origin products")
+        raise
+    remove_safe_owned_tree_best_effort(install_root, output_root=scripts_root, label="CHI Origin products")
 
 
 def plot_chi_mott(project_root, root, plots):

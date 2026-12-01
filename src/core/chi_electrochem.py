@@ -215,14 +215,20 @@ def run_chi_electrochem(project_root: Path, *, input_dir: Path, output_root: Pat
                        node_modules: Path, historical_workbook: Path | None = None, resume: bool = False,
                        make_zip: bool = False) -> dict:
     project_root, input_dir = project_root.resolve(), input_dir.resolve()
-    if not input_dir.is_dir() or not re.fullmatch(r"[\w.\-\u4e00-\u9fff]+", package_name):
+    if not input_dir.is_dir() or not re.fullmatch(r"[\w.\-\u4e00-\u9fff]+", package_name) or not package_name.strip("."):
         raise ValueError("Valid input directory and a safe package name are required")
     root_base = resolve_output_root(project_root, output_root)
     root = ensure_safe_output_file_target(root_base / package_name, output_root=root_base)
     ensure_output_path_separate_from_inputs(project_root, root, [input_dir])
     if root.exists() and resume:
         previous = json.loads((root / "metadata.json").read_text(encoding="utf-8"))
-        if previous["input_directory"] != str(input_dir):
+        # A finished package (graphs installed, or an older package marked
+        # visually passed) is never resumed; redraw it with --replot --force.
+        finished = (
+            previous.get("origin_status") == "saved_reopened_native_exported"
+            or previous.get("visual_review_status") == "passed"
+        )
+        if previous["input_directory"] != str(input_dir) or finished:
             raise ValueError("Resume requires an incomplete matching package")
         for existing in root.rglob("*"):
             ensure_safe_output_file_target(existing, output_root=root)
@@ -509,7 +515,10 @@ def replot_chi_electrochem(project_root: Path, root: Path, *, with_eis: bool, fo
     from src.origin.chi_mott import _install_chi_products, render_chi_with_existing_helper
     if not force:
         raise ValueError("Replacing CHI graph products requires --force")
-    root = ensure_safe_output_file_target(root, output_root=resolve_output_root(project_root, output_root))
+    resolved_output_root = resolve_output_root(project_root, output_root)
+    root = ensure_safe_output_file_target(root, output_root=resolved_output_root)
+    if root == ensure_safe_output_file_target(resolved_output_root, output_root=resolved_output_root):
+        raise ValueError("--package-name must name a package inside the output root")
     m = json.loads((root / "metadata.json").read_text(encoding="utf-8"))
     groups = defaultdict(list)
     eis = []
@@ -525,8 +534,12 @@ def replot_chi_electrochem(project_root: Path, root: Path, *, with_eis: bool, fo
                       "slug": re.sub(r"[^A-Za-z0-9]+", "_", material).strip("_") + f"_rep{repeat}",
                       "series": [{"frequency_Hz": r["condition"], "record": r["id"], "points": r["calculation"]["points"]} for r in records]})
     result = render_chi_with_existing_helper(project_root, root, plots, eis, stage=stage, redraw_kinds=redraw_kinds)
-    _json(root / DIRECTORIES[5] / "Origin重绘核查.json", result)
     _install_chi_products(root, result, force=True)
+    if not with_eis:
+        # EIS graphs were not redrawn; the installed ones stay and stay listed.
+        previous_graphs = (m.get("origin_verification") or {}).get("graphs") or []
+        result = {**result, "graphs": [*result["graphs"], *(g for g in previous_graphs if g.get("kind") == "EIS")]}
+    _json(root / DIRECTORIES[5] / "Origin重绘核查.json", result)
     for stale in ("visual_review_status", "visual_review_note"):
         m.pop(stale, None)
     m.update(origin_verification=result, origin_status="saved_reopened_native_exported")
@@ -539,7 +552,7 @@ def replot_chi_electrochem(project_root: Path, root: Path, *, with_eis: bool, fo
     _json(root / "metadata.json", m)
     _write_report(root, m)
     _snapshot_scripts(project_root, root)
-    archive = ensure_safe_output_file_target(root.with_suffix(".zip"), output_root=root.parent)
+    archive = ensure_safe_output_file_target(root.with_suffix(".zip"), output_root=resolved_output_root)
     if archive.is_file():
         archive.unlink()
     staged = Path(result["stage"])
