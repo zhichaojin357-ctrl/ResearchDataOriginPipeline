@@ -119,3 +119,42 @@ def test_eis_origin_bridge_uses_existing_reader_and_explicit_kohm_units(tmp_path
     assert item['job'].column_count == 2
     assert item['job'].x_title == "Z' (kΩ)"
     assert item['reader_metadata']['ohm_to_plot_multiplier'] == .001
+
+
+def test_replot_installs_redrawn_graphs_in_the_same_run(tmp_path, monkeypatch):
+    import json
+    import src.core.chi_electrochem as chi
+    import src.origin.chi_mott as chi_mott
+
+    output_root = tmp_path / 'out'
+    root = output_root / 'pkg'
+    (root / chi.DIRECTORIES[5]).mkdir(parents=True)
+    stage = root / chi.DIRECTORIES[6] / 'origin_replot_x'
+    point = {'status': 'valid', 'Cs_F': 1e-6}
+    metadata = {
+        'input_directory': 'in', 'visual_review_status': 'passed', 'visual_review_note': 'old graphs',
+        'records': [{'kind': 'MT', 'material': 'BOB', 'repeat': 1, 'condition': 3000, 'id': 'r1',
+                     'calculation': {'plot_eligible': True, 'points': [point]}}],
+    }
+    (root / 'metadata.json').write_text(json.dumps(metadata), encoding='utf-8')
+
+    def fake_render(project_root, package_root, plots, eis, *, stage=None, redraw_kinds=None):
+        staged = Path(tmp_path / 'out' / 'pkg' / chi.DIRECTORIES[6] / 'origin_replot_x' / 'export_png' / 'BOB_rep1.png')
+        staged.parent.mkdir(parents=True)
+        staged.write_bytes(b'png')
+        target = package_root / chi.DIRECTORIES[4] / 'BOB_rep1.png'
+        return {'stage': str(staged.parent.parent), 'installs': [[str(staged), str(target)]],
+                'graphs': [{'kind': 'MT', 'project': 'p1.opju'}]}
+
+    monkeypatch.setattr(chi_mott, 'render_chi_with_existing_helper', fake_render)
+    monkeypatch.setattr(chi, '_write_report', lambda *args: None)
+    monkeypatch.setattr(chi, '_snapshot_scripts', lambda *args: None)
+
+    chi.replot_chi_electrochem(tmp_path / 'project', root, with_eis=False, force=True, output_root=output_root)
+
+    assert (root / chi.DIRECTORIES[4] / 'BOB_rep1.png').read_bytes() == b'png'
+    written = json.loads((root / 'metadata.json').read_text(encoding='utf-8'))
+    assert written['origin_status'] == 'saved_reopened_native_exported'
+    assert written['plot_count'] == 1 and written['eis_plot_count'] == 0
+    assert 'visual_review_status' not in written and 'visual_review_note' not in written
+    assert not (stage / 'export_png').exists()

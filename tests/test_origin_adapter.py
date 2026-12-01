@@ -19,7 +19,6 @@ from src.origin.adapter import (
     reexport_tif_from_reopened_opju,
     material_color_report_batch,
     _record_material_color_assignments,
-    _ensure_tif_600_dpi,
     _write_material_color_report,
     build_origin_invocation_script,
     build_origin_plot_job,
@@ -1112,7 +1111,12 @@ class OriginSmokeTestUnavailableDependencies(unittest.TestCase):
             Image.new("RGB", (3216, 2461), "white").save(path, format="TIFF", dpi=(600, 600))
 
             with self.assertRaises(TifResolutionValidationError):
-                _ensure_tif_600_dpi(path, GRAPH4_FIXED_STYLE)
+                validate_tif_physical_resolution(
+                    path,
+                    page_width_origin_units=float(GRAPH4_FIXED_STYLE.page_width),
+                    page_height_origin_units=float(GRAPH4_FIXED_STYLE.page_height),
+                    dpi=600,
+                )
 
             with Image.open(path) as image:
                 self.assertEqual(image.size, (3216, 2461))
@@ -1130,7 +1134,12 @@ class OriginSmokeTestUnavailableDependencies(unittest.TestCase):
             )
             Image.new("RGB", expected_size, "white").save(path, format="TIFF", dpi=(600, 600))
 
-            evidence = _ensure_tif_600_dpi(path, GRAPH4_FIXED_STYLE)
+            evidence = validate_tif_physical_resolution(
+                    path,
+                    page_width_origin_units=float(GRAPH4_FIXED_STYLE.page_width),
+                    page_height_origin_units=float(GRAPH4_FIXED_STYLE.page_height),
+                    dpi=600,
+                )
 
             self.assertEqual((evidence.width_px, evidence.height_px), expected_size)
             self.assertAlmostEqual(evidence.effective_dpi_x, 600, delta=1)

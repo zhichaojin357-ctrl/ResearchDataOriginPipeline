@@ -88,15 +88,6 @@ def _build_template_xrd_multisource_table(pairing: TargetPairing, template: _mod
     }
 
 
-def _template_xrd_target_sample_series_count(pairing: TargetPairing, template: _models_mod.TemplateCandidate) -> int:
-    target = max(int(template.plot_count or 0), 1)
-    if pairing.product_key == "XRD" and _template_xrd_has_reference_card(pairing, template):
-        # The reviewed standard-card XRD template has extra plot/layer entries for
-        # the card, so page plot_count is not the sample count.
-        target = 4
-    return target
-
-
 def _template_xrd_normalized_offset_rows(
     headers: list[str],
     rows: list[list[float | str | None]],
@@ -170,14 +161,6 @@ def _template_xrd_reference_stick_series(
             rows = [[x_value, y_value] for x_value, y_value in zip(grid, y_values)]
             return ((f"{_tables_common_mod._template_series_label_from_path(card)}_JCPDS_card_sticks", rows), card)
     return None
-
-
-def _template_xrd_has_reference_card(pairing: TargetPairing, template: _models_mod.TemplateCandidate) -> bool:
-    """Recognize an explicit Jade card without probing sibling directories."""
-    return (
-        _template_xrd_explicit_jade_card_config(pairing) is not None
-        or bool(_template_xrd_reference_card_files(pairing, template))
-    )
 
 
 def _template_xrd_explicit_jade_card_config(pairing: TargetPairing) -> dict[str, object] | None:

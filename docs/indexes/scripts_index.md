@@ -16,7 +16,5 @@
 | `scripts/data_types/xrd/plot_xrd_no_card_overlay_origin.py` | True | xrd_origin_helper | keep | False |
 | `scripts/origin/README.md` | False | script_layout_index | keep | False |
 | `scripts/origin/origin_plot_from_template.ps1` | True | formal_origin_helper | keep | False |
-| `scripts/reports/README.md` | False | script_layout_index | keep | False |
-| `scripts/reports/regenerate_manual_review_filtered.py` | True | report_generation | keep | False |
 | `scripts/validation/README.md` | False | script_layout_index | keep | False |
 | `scripts/validation/verify_jeol_epr_decode_against_exports.py` | True | epr_raw_format_validation | keep | False |

@@ -33,12 +33,6 @@ def _preview_difference_metrics(left, right) -> dict[str, object]:
     }
 
 
-def _template_preview_difference_metrics(reference: Path, generated: Path) -> dict[str, object]:
-    left, right = _load_preview_pair(reference, generated)
-    with left, right:
-        return _preview_difference_metrics(left, right)
-
-
 def _resize_template_preview_to_width(image, target_width: int):
     if image.width == target_width:
         return image
@@ -69,12 +63,6 @@ def _make_preview_side_by_side(left, right, output: Path) -> None:
     canvas.paste(right, (left.width + gap, label_height))
     output.parent.mkdir(parents=True, exist_ok=True)
     canvas.save(output)
-
-
-def _make_template_preview_side_by_side(reference: Path, generated: Path, output: Path) -> None:
-    left, right = _load_preview_pair(reference, generated)
-    with left, right:
-        _make_preview_side_by_side(left, right, output)
 
 
 def _resize_template_preview_to_height(image, target_height: int):

@@ -10,26 +10,6 @@ from src.processors.calculations import (
 )
 
 
-def is_available() -> bool:
-    return is_module_available("cwepr") or is_module_available("eprpy")
-
-
-def version_info() -> dict[str, object]:
-    return {
-        "cwepr": {"available": is_module_available("cwepr"), "version": version_for("cwepr", "cwepr")},
-        "EPRpy": {"available": is_module_available("eprpy"), "version": version_for("EPRpy", "eprpy")},
-    }
-
-
-def capabilities() -> dict[str, object]:
-    return {
-        "data_types": ["EPR"],
-        "methods": ["cw-EPR import/probe", "field-intensity candidate metrics"],
-        "outputs": ["peak_to_peak_intensity_candidate"],
-        "forbidden_claims": ["no radical assignment"],
-    }
-
-
 def process_or_analyze(
     field: Sequence[float],
     intensity: Sequence[float],
@@ -115,13 +95,3 @@ def _g_candidate(
     magnetic_field_unit: object = None,
 ) -> float | None:
     return epr_g_candidate(field_value, frequency_ghz, magnetic_field_unit)
-
-
-def smoke_test() -> dict[str, object]:
-    result = process_or_analyze(
-        [330, 331, 332],
-        [0.0, 1.5, -0.5],
-        microwave_frequency_ghz=[9.8, 9.8, 9.8],
-        magnetic_field_unit="mT",
-    )
-    return {"ok": result["ok"], "result": result}

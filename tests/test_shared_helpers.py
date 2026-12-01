@@ -16,7 +16,6 @@ from src.core.origin_runtime import (
     cleanup_origin_runtime_directory,
     copy_runtime_artifact,
 )
-from src.core.output_sanitizer import sanitize_report_payload
 from src.core.xrd_helpers import interpolated_y, relative_path, to_finite_float
 
 
@@ -172,21 +171,6 @@ def test_file_sha256_and_path_containment_helpers(tmp_path: Path) -> None:
     assert is_under_or_equal(child, root)
     assert is_under_or_equal(root, root)
     assert not is_under_or_equal(tmp_path / "other.txt", root)
-
-
-def test_sanitize_report_payload_recurses_through_nested_values(tmp_path: Path) -> None:
-    project = tmp_path / "project"
-    output = tmp_path / "output"
-    payload = {
-        "path": str(project / "input" / "raw_data" / "sample.csv"),
-        "items": [str(output / "reports" / "plan.json"), {"keep": 3}],
-    }
-
-    cleaned = sanitize_report_payload(project, payload, output)
-
-    assert cleaned["path"] == "input/raw_data/sample.csv"
-    assert cleaned["items"][0] == "reports/plan.json"
-    assert cleaned["items"][1]["keep"] == 3
 
 
 def test_validate_tif_physical_resolution_returns_read_only_evidence(tmp_path: Path) -> None:

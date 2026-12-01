@@ -16,7 +16,6 @@ from src.core.template_product_builder import (
     _build_template_bet_multisource_table,
     _build_template_xrd_multisource_table,
     _build_template_xy_multisource_table,
-    _select_template_bet_candidate_cohort,
     _template_bet_series_label_from_path,
     _template_candidate_files,
     _template_display_path,
@@ -39,7 +38,8 @@ from src.core.template_product_builder import (
     _strict_style_readback,
     _template_conformance_acceptance_reasons,
     _template_plot_count,
-    _template_strict_visual_reasons,
+    _template_preview_review_reasons,
+    _template_style_data_binding_reasons,
     _validate_independent_style_replay_item,
     _template_epr_origin_processing_script,
     _template_epr_explicit_label,
@@ -56,7 +56,6 @@ from src.core.template_product_builder import (
     is_template_xps_component_curve_header,
     template_plot_type_for_header,
     _write_template_preview_comparison,
-    template_xps_component_fill_pairs,
     prepare_template_product,
 )
 from src.core.template_product_common import ProductContext, TargetPairing
@@ -718,7 +717,6 @@ def test_template_xps_components_are_followed_by_template_fill_baselines() -> No
     assert rows[1][4] == 0.2
     assert rows[0][6] == 0.0
     assert rows[1][6] == 0.2
-    assert template_xps_component_fill_pairs(headers) == [(3, 4), (5, 6)]
 
     in_situ_headers, _in_situ_rows = _xps_records_to_offset_table(
         [record],
@@ -737,7 +735,6 @@ def test_template_xps_components_are_followed_by_template_fill_baselines() -> No
         "BOBC_background",
         "BOBC_envelope",
     ]
-    assert template_xps_component_fill_pairs(in_situ_headers) == [(2, 3), (4, 5)]
 
     reviewed_headers, reviewed_rows = _xps_records_to_offset_table(
         [record],
@@ -773,7 +770,6 @@ def test_template_xps_components_are_followed_by_template_fill_baselines() -> No
         "BOBC_background",
         "BOBC_envelope",
     ]
-    assert template_xps_component_fill_pairs(non_in_situ_headers) == [(1, 2), (4, 5)]
 
 
 def test_template_xps_fill_baseline_is_masked_to_component_valid_points() -> None:
@@ -1924,30 +1920,6 @@ def test_template_epr_adaptive_four_trace_origin_columns_and_graph_are_dynamic(t
 
 
 
-def test_template_bet_selects_one_material_each_from_coherent_cohort(tmp_path: Path) -> None:
-    bet_root = tmp_path / "BET"
-    seed = bet_root / "new_single" / "20260701-BOBC.XLS"
-    scattered = bet_root / "old_single" / "20260101-CWO.XLS"
-    cohort = bet_root / "grouped" / "20260421"
-    grouped = [
-        cohort / "1-BOBC-All Pore.XLS",
-        cohort / "2-CWO-All Pore.XLS",
-        cohort / "3-BiCu-All Pore.XLS",
-        cohort / "4-BOBC-4-XIN-All Pore.XLS",
-    ]
-    for path in [seed, scattered, *grouped]:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(b"placeholder")
-
-    selected, selected_cohort = _select_template_bet_candidate_cohort(
-        [seed, scattered, *grouped],
-        3,
-    )
-
-    assert selected_cohort == cohort
-    assert [_template_bet_series_label_from_path(path) for path in selected] == ["BOBC", "CWO", "BiCu"]
-
-
 def test_template_pl_selects_only_requested_scan_family_and_material_labels(tmp_path: Path) -> None:
     root = tmp_path / "PL" / "bobc+cwo+bc"
     root.mkdir(parents=True)
@@ -2746,37 +2718,22 @@ def test_saved_style_conformance_blocks_fail_severity_and_axis_title_overlap_ris
 
 
 def test_strict_preview_rejects_plot_count_delta_even_with_low_rms_and_strong_style_match() -> None:
-    reasons = _template_strict_visual_reasons(
-        ready=True,
-        plot_count_delta=-2,
-        style_match_ratio=1.0,
-        preview_rms=24.9,
-    )
-
-    assert reasons == ["plot count differs from template by -2"]
+    assert _template_style_data_binding_reasons(ready=True, plot_count_delta=-2, style_match_ratio=1.0) == [
+        "plot count differs from template by -2"
+    ]
+    assert _template_preview_review_reasons(ready=True, preview_rms=24.9) == []
 
 
 def test_strict_preview_blocks_high_rms_even_when_style_and_plot_count_match() -> None:
-    reasons = _template_strict_visual_reasons(
-        ready=True,
-        plot_count_delta=0,
-        style_match_ratio=0.98,
-        preview_rms=61.0,
-    )
-
-    assert reasons == ["preview RMS 61.00 is above 35.00"]
+    assert _template_style_data_binding_reasons(ready=True, plot_count_delta=0, style_match_ratio=0.98) == []
+    assert _template_preview_review_reasons(ready=True, preview_rms=61.0) == ["preview RMS 61.00 is above 35.00"]
 
 
 def test_strict_preview_blocks_high_rms_for_text_only_legend_policy() -> None:
-    reasons = _template_strict_visual_reasons(
-        ready=True,
-        plot_count_delta=0,
-        style_match_ratio=0.88,
-        preview_rms=57.7,
-        text_only_legend=True,
-    )
-
-    assert reasons == ["preview RMS 57.70 is above 35.00"]
+    assert _template_style_data_binding_reasons(
+        ready=True, plot_count_delta=0, style_match_ratio=0.88, text_only_legend=True
+    ) == []
+    assert _template_preview_review_reasons(ready=True, preview_rms=57.7) == ["preview RMS 57.70 is above 35.00"]
 
 
 def test_template_plot_count_uses_visible_template_count_not_available_source_series() -> None:

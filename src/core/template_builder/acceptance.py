@@ -1611,35 +1611,6 @@ def _is_xrd_clean_rebuild_preview_product(product: dict[str, object], metadata: 
     return False
 
 
-def _template_strict_visual_reasons(
-    *,
-    ready: bool,
-    plot_count_delta: int,
-    style_match_ratio: float | None,
-    preview_rms: float | None,
-    text_only_legend: bool = False,
-) -> list[str]:
-    """Compatibility wrapper for the former combined visual gate.
-
-    New code must consume style/data-binding blockers and preview-review
-    signals separately.  Keeping this wrapper avoids breaking older callers.
-    """
-
-    reasons = _template_style_data_binding_reasons(
-        ready=ready,
-        plot_count_delta=plot_count_delta,
-        style_match_ratio=style_match_ratio,
-        text_only_legend=text_only_legend,
-    )
-    reasons.extend(
-        _template_preview_review_reasons(
-            ready=ready,
-            preview_rms=preview_rms,
-        )
-    )
-    return reasons
-
-
 def _template_style_data_binding_reasons(
     *,
     ready: bool,

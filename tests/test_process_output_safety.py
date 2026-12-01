@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 import src.core.file_utils as file_utils
-from src.processors.base import process_supported, process_table_dataset
+from src.processors.base import process_table_dataset
 
 
 XRD_CLASSIFICATION = {
@@ -52,25 +52,17 @@ def test_process_preflights_metadata_before_writing_processed_csv(
     ).exists()
 
 
-def test_process_supported_default_does_not_overwrite_existing_outputs(
+def test_process_table_dataset_default_does_not_overwrite_its_own_outputs(
     tmp_path: Path,
 ) -> None:
     project = tmp_path / "project"
     project.mkdir()
     source = _xrd_source(tmp_path)
     output_root = tmp_path / "output"
-    manifest = {
-        "classifications": [
-            {
-                **XRD_CLASSIFICATION,
-                "files": [str(source)],
-            }
-        ]
-    }
-
-    first = process_supported(
+    first = process_table_dataset(
         project,
-        manifest,
+        XRD_CLASSIFICATION,
+        source,
         no_origin=True,
         output_root=output_root,
     )
@@ -78,14 +70,15 @@ def test_process_supported_default_does_not_overwrite_existing_outputs(
     original = processed.read_bytes()
 
     with pytest.raises(FileExistsError, match="force=True"):
-        process_supported(
+        process_table_dataset(
             project,
-            manifest,
+            XRD_CLASSIFICATION,
+            source,
             no_origin=True,
             output_root=output_root,
         )
 
-    assert first[0]["processing_status"] == "processed_no_origin"
+    assert first["processing_status"] == "processed_no_origin"
     assert processed.read_bytes() == original
 
 

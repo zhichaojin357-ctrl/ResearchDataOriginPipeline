@@ -937,22 +937,3 @@ def _queue_dataset_suffix(triage: dict | None) -> str:
         return ""
     digest = hashlib.sha256(queue_id.encode("utf-8")).hexdigest()[:12]
     return safe_name(f"q_{digest}")
-
-
-def process_supported(project_root: Path, manifest: dict, *, no_origin: bool = True, force: bool = False, output_root: Path | None = None) -> list[dict]:
-    results = []
-    for classification in manifest["classifications"]:
-        if not classification["supported_in_pipeline"]:
-            continue
-        for file_name in classification["files"]:
-            results.append(
-                process_table_dataset(
-                    project_root,
-                    classification,
-                    Path(file_name),
-                    no_origin=no_origin,
-                    force=force,
-                    output_root=output_root,
-                )
-            )
-    return results

@@ -450,57 +450,6 @@ class Phase12MixedTriageTest(unittest.TestCase):
             self.assertEqual(failures["failures"][0]["triage_decision"], "AUTO_PROCESS")
             self.assertTrue(failures["failures"][0]["whether_retry_with_manual_override_is_possible"])
 
-    def test_process_blocks_raw_queue_when_locked_result_processed_hashes_are_present(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            project = Path(tmp)
-            raw = project / "input" / "raw_data" / "XRD"
-            raw.mkdir(parents=True)
-            source = raw / "synthetic_xrd.csv"
-            write_xrd(source)
-            run_triage(project, project / "input" / "raw_data", TriageOptions(min_confidence=0.75))
-            locked_result = default_output_root(project) / "locked_origin_results_20260531_041538"
-            locked_result.mkdir(parents=True)
-            (locked_result / "index.csv").write_text(f"source_hash\n{file_hash(source)}\n", encoding="utf-8")
-
-            code = run_process(
-                project,
-                project / "input" / "raw_data",
-                ProcessOptions(
-                    no_origin=True,
-                    from_queue=default_output_root(project) / "reports" / "processing_queue.json",
-                    force=True,
-                ),
-            )
-
-            self.assertEqual(code, 2)
-            self.assertEqual(list((default_output_root(project) / "metadata").rglob("metadata.json")), [])
-            failures = json.loads((default_output_root(project) / "reports" / "processing_failures.json").read_text(encoding="utf-8"))
-            self.assertEqual(failures["failures"][0]["failure_stage"], "queue_validation")
-            self.assertIn("auto_process_queue.json", failures["failures"][0]["error_message"])
-
-    def test_auto_select_blocks_locked_result_processed_hashes_from_raw_queue(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            project = Path(tmp)
-            raw = project / "input" / "raw_data" / "XRD"
-            raw.mkdir(parents=True)
-            source = raw / "synthetic_xrd.csv"
-            write_xrd(source)
-            locked_result = default_output_root(project) / "locked_origin_results_20260531_041538"
-            locked_result.mkdir(parents=True)
-            (locked_result / "index.csv").write_text(f"source_hash\n{file_hash(source)}\n", encoding="utf-8")
-
-            code = run_process(
-                project,
-                project / "input" / "raw_data",
-                ProcessOptions(no_origin=True, auto_select=True, force=True),
-            )
-
-            self.assertEqual(code, 2)
-            self.assertEqual(list((default_output_root(project) / "metadata").rglob("metadata.json")), [])
-            failures = json.loads((default_output_root(project) / "reports" / "processing_failures.json").read_text(encoding="utf-8"))
-            self.assertEqual(failures["failures"][0]["failure_stage"], "queue_validation")
-            self.assertIn("auto_process_queue.json", failures["failures"][0]["error_message"])
-
     def test_process_from_queue_reports_missing_source_hash_without_processing(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)

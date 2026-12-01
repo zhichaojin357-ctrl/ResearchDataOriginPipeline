@@ -140,24 +140,6 @@ def _numeric_xy_points(rows: list[list[float | str | None]]) -> list[tuple[float
     return sorted(points.items(), key=lambda item: item[0])
 
 
-def _interpolated_series_y(points: list[tuple[float, float]], x_value: float) -> float | None:
-    if not points:
-        return None
-    if x_value < points[0][0] or x_value > points[-1][0]:
-        return None
-    for index, (point_x, point_y) in enumerate(points):
-        if abs(point_x - x_value) <= 1e-12:
-            return point_y
-        if point_x > x_value and index > 0:
-            prev_x, prev_y = points[index - 1]
-            span = point_x - prev_x
-            if span == 0:
-                return point_y
-            fraction = (x_value - prev_x) / span
-            return prev_y + fraction * (point_y - prev_y)
-    return points[-1][1]
-
-
 def _template_candidate_files(
     pairing: TargetPairing,
     template: _models_mod.TemplateCandidate,

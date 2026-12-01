@@ -3,7 +3,6 @@ from __future__ import annotations
 import importlib
 import importlib.metadata as metadata
 import importlib.util
-from collections.abc import Iterable
 from functools import lru_cache
 from typing import Any
 
@@ -67,8 +66,3 @@ def metadata_provenance(
         "claim_policy": "candidate metrics only; scientific interpretation requires manual review",
         "forbidden_claims_enforced": list(FORBIDDEN_CLAIM_TOKENS),
     }
-
-
-def contains_forbidden_claims(values: Iterable[object]) -> bool:
-    text = " ".join(str(value).casefold() for value in values)
-    return any(token in text for token in FORBIDDEN_CLAIM_TOKENS)

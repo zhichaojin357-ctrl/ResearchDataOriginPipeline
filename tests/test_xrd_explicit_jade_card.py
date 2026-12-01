@@ -84,7 +84,7 @@ def test_explicit_jade_card_uses_only_the_configured_card_without_sibling_scan(t
         lambda *args: pytest.fail("an explicit Jade card must not scan text-card siblings"),
     )
 
-    assert builder._template_xrd_target_sample_series_count(pairing, template) == 4
+    assert builder._template_xrd_explicit_jade_card_config(pairing) is not None
     built = builder._build_template_xrd_multisource_table(pairing, template)
 
     assert built is not None
@@ -127,7 +127,7 @@ def test_explicit_jade_card_requires_an_absolute_database_directory(tmp_path: Pa
     )
 
     with pytest.raises(ValueError, match="must be an absolute path"):
-        builder._template_xrd_target_sample_series_count(pairing, template)
+        builder._build_template_xrd_multisource_table(pairing, template)
 
 
 def test_explicit_jade_card_without_scan_range_peaks_is_rejected(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

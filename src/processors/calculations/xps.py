@@ -44,24 +44,6 @@ def xps_numeric_curve_labels(rows: list[dict[str, str]]) -> list[str]:
     ]
 
 
-def xps_numeric_curves(rows: list[dict[str, str]]) -> dict[str, list[float]]:
-    if not rows:
-        return {}
-    binding_key = matching_key(rows[0], ["binding energy", "bindingenergy"])
-    curves: dict[str, list[float]] = {}
-    for key in rows[0]:
-        if key == binding_key:
-            continue
-        values = []
-        for row in rows:
-            value = _resolved_numeric(row, key)
-            if value is not None:
-                values.append(float(value))
-        if values:
-            curves[key] = values
-    return curves
-
-
 def xps_processed_table(
     numeric: list[tuple[float, float]],
     rows: list[dict[str, str]],

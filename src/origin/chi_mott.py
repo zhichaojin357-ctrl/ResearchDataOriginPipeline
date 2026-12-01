@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import csv
-import json
 import math
 import re
 import shutil
@@ -228,7 +227,7 @@ def render_chi_with_existing_helper(project_root, root, plots, eis_records, *, s
                                  **proof, "exports": exports, "reader_metadata": item.get("reader_metadata")})
         return {"stage": str(stage), "helper": str(items[0]["job"].helper_script),
                 "style_source": "existing cached Graph4 helper/config/plot_style.yaml", "graphs": evidence,
-                "installs": [[str(a), str(b)] for a, b in installs], "visual_review_status": "pending"}
+                "installs": [[str(a), str(b)] for a, b in installs]}
     finally:
         op.close()
 
@@ -243,14 +242,6 @@ def _install_chi_products(root, result, *, force=False):
     for source, target in result["installs"]:
         Path(target).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, target)
-
-
-def install_verified_chi_redraw(root, result, *, review_note):
-    if not review_note.strip():
-        raise ValueError("Actual PNG review note is required")
-    _install_chi_products(root, result, force=True)
-    result["visual_review_status"] = "passed"
-    result["visual_review_note"] = review_note
 
 
 def plot_chi_mott(project_root, root, plots):

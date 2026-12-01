@@ -3,7 +3,6 @@ from __future__ import annotations
 import math
 import re
 
-from src.core import template_numeric as _template_numeric_mod
 from src.core.template_numeric import _finite_float
 from src.core.template_numeric import _finite_numeric_value
 from src.core.template_product_common import ProductContext
@@ -403,14 +402,6 @@ def _bet_template_legend_label(label: str, *, is_desorption: bool) -> str:
         material = value or "Series"
     branch = "Desorption" if is_desorption else "Adsorption"
     return f"{material} ({branch})"
-
-
-def _validate_verified_bet_current_data(
-    rows: list[list[object]],
-    xy_ranges: list[dict[str, int]],
-    graph_snapshot: dict[str, object],
-) -> dict[str, object]:
-    return _template_numeric_mod._validate_verified_current_data("BET", rows, xy_ranges, graph_snapshot)
 
 
 def _apply_adaptive_bet_oth_json_text_policy(

@@ -1,32 +1,16 @@
 from __future__ import annotations
 
-import csv
 import json
-import sys
 from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 
-from src.core.auto_queue import AutoQueueOptions, plan_auto_queue
 from src.core.project import default_output_root, load_project_config
-from src.core.readiness import ReadinessOptions, run_readiness
 from src.core.runtime_paths import create_run_output_layout
-from src.core.runtime_paths import resolve_origin_helper, resolve_origin_reference_pattern, resolve_output_root, resolve_locked_result_index
+from src.core.runtime_paths import resolve_origin_helper, resolve_origin_reference_pattern, resolve_output_root
 from src.core.xps_heterojunction import discover_default_xps_sample_files
 from src.origin.adapter import build_origin_plot_job
-
-
-def test_locked_result_index_auto_discovers_latest_package(tmp_path: Path):
-    output_root = default_output_root(tmp_path)
-    older = output_root / "locked_origin_results_20260101_000000"
-    newer = output_root / "locked_origin_results_20260201_000000"
-    older.mkdir(parents=True)
-    newer.mkdir(parents=True)
-    (older / "index.csv").write_text("source_hash\nold\n", encoding="utf-8")
-    (newer / "index.csv").write_text("source_hash\nnew\n", encoding="utf-8")
-
-    assert resolve_locked_result_index(tmp_path) == newer / "index.csv"
 
 
 def test_default_output_root_is_workspace_sibling_output_folder(tmp_path: Path):
@@ -140,51 +124,6 @@ def test_create_run_output_layout_resolves_relative_output_base_from_project_roo
 
     assert layout.root == project / "output" / "runs" / "20260711_150000_relative_base"
     assert layout.manifest.is_file()
-
-
-def test_auto_queue_uses_locked_result_env_package_when_processed_index_not_explicit(tmp_path: Path, monkeypatch):
-    workspace = tmp_path / "workspace"
-    source = _write(workspace / "EIS" / "old.csv", "x,y\n1,2\n")
-    source_hash = _sha256(source)
-    queue_path = tmp_path / "output" / "reports" / "processing_queue.json"
-    queue_path.parent.mkdir(parents=True)
-    queue_path.write_text(
-        json.dumps({"items": [_queue_item("EIS/old.csv", source_hash)]}),
-        encoding="utf-8",
-    )
-    package = tmp_path / "custom_package"
-    package.mkdir()
-    with (package / "index.csv").open("w", encoding="utf-8", newline="") as handle:
-        writer = csv.DictWriter(handle, fieldnames=["source_hash"])
-        writer.writeheader()
-        writer.writerow({"source_hash": source_hash})
-    monkeypatch.setenv("RESEARCHDATAORIGINPIPELINE_LOCKED_RESULT_PACKAGE", str(package))
-
-    plan = plan_auto_queue(tmp_path, AutoQueueOptions(queue=queue_path, workspace_root=workspace))
-
-    assert plan["summary"]["skipped_count"] == 1
-    assert plan["processed_index"] == "custom_package/index.csv"
-    assert not Path(plan["processed_index"]).is_absolute()
-
-
-def test_readiness_can_skip_legacy_project_path_check(tmp_path: Path):
-    project = tmp_path / "ResearchDataOriginPipeline"
-    legacy = tmp_path / "GroupMeetingAutoPPT"
-    legacy.mkdir()
-    _write_minimal_readiness_project(project)
-
-    code = run_readiness(
-        project,
-        ReadinessOptions(
-            expected_locked_result_count=1,
-            f_drive_backup=None,
-            check_legacy_project_path=False,
-        ),
-    )
-    report = json.loads((resolve_output_root(project) / "reports" / "readiness_report.json").read_text(encoding="utf-8"))
-
-    assert code == 0
-    assert "old_project_path_absent" not in {check["name"] for check in report["checks"]}
 
 
 def test_origin_helper_script_can_be_configured(tmp_path: Path):
@@ -315,117 +254,10 @@ def test_xps_default_discovery_reads_configured_sample_dirs(tmp_path: Path):
     assert notes == []
 
 
-def _queue_item(relative_path: str, source_hash: str, *, data_type: str = "EIS") -> dict:
-    return {
-        "queue_id": source_hash[:16],
-        "relative_path": relative_path,
-        "source_hash": source_hash,
-        "data_type": data_type,
-        "selected_processor": f"{data_type.casefold().replace('-', '_')}_processor",
-        "decision": "AUTO_PROCESS",
-        "confidence_score": 0.85,
-        "validity_score": 1.0,
-    }
-
-
 def _write(path: Path, text: str) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
     return path
-
-
-def _sha256(path: Path) -> str:
-    import hashlib
-
-    return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
-def _write_minimal_readiness_project(project: Path) -> None:
-    workspace = project / "workspace_data" / "LL_detection_copy_20260530"
-    output_root = default_output_root(project)
-    package = output_root / "locked_origin_results_20260531_041538"
-    reports = output_root / "reports"
-    dashboard = output_root / "review_dashboard"
-    docs = project / "docs" / "reports"
-    workspace.mkdir(parents=True)
-    package.mkdir(parents=True)
-    reports.mkdir(parents=True)
-    dashboard.mkdir(parents=True)
-    docs.mkdir(parents=True)
-    with (package / "index.csv").open("w", encoding="utf-8", newline="") as handle:
-        writer = csv.DictWriter(handle, fieldnames=["source_hash"])
-        writer.writeheader()
-        writer.writerow({"source_hash": "hash-a"})
-    (package / "result_summary.json").write_text(
-        json.dumps({"total_results": 1, "by_type": {"EIS": 1}}),
-        encoding="utf-8",
-    )
-    (reports / "manual_review_required_filtered.csv").write_text("relative_path\na.csv\n", encoding="utf-8")
-    _write_review_xlsx(reports / "manual_review_required_filtered.xlsx")
-    (reports / "manual_review_required_filtered_report.md").write_text("Rows requiring user review: 1\n", encoding="utf-8")
-    (reports / "auto_process_plan.json").write_text(
-        json.dumps({"summary": {"accepted_count": 1, "blocked_count": 0, "will_run_process": False, "will_launch_origin": False}}),
-        encoding="utf-8",
-    )
-    (reports / "auto_process_queue.json").write_text(
-        json.dumps({"items": [{"origin_export_allowed": False, "manual_check_required": True, "promoted_by_workflow": "auto_queue_dry_run", "queue_note": "New AUTO_PROCESS candidate not represented in locked result package; no processing has been run by auto-queue."}]}),
-        encoding="utf-8",
-    )
-    (reports / "review_queue_final_summary.md").write_text("Current manual-review workbook\n", encoding="utf-8")
-    (docs / "review_queue_final_summary.md").write_text("Current manual-review workbook\n", encoding="utf-8")
-    (reports / "validation_report.md").write_text(
-        "# Validation Report\n\n"
-        "- Deferred/reference registry semantics: pass\n"
-        "- PPT forbidden paths: pass\n"
-        "- Kinetics processor paths: pass\n",
-        encoding="utf-8",
-    )
-    (reports / "origin_batch_plan.json").write_text(
-        json.dumps(
-            {
-                "summary": {"total_manifest_items": 1, "planned_count": 0, "skipped_count": 1, "blocked_count": 0, "will_launch_origin": False},
-                "execution": {"blocked": False, "origin_launch": False},
-                "skipped_items": [{"result_id": "one"}],
-                "blocked_items": [],
-            }
-        ),
-        encoding="utf-8",
-    )
-    (reports / "override_proposals_after_triage_optimization.json").write_text(json.dumps({"items": [], "count": 0}), encoding="utf-8")
-    (reports / "review_decisions_template.csv").write_text("proposal_id\n", encoding="utf-8")
-    (reports / "reviewed_queue_plan.json").write_text(
-        json.dumps(
-            {
-                "input_hashes": {
-                    "proposals_sha256": _sha256(reports / "override_proposals_after_triage_optimization.json"),
-                    "decisions_sha256": _sha256(reports / "review_decisions_template.csv"),
-                },
-                "summary": {"total_proposals": 0, "decision_rows": 0, "approved_count": 0, "skipped_count": 0, "blocked_count": 0, "queue_item_count": 0, "will_launch_origin": False, "will_run_process": False},
-            }
-        ),
-        encoding="utf-8",
-    )
-    for name in ["README.md", "PROJECT_STATUS.md", "TASK_BOARD.md", "AGENT_HANDOFF.md"]:
-        (project / name).write_text("ResearchDataOriginPipeline\n", encoding="utf-8")
-    docs_root = project / "docs"
-    (docs_root / "REAL_DATA_INTAKE_GUIDE.md").write_text("ResearchDataOriginPipeline\n", encoding="utf-8")
-    (docs_root / "REAL_DATA_COMPATIBILITY_MATRIX.md").write_text("ResearchDataOriginPipeline\n", encoding="utf-8")
-    dashboard.joinpath("index.md").write_text(
-        "[Current](../reports/manual_review_required_filtered.xlsx)\n"
-        "[Plan](../reports/auto_process_plan.md)\n",
-        encoding="utf-8",
-    )
-
-
-def _write_review_xlsx(path: Path) -> None:
-    from openpyxl import Workbook
-
-    workbook = Workbook()
-    review = workbook.active
-    review.title = "Review"
-    review.append(["relative_path"])
-    review.append(["a.csv"])
-    workbook.save(path)
 
 
 def _write_minimal_xlsx(path: Path) -> None:

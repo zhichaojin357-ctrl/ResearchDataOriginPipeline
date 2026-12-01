@@ -85,7 +85,6 @@ from .tables_common import (
     _template_exact_shared_x_overlay_table,
     _template_independent_xy_table,
     _numeric_xy_points,
-    _interpolated_series_y,
     _template_candidate_files,
     _template_ordered_candidate_paths,
     _template_data_hint_paths,
@@ -112,14 +111,11 @@ from .tables_bet_uvvis import (
     _template_bet_generic_isotherm_rows,
     _template_bet_contract_sort_key,
     _template_bet_series_label_from_path,
-    _select_template_bet_candidate_cohort,
 )
 from .tables_xrd import (
     _build_template_xrd_multisource_table,
-    _template_xrd_target_sample_series_count,
     _template_xrd_normalized_offset_rows,
     _template_xrd_reference_stick_series,
-    _template_xrd_has_reference_card,
     _template_xrd_explicit_jade_card_config,
     _template_xrd_explicit_jade_database_dirs,
     _template_xrd_explicit_jade_reference_stick_series,

@@ -99,10 +99,6 @@ def _export_native_tif_with_physical_validation(
     }
 
 
-class _OriginLifecycleFinalizationError(RuntimeError):
-    """Raised when an isolated Origin session cannot be confirmed closed."""
-
-
 def _prepare_template_epr_origin_processed_workbook(operations: object, product: ProductContext) -> dict[str, object]:
     """Run the single approved EPR Origin transform and retain its workbook.
 

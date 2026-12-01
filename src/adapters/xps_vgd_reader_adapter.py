@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from src.adapters.common import import_optional, is_module_available, metadata_provenance, version_for
+from src.adapters.common import import_optional, metadata_provenance, version_for
 
 PACKAGE = "vgd-reader"
 MODULE = "vgd_reader"
@@ -18,23 +18,6 @@ class VgdRowsResult:
     rows: list[dict[str, str]]
     warnings: list[str]
     metadata_provenance: dict[str, Any]
-
-
-def is_available() -> bool:
-    return is_module_available(MODULE)
-
-
-def version_info() -> dict[str, object]:
-    return {"package": PACKAGE, "module": MODULE, "available": is_available(), "version": version_for(PACKAGE, MODULE)}
-
-
-def capabilities() -> dict[str, object]:
-    return {
-        "data_types": ["XPS"],
-        "methods": ["Thermo VGD reader", "spectrum table extraction"],
-        "outputs": ["binding_energy", "intensity", "core_level"],
-        "forbidden_claims": ["no valence assignment", "no peak identity assignment", "no heterojunction mechanism"],
-    }
 
 
 def read_vgd_rows(path: str | Path) -> VgdRowsResult:
@@ -87,10 +70,6 @@ def process_or_analyze(path: str | Path) -> dict[str, object]:
         "manual_check_required": True,
         "metadata_provenance": result.metadata_provenance,
     }
-
-
-def smoke_test() -> dict[str, object]:
-    return {"ok": is_available(), "result": {"available": is_available(), "version_info": version_info()}}
 
 
 def _provenance(

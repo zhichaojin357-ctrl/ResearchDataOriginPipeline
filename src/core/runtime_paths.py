@@ -13,13 +13,11 @@ from src.core.project import load_project_config
 from src.core.project import read_project_yaml
 
 
-DEFAULT_LOCKED_RESULT_PACKAGE_NAME = Path("locked_origin_results_20260531_041538")
 LEGACY_WORKSPACE_ROOT = Path("workspace_data") / "LL_detection_copy_20260530"
 LEGACY_F_DRIVE_BACKUP = Path("F:/课题/LL/检测")
 LEGACY_ORIGIN_HELPER = Path("scripts") / "origin" / "origin_plot_from_template.ps1"
 LEGACY_ORIGIN_REFERENCE_PATTERN = "templates/origin_styles/reference_opju/XRD.opju"
 
-LOCKED_RESULT_PACKAGE_ENV = "RESEARCHDATAORIGINPIPELINE_LOCKED_RESULT_PACKAGE"
 WORKSPACE_ROOT_ENV = "RESEARCHDATAORIGINPIPELINE_WORKSPACE_ROOT"
 F_DRIVE_BACKUP_ENV = "RESEARCHDATAORIGINPIPELINE_F_DRIVE_BACKUP"
 ORIGIN_HELPER_ENV = "RESEARCHDATAORIGINPIPELINE_ORIGIN_HELPER"
@@ -154,38 +152,6 @@ def _checked_output_root(project_root: Path, output_root: Path) -> Path:
     return output_root
 
 
-def resolve_locked_result_package(project_root: Path, override: str | Path | None = None) -> Path:
-    explicit_value = _first_nonempty(
-        str(override) if override is not None else None,
-        os.environ.get(LOCKED_RESULT_PACKAGE_ENV),
-    )
-    if explicit_value:
-        path = resolve_project_path(project_root, explicit_value)
-        return path.parent if path.name.casefold() == "index.csv" else path
-
-    configured_value = _config_value(project_root, "paths", "locked_origin_results")
-    if configured_value:
-        path = resolve_project_path(project_root, configured_value)
-        if path.exists():
-            return path.parent if path.name.casefold() == "index.csv" else path
-
-    output_root = resolve_output_root(project_root)
-    discovered = _latest_existing_dir_with_index(output_root, "*origin_results*")
-    if discovered is not None:
-        return discovered
-    if configured_value:
-        path = resolve_project_path(project_root, configured_value)
-        return path.parent if path.name.casefold() == "index.csv" else path
-    return output_root / DEFAULT_LOCKED_RESULT_PACKAGE_NAME.name
-
-
-def resolve_locked_result_index(project_root: Path, override: str | Path | None = None) -> Path:
-    if override is not None:
-        path = resolve_project_path(project_root, override)
-        return path if path.suffix.casefold() == ".csv" else path / "index.csv"
-    return resolve_locked_result_package(project_root) / "index.csv"
-
-
 def resolve_workspace_root(project_root: Path, override: str | Path | None = None) -> Path:
     value = _first_nonempty(str(override) if override is not None else None, os.environ.get(WORKSPACE_ROOT_ENV))
     if not value:
@@ -228,20 +194,6 @@ def resolve_origin_reference_pattern(project_root: Path, override: str | None = 
         config = load_project_config(project_root, Path("config/default.yaml"))
         value = _first_nonempty(_mapping_value(config, "origin_template", "reference_search_pattern"), _mapping_value(config, "origin_template", "default_reference_project"))
     return str(value or LEGACY_ORIGIN_REFERENCE_PATTERN)
-
-
-def _latest_existing_dir_with_index(parent: Path, pattern: str) -> Path | None:
-    if not parent.exists():
-        return None
-    candidates = [item for item in parent.glob(pattern) if item.is_dir() and (item / "index.csv").is_file()]
-    if not candidates:
-        return None
-    return sorted(candidates, key=lambda item: (item.stat().st_mtime, item.name), reverse=True)[0]
-
-
-def _config_value(project_root: Path, section: str, key: str) -> str | None:
-    config = load_project_config(project_root, Path("config/default.yaml"))
-    return _mapping_value(config, section, key)
 
 
 def _mapping_value(config: dict, section: str, key: str) -> str | None:

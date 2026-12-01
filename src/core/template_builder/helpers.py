@@ -304,14 +304,6 @@ def _template_xps_sample_display_label(sample: str) -> str:
     return replacements.get(text, text)
 
 
-def _read_template_csv_table(path: Path) -> tuple[list[str], list[list[float | str | None]]]:
-    with path.open("r", encoding="utf-8-sig", newline="") as handle:
-        reader = csv.reader(handle)
-        headers = next(reader)
-        rows = [[_models_mod._coerce_csv_cell(cell) for cell in row] for row in reader]
-    return headers, rows
-
-
 def _xps_spin_orbit_suffix(region: str, high_binding_rank: int, count: int) -> str:
     if count < 2:
         return ""
@@ -813,22 +805,6 @@ def _line_widths_accepted(values: object, *, required_origin_units: float = 30.0
     if not numbers:
         return False
     return any(number >= required_origin_units * 0.95 for number in numbers)
-
-
-def _csv_y_bounds(path: Path) -> tuple[float | None, float | None]:
-    values = []
-    with path.open(encoding="utf-8", newline="") as handle:
-        reader = csv.reader(handle)
-        next(reader, None)
-        for row in reader:
-            for cell in row[1:]:
-                try:
-                    value = float(cell)
-                except (TypeError, ValueError):
-                    continue
-                if math.isfinite(value):
-                    values.append(value)
-    return (min(values), max(values)) if values else (None, None)
 
 
 def _csv_bounds_for_columns(path: Path, column_indexes: tuple[int, ...]) -> tuple[float | None, float | None]:

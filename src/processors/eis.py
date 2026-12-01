@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import csv
 import math
 import re
 import statistics
@@ -339,45 +338,6 @@ def _scribner_zplotw_impedance_contract(
     }
 
 
-def select_eis_semicircle_main_branch(
-    cleaning: EisCleaningResult,
-    *,
-    ratio_threshold: float = 1.2,
-    min_prefix_points: int = 4,
-) -> EisCleaningResult:
-    """Keep the main semicircle-like branch before the low-frequency offset tail."""
-    if len(cleaning.cleaned_points) <= max(min_prefix_points, 4):
-        return cleaning
-    cutoff_index: int | None = None
-    for index, point in enumerate(cleaning.cleaned_points):
-        if index < min_prefix_points:
-            continue
-        denominator = max(point.z_real_ohm, 1e-9)
-        if point.minus_z_imag_ohm / denominator > ratio_threshold:
-            cutoff_index = index
-            break
-    if cutoff_index is None or cutoff_index < 4:
-        return cleaning
-    kept = cleaning.cleaned_points[:cutoff_index]
-    tail = cleaning.cleaned_points[cutoff_index:]
-    ignored = list(cleaning.ignored_points)
-    ignored.extend(
-        EisIgnoredPoint(point, "offset_tail_beyond_semicircle_main_branch")
-        for point in tail
-    )
-    warnings = list(cleaning.warnings)
-    warnings.append(
-        "Low-frequency offset tail was excluded from the strict semicircle main-branch draft fit."
-    )
-    return EisCleaningResult(
-        raw_points=list(cleaning.raw_points),
-        cleaned_points=kept,
-        ignored_points=ignored,
-        selected_columns=dict(cleaning.selected_columns),
-        warnings=warnings,
-    )
-
-
 def draft_fit_eis_randles_cpe(points: list[EisPoint], *, fit_points: int = 240) -> EisFitResult:
     fit_points_input = [point for point in points if point.frequency_hz is not None and point.frequency_hz > 0]
     adapter = _draft_fit_with_impedance_adapter(fit_points_input, fit_points=fit_points)
@@ -482,53 +442,6 @@ def randles_cpe_impedance(
     omega = 2 * np.pi * np.asarray(frequency_hz, dtype=float)
     admittance = (1.0 / rct) + q_value * np.power(1j * omega, n_value)
     return rs + 1.0 / admittance
-
-
-def write_eis_points_csv(path: Path, points: Iterable[EisPoint]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8", newline="") as handle:
-        writer = csv.DictWriter(handle, fieldnames=["source_index", "frequency_hz", "z_real_ohm", "minus_z_imag_ohm"])
-        writer.writeheader()
-        for point in points:
-            writer.writerow(point.to_row())
-
-
-def write_ignored_eis_points_csv(path: Path, points: Iterable[EisIgnoredPoint]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8", newline="") as handle:
-        writer = csv.DictWriter(
-            handle,
-            fieldnames=["source_index", "frequency_hz", "z_real_ohm", "minus_z_imag_ohm", "reason"],
-        )
-        writer.writeheader()
-        for item in points:
-            writer.writerow(item.to_dict())
-
-
-def write_eis_fit_csv(path: Path, fit: EisFitResult) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8", newline="") as handle:
-        writer = csv.writer(handle)
-        writer.writerow(["z_real_ohm", "draft_fit_minus_z_imag_ohm"])
-        writer.writerows(fit.points)
-
-
-def eis_plot_rows(cleaned: list[EisPoint], fit: EisFitResult, *, scale: float = 1.0) -> list[list[float | None]]:
-    measured = sorted(cleaned, key=lambda item: (item.z_real_ohm, item.minus_z_imag_ohm))
-    fit_points = sorted(fit.points)
-    output: list[list[float | None]] = []
-    for index in range(max(len(measured), len(fit_points))):
-        measured_point = measured[index] if index < len(measured) else None
-        fit_point = fit_points[index] if index < len(fit_points) else None
-        output.append(
-            [
-                measured_point.z_real_ohm * scale if measured_point else None,
-                measured_point.minus_z_imag_ohm * scale if measured_point else None,
-                fit_point[0] * scale if fit_point else None,
-                fit_point[1] * scale if fit_point else None,
-            ]
-        )
-    return output
 
 
 def eis_measured_plot_rows(points: Iterable[EisPoint], *, scale: float = 1.0) -> list[list[float | None]]:

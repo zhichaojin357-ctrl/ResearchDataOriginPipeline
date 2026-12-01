@@ -7,20 +7,12 @@ import pytest
 from src.adapters import (
     baseline_adapter,
     bet_pygaps_adapter,
-    electrochem_import_adapter,
     eis_impedance_adapter,
-    eis_pyimpspec_adapter,
     epr_adapter,
-    hplc_adapter,
-    image_metadata_adapter,
-    ms_adapter,
-    nmr_adapter,
     peak_detection_adapter,
-    raman_adapter,
     xps_lmfitxps_adapter,
     xps_vgd_reader_adapter,
 )
-from src.adapters.common import contains_forbidden_claims
 from src.processors.calculations import (
     epr_g_candidate,
     local_peak_positions,
@@ -33,7 +25,11 @@ from src.processors.eis import EisPoint, draft_fit_eis_randles_cpe
 
 
 def test_baseline_adapter_smoke_and_fallback(monkeypatch):
-    assert baseline_adapter.smoke_test()["ok"] is True
+    x_values = [float(index) for index in range(20)]
+    y_values = [0.1 * index + (1.0 if index in {8, 9, 10} else 0.0) for index in range(20)]
+    result = baseline_adapter.process_or_analyze(x_values, y_values)
+    assert result["ok"] is True
+    assert len(result["baseline"]) == len(y_values)
     monkeypatch.setattr(baseline_adapter, "import_optional", lambda _module: (None, "simulated missing"))
     result = baseline_adapter.process_or_analyze([0.0, 1.0, 2.0], [0.0, 1.0, 0.0])
     assert result["ok"] is False
@@ -42,8 +38,8 @@ def test_baseline_adapter_smoke_and_fallback(monkeypatch):
 
 
 def test_peak_adapter_smoke_and_calculation_bridge():
-    result = peak_detection_adapter.smoke_test()
-    assert result["ok"] is True
+    result = peak_detection_adapter.process_or_analyze([float(index) for index in range(7)], [0.0, 1.0, 0.2, 2.0, 0.1, 0.7, 0.0])
+    assert result["candidate_peaks"]
     assert local_peak_positions([(0.0, 0.0), (1.0, 2.0), (2.0, 0.0)])
     baseline = spectral_package_baseline_records([(float(i), float(i % 3)) for i in range(8)])
     assert len(baseline) in {0, 8}
@@ -92,13 +88,25 @@ def test_successful_empty_scipy_result_is_not_recomputed(monkeypatch):
 
 
 def test_xps_label_summary_matches_full_curves_with_empty_and_delayed_values():
-    from src.processors.calculations import xps_numeric_curves, xps_package_results
+    from src.processors.calculations import xps_package_results
+    from src.processors.calculations.common import _resolved_numeric, matching_key
+
+    def full_curves(rows: list[dict[str, str]]) -> dict[str, list[float]]:
+        binding_key = matching_key(rows[0], ["binding energy", "bindingenergy"])
+        curves: dict[str, list[float]] = {}
+        for key in rows[0]:
+            if key == binding_key:
+                continue
+            values = [float(value) for row in rows if (value := _resolved_numeric(row, key)) is not None]
+            if values:
+                curves[key] = values
+        return curves
 
     rows = [
         {"binding energy": "165", "raw intensity": "10", "C1s A": "", "Residuals": "0", "empty": ""},
         {"binding energy": "164", "raw intensity": "12", "C1s A": "4", "Residuals": "1", "empty": ""},
     ]
-    assert xps_package_results(rows) == xps_lmfitxps_adapter.process_or_analyze(xps_numeric_curves(rows))
+    assert xps_package_results(rows) == xps_lmfitxps_adapter.process_or_analyze(full_curves(rows))
 
 
 def test_processor_baseline_bridge_uses_adapter_corrected_signal(monkeypatch):
@@ -142,13 +150,6 @@ def test_eis_adapters_do_not_claim_circuits():
     result = eis_impedance_adapter.process_or_analyze([1000, 100], [10, 20], [-3, -4])
     assert result["ok"] is True
     assert result["bode"][0]["impedance_magnitude"] > 0
-    pyimpspec = eis_pyimpspec_adapter.smoke_test()
-    assert eis_pyimpspec_adapter.capabilities()["core_flow_policy"] == "reference_only_not_default"
-    if pyimpspec["ok"]:
-        assert pyimpspec["result"]["metadata_provenance"]["adapter"] == "eis_pyimpspec_adapter"
-    else:
-        assert "unavailable" in pyimpspec["result"]["fallback_reason"]
-    assert not contains_forbidden_claims([result["metadata_provenance"]["method"]])
 
 
 def test_eis_draft_fit_uses_impedance_adapter_when_available(monkeypatch):
@@ -342,42 +343,10 @@ def test_bet_processor_results_are_sourced_from_pygaps_adapter(monkeypatch):
     assert result["adapter_results"]["BET"]["metadata_provenance"]["adapter"] == "bet_pygaps_adapter"
 
 
-def test_bet_xps_epr_and_raman_adapters_are_candidate_only():
+def test_bet_xps_and_epr_adapters_are_candidate_only():
     bet = bet_pygaps_adapter.process_or_analyze([0.05, 0.1], [1.0, 1.5])
-    xps = xps_lmfitxps_adapter.smoke_test()["result"]
+    xps = xps_lmfitxps_adapter.process_or_analyze({"raw_intensity": [1, 2], "Backgnd.": [0, 0], "Envelope": [1, 1], "Residuals": [0.1, -0.1], "C1s A": [0.5, 0.7]})
     epr = epr_adapter.process_or_analyze([330, 331, 332], [0.0, 1.0, -1.0], microwave_frequency_ghz=[9.8, 9.8, 9.8])
-    raman = raman_adapter.process_or_analyze([float(i) for i in range(20)], [0.0, 1.0, 0.0, *([0.1] * 17)])
     assert bet["manual_check_required"] is True
     assert xps["residual_labels_excluded"]
     assert epr["manual_check_required"] is True
-    assert raman["manual_check_required"] is True
-
-
-def test_image_metadata_adapter_probe_only(tmp_path: Path):
-    Image = pytest.importorskip("PIL.Image")
-    image_path = tmp_path / "sem_preview.tif"
-    Image.new("L", (32, 16), color=128).save(image_path, dpi=(600, 600))
-    result = image_metadata_adapter.process_or_analyze(image_path, output_dir=tmp_path / "thumbs")
-    assert result["ok"] is True
-    assert result["metadata"]["width"] == 32
-    assert Path(result["metadata"]["thumbnail"]).is_file()
-    assert "morphology" in " ".join(image_metadata_adapter.capabilities()["forbidden_claims"])
-
-
-def test_scan_only_import_adapters_smoke_without_scientific_assignment(tmp_path: Path):
-    peaklist = tmp_path / "peaklist.xml"
-    peaklist.write_text("<peaklist><peak ppm=\"1.23\" intensity=\"42\" /></peaklist>", encoding="utf-8")
-    assert nmr_adapter.process_or_analyze(peaklist)["peaklist_entries"] == 1
-    assert ms_adapter.process_or_analyze(tmp_path / "sample.mzML")["format_family"] == "mzML"
-    electrochem = electrochem_import_adapter.smoke_test()
-    hplc = hplc_adapter.smoke_test()
-    assert electrochem["result"]["metadata_provenance"]["adapter"] == "electrochem_import_adapter"
-    assert hplc["result"]["metadata_provenance"]["adapter"] == "hplc_adapter"
-    assert electrochem_import_adapter.capabilities()["core_flow_policy"] == "ixdat optional; galvani/eclabfiles reference only"
-    assert hplc_adapter.version_info()["hplc-py"]["policy"] == "reference_only_gpl"
-    combined_claims = (
-        nmr_adapter.capabilities()["forbidden_claims"]
-        + ms_adapter.capabilities()["forbidden_claims"]
-        + hplc_adapter.capabilities()["forbidden_claims"]
-    )
-    assert "no product identification" in combined_claims

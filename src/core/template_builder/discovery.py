@@ -14,8 +14,6 @@ from src.origin.embedded_template_snapshots import (
     embedded_template_path,
 )
 from src.origin import style_registry as _style_registry_mod
-from src.origin import style_mimic as _style_mimic_mod
-from src.origin.style_mimic import OpjuStyleSnapshot, extract_style_snapshot
 from src.origin.user_style import SYSTEM_GLOBAL_KEY
 from src.processors.base import safe_name
 
@@ -447,36 +445,6 @@ def _embedded_template_candidate(product_key: str) -> _models_mod.TemplateCandid
         plot_count=int(snapshot.get("plot_count") or 0),
         reason="selected from reviewed script-embedded Origin template snapshot; no external OPJU is required for plotting",
         metadata={"snapshot": snapshot, "embedded_template_snapshot": True},
-    )
-
-
-def _extract_template_product_reference_snapshot(operations: object, product: ProductContext) -> OpjuStyleSnapshot:
-    if product.reference_opju_copy.suffix.casefold() not in {".opju", ".opj"}:
-        return OpjuStyleSnapshot(
-            product.reference_opju_copy.name,
-            "format_theme_source",
-            warnings=["Saved format theme asset is not loaded as an OPJU exemplar."],
-        )
-    if not product.product_key.startswith("XPS"):
-        return extract_style_snapshot(operations, product.reference_opju_copy)
-    load_result = operations.load_project(product.reference_opju_copy)
-    if not getattr(load_result, "ok", False):
-        return OpjuStyleSnapshot(str(product.reference_opju_copy), "load_failed", warnings=[str(getattr(load_result, "message", ""))])
-    pages_result = operations.list_worksheets()
-    graph_pages = [
-        str(item["name"])
-        for item in getattr(pages_result, "payload", {}).get("pages", [])
-        if item.get("type") == "graph"
-    ]
-    if not graph_pages:
-        return OpjuStyleSnapshot(str(product.reference_opju_copy), "no_graph_pages", warnings=["No graph pages were available in the copied exemplar."])
-    graph_page = _helpers_mod._preferred_template_xps_graph_name(product.graph_title, graph_pages) or graph_pages[0]
-    return _style_mimic_mod.read_graph_style_snapshot(
-        operations,
-        graph_page,
-        source_label=product.reference_opju_copy.name,
-        graph_pages=graph_pages,
-        prefer_custom_rgb=product.product_key == "Mott-Schottky",
     )
 
 

@@ -21,7 +21,6 @@ from src.core.file_utils import (
 from src.core.output_sanitizer import render_output_path
 from src.core.staged_publish import (
     commit_staged_files,
-    remove_safe_owned_tree,
     remove_safe_owned_tree_best_effort,
 )
 from src.core.project import (
@@ -384,22 +383,6 @@ def destination_for(source: Path, source_root: Path, output_root: Path) -> Path:
 def metadata_destination_for(source: Path, source_root: Path, output_root: Path) -> Path:
     relative = source.relative_to(source_root)
     return output_root / "metadata" / source_root.name / relative.parent / relative.name / "metadata.json"
-
-
-def export_data(
-    roots: list[Path],
-    output_root: Path,
-    *,
-    force: bool = False,
-) -> dict[str, tuple[Path, list[float], list[float]]]:
-    """Export verified JEOL cAcqu files to data-only Excel tables."""
-    output_root = _validate_jeol_output_root(roots, output_root)
-    exported, _metadata_paths = _export_data_with_metadata(
-        roots,
-        output_root,
-        force=force,
-    )
-    return exported
 
 
 def _export_data_with_metadata(
@@ -1159,10 +1142,6 @@ def _commit_staged_jeol_files(
 
 def _atomic_replace_jeol(source: Path, target: Path) -> None:
     os.replace(source, target)
-
-
-def _remove_safe_jeol_tree(path: Path, *, output_root: Path) -> None:
-    remove_safe_owned_tree(path, output_root=output_root)
 
 
 def _remove_safe_jeol_tree_best_effort(

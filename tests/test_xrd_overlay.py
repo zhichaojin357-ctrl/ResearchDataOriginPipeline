@@ -17,7 +17,6 @@ from src.core.xrd_overlay import (
     _build_fresh_xrd_overlay_with_operations,
     _fresh_xrd_xy_ranges,
     _write_xrd_overlay_worksheets,
-    _xrd_axis_title_labtalk,
 )
 from src.origin.operations import OperationResult
 from src.core.xrd_no_card_overlay import (
@@ -439,14 +438,6 @@ def test_xrd_overlay_fresh_graph_ranges_use_only_new_worksheets() -> None:
     assert {item["row_to"] for item in ranges} == {42}
 
 
-def test_xrd_overlay_direct_origin_path_sets_greek_theta_axis_title() -> None:
-    labtalk = _xrd_axis_title_labtalk("Graph4")
-
-    assert 'xb.text$="\\b(2θ (degree))"' in labtalk
-    assert 'yl.text$="\\b(Intensity (a.u.))"' in labtalk
-    assert "2theta (degree)" not in labtalk
-
-
 def test_xrd_overlay_fresh_builder_never_loads_or_copies_reference_opju() -> None:
     source = inspect.getsource(_build_fresh_xrd_overlay_with_operations)
 
@@ -462,7 +453,6 @@ def test_xrd_overlay_fresh_builder_never_loads_or_copies_reference_opju() -> Non
 def test_xrd_overlay_preserves_otpu_axis_title_objects_without_recreating_them() -> None:
     source = inspect.getsource(_apply_xrd_native_text_and_axes)
 
-    assert "_xrd_axis_title_labtalk" not in source
     assert "__rdop_xrd_x_title$=xb.text$" in source
     assert "__rdop_xrd_y_title$=yl.text$" in source
 

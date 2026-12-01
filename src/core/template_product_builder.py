@@ -55,10 +55,8 @@ from src.core import table_reader as _table_reader_mod
 from src.core.table_reader import coerce_numeric_rows, read_table
 from src.core.template_product_tables import interpolate_sorted_grid
 from src.core.template_product_previews import (
-    _make_template_preview_side_by_side,
     _resize_template_preview_to_height,
     _resize_template_preview_to_width,
-    _template_preview_difference_metrics,
     make_template_preview_comparison,
 )
 from src.core.xrd_no_card_overlay import xrd_no_card_offset_for_index
@@ -143,13 +141,9 @@ from src.core.template_builder.models import (
     template_plot_type_for_header,
     is_template_xrd_reference_stick_header,
     is_template_xps_component_curve_header,
-    is_template_xps_component_fill_upper_header,
-    is_template_xps_component_fill_baseline_header,
-    template_xps_component_fill_pairs,
     _coerce_csv_cell,
     _number_matches,
     _to_float,
-    _list_value,
 )
 from src.core.template_builder.helpers import (
     _style_asset_snapshot_counts,
@@ -173,7 +167,6 @@ from src.core.template_builder.helpers import (
     _legend_no_frame_readback,
     _legend_bold_readback,
     _template_xps_sample_display_label,
-    _read_template_csv_table,
     _xps_spin_orbit_suffix,
     _xps_element_from_title,
     _xps_default_region_label,
@@ -204,7 +197,6 @@ from src.core.template_builder.helpers import (
     _ensure_template_type_dirs,
     _candidate_to_dict,
     _line_widths_accepted,
-    _csv_y_bounds,
     _csv_bounds_for_columns,
     _safe_metadata_paths,
     _template_run_relative_path,
@@ -232,7 +224,6 @@ from src.core.template_builder.discovery import (
     _merge_global_style_override,
     _build_pairing_template_candidates,
     _embedded_template_candidate,
-    _extract_template_product_reference_snapshot,
     _copy_template_for_scan,
     _candidate_status_from_snapshot_payload,
     _candidate_reason_from_payload,
@@ -249,12 +240,9 @@ from src.core.template_builder.tables import (
     _template_bet_generic_isotherm_rows,
     _template_bet_contract_sort_key,
     _template_bet_series_label_from_path,
-    _select_template_bet_candidate_cohort,
     _build_template_xrd_multisource_table,
-    _template_xrd_target_sample_series_count,
     _template_xrd_normalized_offset_rows,
     _template_xrd_reference_stick_series,
-    _template_xrd_has_reference_card,
     _template_xrd_explicit_jade_card_config,
     _template_xrd_explicit_jade_database_dirs,
     _template_xrd_explicit_jade_reference_stick_series,
@@ -272,7 +260,6 @@ from src.core.template_builder.tables import (
     _template_exact_shared_x_overlay_table,
     _template_independent_xy_table,
     _numeric_xy_points,
-    _interpolated_series_y,
     _template_candidate_files,
     _template_ordered_candidate_paths,
     _template_data_hint_paths,
@@ -318,7 +305,6 @@ from src.core.template_builder.plans import (
 )
 from src.core.template_builder.origin_export import (
     _export_native_tif_with_physical_validation,
-    _OriginLifecycleFinalizationError,
     _prepare_template_epr_origin_processed_workbook,
     _template_epr_origin_processing_script_legacy_three_trace,
     _template_epr_origin_processing_script,
@@ -363,7 +349,6 @@ from src.core.template_builder.acceptance import (
     _validate_manifest_bound_graph_template_evidence,
     _is_embedded_template_snapshot_preview_product,
     _is_xrd_clean_rebuild_preview_product,
-    _template_strict_visual_reasons,
     _template_style_data_binding_reasons,
     _template_preview_review_reasons,
     _embedded_template_snapshot_strict_visual_reasons,

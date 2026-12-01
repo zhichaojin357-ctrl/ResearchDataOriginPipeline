@@ -1,7 +1,6 @@
 ﻿from __future__ import annotations
 
 import json
-import csv
 import re
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -17,7 +16,6 @@ from src.core.project import (
     report_path,
     project_config_scope,
 )
-from src.core.runtime_paths import resolve_locked_result_index
 from src.origin.adapter import material_color_report_batch
 
 
@@ -302,18 +300,6 @@ def _selected_queue_items(
             raise ValueError(f"queue JSON item {index} must be an object: {queue_path}")
     registry = load_json_compatible_yaml(registry_path(project_root))
     by_type = {entry["inferred_data_type"]: entry for entry in registry["entries"]}
-    raw_queue_duplicate_items = _raw_queue_locked_result_duplicate_items(project_root, queue_path, queue)
-    if raw_queue_duplicate_items:
-        message = (
-            "raw output/reports/processing_queue.json contains source hashes already represented in the "
-            "locked result package; run `run.py auto-queue` and process "
-            "output/reports/auto_process_queue.json instead"
-        )
-        blocked = []
-        for item in raw_queue_duplicate_items:
-            source, _ = _resolve_queue_source(input_path, item)
-            blocked.append((_classification_for_queue_item(item, by_type), source, _triage_from_queue_item(item, stale=True, message=message)))
-        return blocked
     selected = []
     for item in queue.get("items", []):
         decision = item.get("decision")
@@ -358,28 +344,6 @@ def _selected_queue_items(
             continue
         selected.append((_classification_for_queue_item(item, by_type), source, _triage_from_queue_item(item)))
     return selected
-
-
-def _raw_queue_locked_result_duplicate_items(project_root: Path, queue_path: Path, queue: dict) -> list[dict]:
-    default_queue = report_path(project_root, "processing_queue.json").resolve()
-    if queue_path.resolve() != default_queue:
-        return []
-    processed_hashes = _locked_result_processed_hashes(project_root)
-    if not processed_hashes:
-        return []
-    return [
-        item
-        for item in queue.get("items", [])
-        if str(item.get("source_hash", "")).strip() in processed_hashes
-    ]
-
-
-def _locked_result_processed_hashes(project_root: Path) -> set[str]:
-    index = resolve_locked_result_index(project_root)
-    if not index.is_file():
-        return set()
-    with index.open("r", encoding="utf-8-sig", newline="") as handle:
-        return {str(row.get("source_hash", "")).strip() for row in csv.DictReader(handle) if str(row.get("source_hash", "")).strip()}
 
 
 def _resolve_queue_source(input_path: Path, item: dict) -> tuple[Path, str | None]:

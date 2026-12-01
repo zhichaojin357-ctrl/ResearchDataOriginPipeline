@@ -14,7 +14,6 @@ from src.core.project import (
 from src.core.runtime_paths import resolve_output_root
 
 
-DEFAULT_ORIGIN_SKILL_DIR = Path(".agents") / "skills" / "originpro-graph-export"
 DEFAULT_XRD_REFERENCE_OPJU = Path("templates") / "origin_styles" / "reference_opju" / "XRD.opju"
 
 
@@ -77,12 +76,12 @@ def _add_process_parser(subparsers: argparse._SubParsersAction) -> None:
     process.add_argument(
         "--from-queue",
         type=Path,
-        help="process only items from an explicit vetted queue; for current AUTO_PROCESS candidates prefer output/reports/auto_process_queue.json",
+        help="process only items from an explicit vetted queue, for example the triage output output/reports/processing_queue.json",
     )
     process.add_argument(
         "--auto-select",
         action="store_true",
-        help="legacy shortcut: run triage then process AUTO_PROCESS items; for current reviewed queue work prefer auto-queue dry-run plus an explicit vetted queue",
+        help="run triage first, then process its AUTO_PROCESS items",
     )
     process.add_argument("--include-ambiguous", action="store_true", help="allow MANUAL_REVIEW queue items to be processed")
 
@@ -201,64 +200,6 @@ def _add_origin_style_asset_replay_parser(subparsers: argparse._SubParsersAction
     origin_style_replay.add_argument("--template-plan", type=Path, required=True, help="JSON plan with template OPJU items")
     origin_style_replay.add_argument("--output-dir", type=Path, required=True, help="single output folder for replay products")
     origin_style_replay.add_argument("--with-origin", action="store_true", help="launch isolated Origin and export comparison products")
-
-
-def _add_origin_batch_parser(subparsers: argparse._SubParsersAction) -> None:
-    origin_batch = subparsers.add_parser(
-        "origin-batch",
-        help="plan Origin exports from a package manifest; dry-run by default and never launches Origin unless explicitly executed",
-    )
-    origin_batch.add_argument("--manifest", type=Path, required=True, help="package index.csv or compatible manifest")
-    origin_batch.add_argument("--dry-run", action="store_true", help="plan only; this is also the default")
-    origin_batch.add_argument("--execute", action="store_true", help="request real execution; requires --with-origin")
-    origin_batch.add_argument("--with-origin", action="store_true", help="required for future real execution; dry-run never launches Origin")
-    origin_batch.add_argument("--only-type", help="include only one data_type from the manifest")
-    origin_batch.add_argument("--only-missing", action="store_true", help="plan only entries missing Origin outputs")
-    origin_batch.add_argument("--report-json", type=Path, help="optional JSON report path under the configured output root")
-    origin_batch.add_argument("--report-md", type=Path, help="optional Markdown report path under the configured output root")
-    origin_batch.add_argument("--output-root", type=Path, help="optional output root; defaults to local/env/default config")
-
-
-def _add_manifest_normalize_parser(subparsers: argparse._SubParsersAction) -> None:
-    manifest_normalize = subparsers.add_parser(
-        "manifest-normalize",
-        help="normalize a material collection index into an origin-batch-compatible manifest without processing data",
-    )
-    manifest_normalize.add_argument("--manifest", type=Path, required=True, help="material collection index.csv")
-    manifest_normalize.add_argument("--output-csv", type=Path)
-    manifest_normalize.add_argument("--output-json", type=Path)
-    manifest_normalize.add_argument("--output-md", type=Path)
-    manifest_normalize.add_argument("--output-root", type=Path, help="optional output root; defaults to local/env/default config")
-
-
-def _add_reviewed_queue_parser(subparsers: argparse._SubParsersAction) -> None:
-    reviewed_queue = subparsers.add_parser(
-        "reviewed-queue",
-        help="build a dry-run queue plan from user-reviewed result package audit proposal decisions; never launches Origin or process",
-    )
-    reviewed_queue.add_argument("--proposals", type=Path, required=True, help="result package audit review-only proposal JSON")
-    reviewed_queue.add_argument("--decisions", type=Path, help="reviewed queue user decision CSV")
-    reviewed_queue.add_argument("--write-template", action="store_true", help="write a blank user decision CSV template")
-    reviewed_queue.add_argument("--dry-run", action="store_true", help="plan only; this is the only supported mode")
-    reviewed_queue.add_argument("--template-out", type=Path, help="optional template CSV path under the configured output root")
-    reviewed_queue.add_argument("--report-json", type=Path, help="optional JSON report path under the configured output root")
-    reviewed_queue.add_argument("--report-md", type=Path, help="optional Markdown report path under the configured output root")
-    reviewed_queue.add_argument("--output-root", type=Path, help="optional output root; defaults to local/env/default config")
-
-
-def _add_auto_queue_parser(subparsers: argparse._SubParsersAction) -> None:
-    auto_queue = subparsers.add_parser(
-        "auto-queue",
-        help="dry-run a no-Origin candidate queue from current AUTO_PROCESS items, excluding locked result package processed hashes",
-    )
-    auto_queue.add_argument("--queue", type=Path)
-    auto_queue.add_argument("--workspace-root", type=Path, help="workspace data root; defaults to config/env/autodetected project path")
-    auto_queue.add_argument("--processed-index", type=Path, help="locked result package index.csv or package directory; defaults to config/env/latest package")
-    auto_queue.add_argument("--only-type")
-    auto_queue.add_argument("--report-json", type=Path)
-    auto_queue.add_argument("--report-md", type=Path)
-    auto_queue.add_argument("--queue-out", type=Path)
-    auto_queue.add_argument("--output-root", type=Path, help="optional output root; defaults to local/env/default config")
 
 
 def _add_xps_heterojunction_stacked_parser(subparsers: argparse._SubParsersAction) -> None:
@@ -450,47 +391,6 @@ def _add_validate_parser(subparsers: argparse._SubParsersAction) -> None:
     validation.add_argument("--scope", choices=("full", "runtime"), default="full", help="full includes historical outputs; runtime checks software/config/assets only")
 
 
-def _add_readiness_parser(subparsers: argparse._SubParsersAction) -> None:
-    readiness = subparsers.add_parser("readiness", help="check current project artifacts and dry-run safety state")
-    readiness.add_argument("--scope", choices=("full", "runtime"), default="full", help="full includes historical jobs; runtime checks the matching runtime validation report")
-    readiness.add_argument("--expected-locked-result-count", type=int, default=167)
-    readiness.add_argument("--workspace-root", type=Path, help="workspace data root; defaults to config/env/autodetected project path")
-    readiness.add_argument("--f-drive-backup", type=Path, help="optional stable raw backup path; defaults to config/env or detected F-drive path")
-    readiness.add_argument("--locked-result-package", type=Path, help="locked result package directory or index.csv; defaults to config/env/latest package")
-    readiness.add_argument(
-        "--skip-legacy-project-path-check",
-        action="store_true",
-        help="skip the post-rename check for a lingering GroupMeetingAutoPPT directory",
-    )
-    readiness.add_argument(
-        "--desktop-review-xlsx",
-        type=Path,
-        default=None,
-        help="optional external Excel copy that should match the project report workbook; disabled by default",
-    )
-    readiness.add_argument(
-        "--no-desktop-review-xlsx",
-        action="store_true",
-        help="skip the machine-local desktop workbook copy check; project report workbook is still checked",
-    )
-    readiness.add_argument(
-        "--strict-artifacts",
-        action="store_true",
-        help="treat generated packages, queues, dashboards, and review workbooks as required artifacts",
-    )
-    readiness.add_argument("--report-json", type=Path)
-    readiness.add_argument("--report-md", type=Path)
-
-
-def _add_origin_governance_parser(subparsers: argparse._SubParsersAction) -> None:
-    origin_governance = subparsers.add_parser(
-        "origin-governance",
-        help="generate Origin plotting governance reports without processing data",
-    )
-    origin_governance.add_argument("--skill-dir", type=Path, default=DEFAULT_ORIGIN_SKILL_DIR)
-    origin_governance.add_argument("--package-dir", type=Path)
-
-
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="run.py")
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -504,10 +404,6 @@ def build_parser() -> argparse.ArgumentParser:
     _add_template_format_products_parser(subparsers)
     _add_export_origin_style_assets_parser(subparsers)
     _add_origin_style_asset_replay_parser(subparsers)
-    _add_origin_batch_parser(subparsers)
-    _add_manifest_normalize_parser(subparsers)
-    _add_reviewed_queue_parser(subparsers)
-    _add_auto_queue_parser(subparsers)
     _add_xps_heterojunction_stacked_parser(subparsers)
     _add_xrd_overlay_parser(subparsers)
     _add_xrd_analyze_parser(subparsers)
@@ -517,8 +413,6 @@ def build_parser() -> argparse.ArgumentParser:
     _add_epr_overlay_parser(subparsers)
     _add_deps_audit_parser(subparsers)
     _add_validate_parser(subparsers)
-    _add_readiness_parser(subparsers)
-    _add_origin_governance_parser(subparsers)
     return parser
 
 
@@ -535,8 +429,9 @@ def _command_eis_fit_review(args: argparse.Namespace, project_root: Path) -> int
 def _command_chi_electrochem(args: argparse.Namespace, project_root: Path) -> int:
     from src.core.chi_electrochem import run_chi_electrochem, replot_chi_electrochem
     if args.replot:
-        replot_chi_electrochem(project_root, _resolve_cli_output_root(project_root, args) / args.package_name,
-                              with_eis=args.with_eis, force=args.force)
+        output_root = _resolve_cli_output_root(project_root, args)
+        replot_chi_electrochem(project_root, output_root / args.package_name,
+                              with_eis=args.with_eis, force=args.force, output_root=output_root)
         return 0
     if not args.workbook_node or not args.node_modules:
         raise ValueError("Initial CHI processing requires --workbook-node and --node-modules")
@@ -717,78 +612,6 @@ def _command_origin_style_asset_replay(args: argparse.Namespace, project_root: P
     print(f"self_replay_count={result.get('self_replay_count', 0)}")
     print(f"failure_count={result['failure_count']}")
     return 0 if result["planned_count"] > 0 and result["planned_count"] == result["compared_count"] and result["failure_count"] == 0 else 1
-
-
-def _command_origin_batch(args: argparse.Namespace, project_root: Path) -> int:
-    from src.core.origin_batch import OriginBatchOptions, run_origin_batch
-
-    return run_origin_batch(
-        project_root,
-        OriginBatchOptions(
-            manifest=args.manifest,
-            dry_run=args.dry_run or not args.execute,
-            execute=args.execute,
-            with_origin=args.with_origin,
-            only_type=args.only_type,
-            only_missing=args.only_missing,
-            report_json=args.report_json,
-            report_md=args.report_md,
-            output_root=_resolve_cli_output_root(project_root, args),
-        ),
-    )
-
-
-def _command_manifest_normalize(args: argparse.Namespace, project_root: Path) -> int:
-    from src.core.manifest_normalizer import normalize_material_collection_manifest
-
-    output_root = _resolve_cli_output_root(project_root, args)
-    reports = output_root / "reports"
-    normalize_material_collection_manifest(
-        args.manifest if args.manifest.is_absolute() else project_root / args.manifest,
-        project_root,
-        output_dir=reports,
-        output_root=output_root,
-        output_csv=args.output_csv,
-        output_json=args.output_json,
-        output_md=args.output_md,
-    )
-    return 0
-
-
-def _command_reviewed_queue(args: argparse.Namespace, project_root: Path) -> int:
-    from src.core.reviewed_queue import ReviewedQueueOptions, run_reviewed_queue
-
-    return run_reviewed_queue(
-        project_root,
-        ReviewedQueueOptions(
-            proposals=args.proposals,
-            decisions=args.decisions,
-            write_template=args.write_template,
-            dry_run=True,
-            template_out=args.template_out,
-            report_json=args.report_json,
-            report_md=args.report_md,
-            output_root=_resolve_cli_output_root(project_root, args),
-        ),
-    )
-
-
-def _command_auto_queue(args: argparse.Namespace, project_root: Path) -> int:
-    from src.core.auto_queue import AutoQueueOptions, run_auto_queue
-
-    return run_auto_queue(
-        project_root,
-        AutoQueueOptions(
-            queue=args.queue,
-            workspace_root=args.workspace_root,
-            processed_index=args.processed_index,
-            report_json=args.report_json,
-            report_md=args.report_md,
-            queue_out=args.queue_out,
-            only_type=args.only_type,
-            output_root=_resolve_cli_output_root(project_root, args),
-        ),
-    )
 
 
 def _command_xps_heterojunction_stacked(args: argparse.Namespace, project_root: Path) -> int:
@@ -1012,33 +835,6 @@ def _command_validate(args: argparse.Namespace, project_root: Path) -> int:
     return validate(project_root, scope=args.scope)
 
 
-def _command_readiness(args: argparse.Namespace, project_root: Path) -> int:
-    from src.core.readiness import ReadinessOptions, run_readiness
-
-    return run_readiness(
-        project_root,
-        ReadinessOptions(
-            scope=args.scope,
-            expected_locked_result_count=args.expected_locked_result_count,
-            workspace_root=args.workspace_root,
-            f_drive_backup=args.f_drive_backup,
-            locked_result_package=args.locked_result_package,
-            strict_artifacts=args.strict_artifacts,
-            check_legacy_project_path=not args.skip_legacy_project_path_check,
-            desktop_review_xlsx=None if args.no_desktop_review_xlsx else args.desktop_review_xlsx,
-            report_json=args.report_json,
-            report_md=args.report_md,
-        ),
-    )
-
-
-def _command_origin_governance(args: argparse.Namespace, project_root: Path) -> int:
-    from src.core.origin_governance import run_origin_governance
-
-    run_origin_governance(project_root, skill_dir=args.skill_dir, package_dir=args.package_dir)
-    return 0
-
-
 _COMMAND_HANDLERS = {
     "eis-fit-review": _command_eis_fit_review,
     "chi-electrochem": _command_chi_electrochem,
@@ -1050,10 +846,6 @@ _COMMAND_HANDLERS = {
     "template-format-products": _command_template_format_products,
     "export-origin-style-assets": _command_export_origin_style_assets,
     "origin-style-asset-replay": _command_origin_style_asset_replay,
-    "origin-batch": _command_origin_batch,
-    "manifest-normalize": _command_manifest_normalize,
-    "reviewed-queue": _command_reviewed_queue,
-    "auto-queue": _command_auto_queue,
     "xps-heterojunction-stacked": _command_xps_heterojunction_stacked,
     "xrd-overlay": _command_xrd_overlay,
     "xrd-analyze": _command_xrd_analyze,
@@ -1063,8 +855,6 @@ _COMMAND_HANDLERS = {
     "epr-overlay": _command_epr_overlay,
     "deps-audit": _command_deps_audit,
     "validate": _command_validate,
-    "readiness": _command_readiness,
-    "origin-governance": _command_origin_governance,
 }
 
 

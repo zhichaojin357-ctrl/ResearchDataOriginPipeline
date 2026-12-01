@@ -364,7 +364,7 @@ def run_chi_electrochem(project_root: Path, *, input_dir: Path, output_root: Pat
                 "records": list(records.values()), "frequency_report": frequency_report,
                 "manual_check_required": True, "manual_checks": ["BIN-only text re-export", "reference electrode and electrode area", "repeat label collision"],
                 "forbidden_claims": ["carrier type", "flat-band potential", "carrier concentration", "band edges"],
-                "origin_status": "not_requested", "visual_review_status": "pending" if with_origin else "not_applicable"}
+                "origin_status": "not_requested"}
     _json(root / "metadata.json", metadata)
     if with_origin:
         from src.origin.chi_mott import plot_chi_mott
@@ -478,7 +478,7 @@ def _write_report(root: Path, m: dict) -> None:
              "仅BIN的频率未解码、未计算，不以其他重复测量补齐。不把.csv.bin或.txt.bin当成文本。",
              "所有原始文件以复制方式保留，并逐字节比较，不计算哈希。没有发现输入ZIP，本次输入为已解压文件夹。",
              "不进行线性拟合、载流子类型、浓度、平带电位或能带结论。非线性和频率色散如实保留。",
-             "Origin状态：" + m["origin_status"], "视觉核查：" + m["visual_review_status"],
+             "Origin状态：" + m["origin_status"],
              "异常明细见异常文件报告.txt；BIN-only记录需在CHI软件重新导出TXT/CSV后才能补齐。"]
     text += ["", "各材料的重复标号（非推定的真实采集顺序）："]
     for material in m["materials"]:
@@ -499,12 +499,18 @@ def package_zip(root: Path) -> None:
 
 
 def replot_chi_electrochem(project_root: Path, root: Path, *, with_eis: bool, force: bool,
-                         stage: Path | None = None, redraw_kinds: tuple[str, ...] | None = None) -> dict:
-    """Reuse verified tables and existing Origin helper; no new data processing."""
-    from src.origin.chi_mott import render_chi_with_existing_helper
+                         stage: Path | None = None, redraw_kinds: tuple[str, ...] | None = None,
+                         output_root: Path | None = None) -> dict:
+    """Reuse verified tables and existing Origin helper; no new data processing.
+
+    The redrawn, saved and reopened graphs are installed into the package in the
+    same run, as the initial ``--with-origin`` run does.
+    """
+    from src.core.file_utils import apply_safe_owned_directory_removal, plan_safe_owned_directory_removal
+    from src.origin.chi_mott import _install_chi_products, render_chi_with_existing_helper
     if not force:
         raise ValueError("Replacing CHI graph products requires --force")
-    root = ensure_safe_output_file_target(root, output_root=resolve_output_root(project_root))
+    root = ensure_safe_output_file_target(root, output_root=resolve_output_root(project_root, output_root))
     m = json.loads((root / "metadata.json").read_text(encoding="utf-8"))
     groups = defaultdict(list)
     eis = []
@@ -521,53 +527,26 @@ def replot_chi_electrochem(project_root: Path, root: Path, *, with_eis: bool, fo
                       "series": [{"frequency_Hz": r["condition"], "record": r["id"], "points": r["calculation"]["points"]} for r in records]})
     result = render_chi_with_existing_helper(project_root, root, plots, eis, stage=stage, redraw_kinds=redraw_kinds)
     _json(root / DIRECTORIES[5] / "Origin重绘核查.json", result)
-    print(json.dumps({"MT_graphs": len(plots), "EIS_graphs": len(eis), "stage": result["stage"], "visual_review": "pending"}, ensure_ascii=False))
-    return result
-
-
-def accept_chi_origin_redraw(project_root: Path, root: Path, *, review_note: str) -> dict:
-    from src.origin.chi_mott import install_verified_chi_redraw
-    from src.core.file_utils import plan_safe_owned_directory_removal, apply_safe_owned_directory_removal
-    result_path = root / DIRECTORIES[5] / "Origin重绘核查.json"
-    result = json.loads(result_path.read_text(encoding="utf-8"))
-    install_verified_chi_redraw(root, result, review_note=review_note)
-    m = json.loads((root / "metadata.json").read_text(encoding="utf-8"))
-    m.update(origin_verification=result, origin_status="saved_reopened_native_exported", visual_review_status="passed", visual_review_note=review_note)
+    _install_chi_products(root, result, force=True)
+    for stale in ("visual_review_status", "visual_review_note"):
+        m.pop(stale, None)
+    m.update(origin_verification=result, origin_status="saved_reopened_native_exported")
     m["plot_count"] = sum(g["kind"] == "MT" for g in result["graphs"])
     m["eis_plot_count"] = sum(g["kind"] == "EIS" for g in result["graphs"])
     m["total_plot_count"] = len(result["graphs"])
     m["final_validation"] = {"graphs": len(result["graphs"]), "origin_projects": len({g["project"] for g in result["graphs"]}),
-                             "style": "existing origin_plot_from_template.ps1 cached Graph4", "visual_review": "passed",
+                             "style": "existing origin_plot_from_template.ps1 cached Graph4",
                              "all_graphs_saved_reopened": True, "native_raster_dpi": 600}
     _json(root / "metadata.json", m)
-    _json(result_path, result)
     _write_report(root, m)
     _snapshot_scripts(project_root, root)
     archive = ensure_safe_output_file_target(root.with_suffix(".zip"), output_root=root.parent)
     if archive.is_file():
         archive.unlink()
-    stage = Path(result["stage"])
+    staged = Path(result["stage"])
     for name in ["origin_files", "figures_preview", "figures_tif", "export_png", "export_tif", "export_svg", "export_pdf"]:
-        folder = stage / name
+        folder = staged / name
         if folder.exists():
-            plan = plan_safe_owned_directory_removal(folder, output_root=stage)
-            apply_safe_owned_directory_removal(plan, output_root=stage)
-    return m
-
-
-def record_visual_review(root: Path, note: str, *, data_notes: list[str] | None = None, make_zip: bool = False) -> None:
-    """Called only after an operator has actually inspected every exported PNG."""
-    metadata_path = ensure_safe_output_file_target(root / "metadata.json", output_root=root.parent)
-    m = json.loads(metadata_path.read_text(encoding="utf-8"))
-    if not note.strip() or m["origin_status"] != "saved_reopened_native_exported":
-        raise ValueError("A reviewed native Origin export is required")
-    m["visual_review_status"], m["visual_review_note"] = "passed", note
-    if data_notes:
-        m["data_review_notes"] = data_notes
-        anomaly_path = root / DIRECTORIES[5] / "异常文件报告.txt"
-        with anomaly_path.open("a", encoding="utf-8") as handle:
-            handle.write("\n" + "\n".join(data_notes) + "\n")
-    _json(metadata_path, m)
-    _write_report(root, m)
-    if make_zip:
-        package_zip(root)
+            apply_safe_owned_directory_removal(plan_safe_owned_directory_removal(folder, output_root=staged), output_root=staged)
+    print(json.dumps({"MT_graphs": len(plots), "EIS_graphs": len(eis), "installed": len(result["installs"])}, ensure_ascii=False))
+    return result

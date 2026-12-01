@@ -12,7 +12,6 @@ from src.core.file_utils import ensure_safe_output_file_target
 from src.core.image_artifacts import expected_raster_pixels, validate_tif_physical_resolution
 from src.core.template_product_common import extract_xrd_raw_data_rows
 from src.core.output_sanitizer import render_output_path, scrub_output_text
-from src.core.plot_labels import XRD_X_AXIS_TITLE, XRD_Y_AXIS_TITLE
 from src.core.project import ensure_output_path_separate_from_inputs
 from src.core.runtime_paths import create_run_output_layout, resolve_output_root
 from src.core.xrd_helpers import interpolated_y as _interpolated_y
@@ -24,7 +23,6 @@ from src.origin.adapter import (
     write_origin_success,
 )
 from src.origin.operations import OriginOperations, avoid_native_legend_overlap, connect_origin, quote_labtalk, update_native_legend
-from src.origin.text_format import origin_bold_text
 from src.origin.xrd_annotations import apply_xrd_standard_card_annotations
 
 
@@ -658,13 +656,6 @@ def _apply_xrd_native_text_and_axes(operations: OriginOperations, graph_name: st
     y_title = str(operations.get_labtalk_variable("__rdop_xrd_y_title$").payload.get("value") or "")
     if "θ" not in x_title or "Intensity" not in y_title:
         raise RuntimeError("fresh XRD OTPU native axis titles do not match the XRD contract")
-
-
-def _xrd_axis_title_labtalk(graph_name: str) -> str:
-    x_title = _quote_origin_rich_text(origin_bold_text(XRD_X_AXIS_TITLE))
-    y_title = _quote_origin_rich_text(origin_bold_text(XRD_Y_AXIS_TITLE))
-    graph = quote_labtalk(graph_name)
-    return f'win -a "{graph}"; xb.text$="{x_title}"; yl.text$="{y_title}"; xb.show=1; yl.show=1;'
 
 
 def _quote_origin_rich_text(value: object) -> str:

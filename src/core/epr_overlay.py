@@ -18,7 +18,6 @@ from src.core.file_utils import (
 from src.core.output_sanitizer import render_output_path
 from src.core.staged_publish import (
     commit_staged_files,
-    remove_safe_owned_tree,
     remove_safe_owned_tree_best_effort,
 )
 from src.core.project import (
@@ -746,10 +745,6 @@ def _commit_staged_epr_overlay_files(
 
 def _atomic_replace_epr_overlay(source: Path, target: Path) -> None:
     os.replace(source, target)
-
-
-def _remove_safe_epr_overlay_tree(path: Path, *, output_root: Path) -> None:
-    remove_safe_owned_tree(path, output_root=output_root)
 
 
 def _remove_safe_epr_overlay_tree_best_effort(

@@ -9,7 +9,6 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from src.cli import build_parser
 from src.core.metadata import write_metadata
 from src.core.project import default_output_root, REQUIRED_OUTPUT_DIRS
 from src.core.validate import _is_link_or_junction, _iter_files_without_link_descent, validate
@@ -73,24 +72,6 @@ def install_minimal_v1_style_assets(project: Path) -> None:
 
 
 class Phase1ContractsTest(unittest.TestCase):
-    def test_readiness_cli_defaults_to_desktop_review_workbook_check(self):
-        args = build_parser().parse_args(["readiness"])
-
-        self.assertEqual(args.command, "readiness")
-        self.assertIsNone(args.desktop_review_xlsx)
-
-    def test_readiness_cli_can_skip_desktop_review_workbook_check(self):
-        args = build_parser().parse_args(["readiness", "--no-desktop-review-xlsx"])
-
-        self.assertEqual(args.command, "readiness")
-        self.assertTrue(args.no_desktop_review_xlsx)
-
-    def test_readiness_cli_can_require_historical_artifacts_strictly(self):
-        args = build_parser().parse_args(["readiness", "--strict-artifacts"])
-
-        self.assertEqual(args.command, "readiness")
-        self.assertTrue(args.strict_artifacts)
-
     def test_scan_classifies_required_folders_without_touching_raw_data(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
@@ -632,7 +613,6 @@ class Phase1ContractsTest(unittest.TestCase):
             reports = default_output_root(project) / "reports"
             reports.mkdir(parents=True, exist_ok=True)
             (reports / "draft_presentation.pptx").write_bytes(b"user presentation")
-            (reports / "origin_plotting_skill_snapshot.json").write_text("{}", encoding="utf-8")
             with patch("src.core.validate.dependency_audit", return_value=(0, {})):
                 self.assertEqual(validate(project, scope="runtime"), 0)
             result = json.loads((reports / "validation_report.json").read_text(encoding="utf-8"))
@@ -640,7 +620,6 @@ class Phase1ContractsTest(unittest.TestCase):
             self.assertEqual(result["scope"], "runtime")
             self.assertEqual(statuses["origin_style_asset_integrity"], "pass")
             self.assertEqual(statuses["presentation_artifacts"], "skip")
-            self.assertEqual(statuses["origin_governance_files"], "skip")
             self.assertFalse(result["origin_visual_verified"])
             style["line_width"] = 30
             style_path.write_text(json.dumps(style), encoding="utf-8")

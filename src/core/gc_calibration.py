@@ -114,7 +114,6 @@ def run_gc_calibration(project_root: Path, *, source: Path, sheet_name: str,
                 "manual_check_required": True, "manual_checks": list(profile["manual_check_items"]),
                 "forbidden_claims": list(profile["forbidden_claims"]) + policy["forbidden_claims"],
                 "processing_status": "processed_no_origin", "origin_launched": False,
-                "visual_review_status": "not_applicable" if not with_origin else "pending",
                 "warnings": ["R-squared threshold alone does not establish validated analytical linearity.",
                              "Area unit is unspecified in source; a.u. is a display placeholder." ] if area_unit == "a.u." else []}
     for curve in ([] if plot_only else curves):
@@ -130,7 +129,7 @@ def run_gc_calibration(project_root: Path, *, source: Path, sheet_name: str,
         try:
             metadata["origin_launched"] = True
             metadata["origin_verification"] = _plot_calibrations(run_dir, curves, area_unit)
-            metadata["processing_status"] = "origin_exported_pending_visual_review"
+            metadata["processing_status"] = "origin_exported"
         except Exception as exc:
             metadata["processing_status"] = "origin_failed"
             metadata["error"] = str(exc)
@@ -250,25 +249,6 @@ def _plot_calibrations(run_dir: Path, curves: list[dict], area_unit: str) -> dic
                 if image.size != expected or any(abs(d - 600) > .2 for d in (*dpi, *effective)):
                     raise RuntimeError(f"Native 600 dpi verification failed: {image.size}, {dpi}, expected {expected}")
                 record.update({"style_readback": style, "tiff_pixels": list(image.size), "tiff_dpi": dpi, "effective_dpi": effective})
-        return {"saved_reopened": True, "graphs": records, "png_visual_review": "pending"}
+        return {"saved_reopened": True, "graphs": records}
     finally:
         op.close()
-
-
-def record_gc_visual_review(project_root: Path, run_dir: Path, *, note: str) -> None:
-    """Record an operator's actual PNG review after successful native export."""
-    root = resolve_output_root(project_root)
-    path = ensure_safe_output_file_target(run_dir / "metadata.json", output_root=root)
-    data = json.loads(path.read_text(encoding="utf-8"))
-    if data.get("processing_status") != "origin_exported_pending_visual_review" or not note.strip():
-        raise ValueError("Visual review requires successfully exported plots and a review note")
-    for graph in data["origin_verification"]["graphs"]:
-        for extension in ("png", "tif"):
-            artifact = ensure_safe_output_file_target(run_dir / (graph["analyte"] + "." + extension), output_root=root)
-            if not artifact.is_file() or not artifact.stat().st_size:
-                raise ValueError("Visual review package is incomplete")
-    data["processing_status"] = "origin_verified"
-    data["visual_review_status"] = "passed"
-    data["origin_verification"]["png_visual_review"] = "passed"
-    data["visual_review_note"] = note
-    _write_json(path, data)

@@ -269,7 +269,6 @@ from src.core.template_format.spectroscopy_policies import (
     _remove_tauc_reference_candidate_guides,
     _validate_tauc_reference_guides_removed,
     _bet_template_legend_label,
-    _validate_verified_bet_current_data,
     _apply_adaptive_bet_oth_json_text_policy,
     _replace_adaptive_bet_y_axis_title,
     _read_adaptive_bet_y_title_overlay,

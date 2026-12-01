@@ -195,30 +195,6 @@ def is_template_xps_component_curve_header(header: str) -> bool:
     )
 
 
-def is_template_xps_component_fill_upper_header(header: str) -> bool:
-    return "_component_" in header and header.endswith("_fill_upper")
-
-
-def is_template_xps_component_fill_baseline_header(header: str) -> bool:
-    return header.endswith("_fill_baseline")
-
-
-def template_xps_component_fill_pairs(headers: list[str]) -> list[tuple[int, int]]:
-    pairs: list[tuple[int, int]] = []
-    series_headers = headers[1:]
-    for plot_index, header in enumerate(series_headers, start=1):
-        if not (
-            is_template_xps_component_curve_header(header)
-            or is_template_xps_component_fill_upper_header(header)
-        ):
-            continue
-        baseline_plot_index = plot_index + 1
-        baseline_header_index = baseline_plot_index - 1
-        if baseline_header_index < len(series_headers) and is_template_xps_component_fill_baseline_header(series_headers[baseline_header_index]):
-            pairs.append((plot_index, baseline_plot_index))
-    return pairs
-
-
 def _coerce_csv_cell(value: str) -> float | str | None:
     text = str(value).strip()
     if not text:
@@ -235,14 +211,3 @@ def _number_matches(value: object, expected: float, tolerance: float = 0.01) -> 
         return abs(float(value) - expected) <= tolerance
     except (TypeError, ValueError):
         return False
-
-
-def _list_value(values: list[float], index: int) -> float | None:
-    if index < 0 or index >= len(values):
-        return None
-    value = values[index]
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        return None
-    return number if math.isfinite(number) else None

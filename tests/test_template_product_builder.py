@@ -38,7 +38,7 @@ from src.core.template_product_builder import (
     _build_template_xrd_multisource_table,
     _resolve_run_relative_artifact,
     _template_xrd_normalized_offset_rows,
-    _template_xrd_target_sample_series_count,
+    _template_xrd_reference_card_files,
     _template_target_types,
     _write_template_preview_comparison,
     _blocked_product_record,
@@ -124,6 +124,22 @@ def test_uvvis_legacy_only_type_alias_expands_to_two_products(tmp_path: Path) ->
     )
 
 
+def _reference_linear_interpolation(points: list[tuple[float, float]], x_value: float) -> float | None:
+    """Point-by-point linear interpolation, the reference the cursor must match exactly."""
+    if not points or x_value < points[0][0] or x_value > points[-1][0]:
+        return None
+    for index, (point_x, point_y) in enumerate(points):
+        if abs(point_x - x_value) <= 1e-12:
+            return point_y
+        if point_x > x_value and index > 0:
+            prev_x, prev_y = points[index - 1]
+            span = point_x - prev_x
+            if span == 0:
+                return point_y
+            return prev_y + (x_value - prev_x) / span * (point_y - prev_y)
+    return points[-1][1]
+
+
 @pytest.mark.parametrize(
     "source_rows",
     [
@@ -138,7 +154,7 @@ def test_shared_x_cursor_preserves_legacy_interpolation_exactly(source_rows) -> 
 
     points = template_product_builder._numeric_xy_points(source_rows)
     grid = sorted({-1.0, 0.0, 0.25e-12, 0.75e-12, 1.25e-12, 2e-12, 0.4, 1.0, 1.2, 2.3, 3.8, 4.0, 5.0, *[x for x, _y in points]})
-    expected = [template_product_builder._interpolated_series_y(points, x) for x in grid]
+    expected = [_reference_linear_interpolation(points, x) for x in grid]
 
     assert list(interpolate_sorted_grid(points, grid)) == expected
 
@@ -1063,7 +1079,7 @@ def test_template_xrd_rows_use_reviewed_no_card_offset_spacing() -> None:
     assert rows[1][1:] == [4.45, 3.3, 0.75, 2.15]
 
 
-def test_template_xrd_standard_card_plot_count_is_not_sample_count(tmp_path: Path) -> None:
+def test_template_xrd_finds_card_beside_the_reference_opju(tmp_path: Path) -> None:
     template_dir = tmp_path / "XRD" / "CWO+BOBC"
     template_dir.mkdir(parents=True)
     card = template_dir / "CWO PDF#04-009-8466.txt"
@@ -1088,7 +1104,7 @@ def test_template_xrd_standard_card_plot_count_is_not_sample_count(tmp_path: Pat
         reference_opju=template.path,
     )
 
-    assert _template_xrd_target_sample_series_count(pairing, template) == 4
+    assert _template_xrd_reference_card_files(pairing, template) == [card]
 
 
 def test_template_xrd_finds_card_beside_pairing_opju_when_style_asset_is_elsewhere(tmp_path: Path) -> None:
@@ -1112,7 +1128,7 @@ def test_template_xrd_finds_card_beside_pairing_opju_when_style_asset_is_elsewhe
     )
     pairing = TargetPairing("XRD", "XRD", "", "root", [source], "root", reference)
 
-    assert _template_xrd_target_sample_series_count(pairing, template) == 4
+    assert _template_xrd_reference_card_files(pairing, template) == [reference_dir / "CWO PDF#04-009-8466.txt"]
 
 
 def test_template_xrd_uses_only_explicit_pairing_data_without_sibling_fill(tmp_path: Path) -> None:

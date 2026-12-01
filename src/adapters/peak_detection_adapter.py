@@ -3,27 +3,10 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
-from src.adapters.common import import_optional, is_module_available, metadata_provenance, version_for
+from src.adapters.common import import_optional, metadata_provenance, version_for
 
 PACKAGE = "scipy"
 MODULE = "scipy.signal"
-
-
-def is_available() -> bool:
-    return is_module_available(MODULE)
-
-
-def version_info() -> dict[str, object]:
-    return {"package": PACKAGE, "module": MODULE, "available": is_available(), "version": version_for(PACKAGE, "scipy")}
-
-
-def capabilities() -> dict[str, object]:
-    return {
-        "data_types": ["XRD", "Raman", "PL", "FTIR", "EPR", "XPS"],
-        "methods": ["scipy.signal.find_peaks"],
-        "outputs": ["candidate_peaks"],
-        "forbidden_claims": ["no phase assignment", "no defect assignment", "no radical assignment", "no valence assignment"],
-    }
 
 
 def process_or_analyze(
@@ -68,13 +51,6 @@ def process_or_analyze(
             fallback_reason=fallback_reason,
         ),
     }
-
-
-def smoke_test() -> dict[str, object]:
-    x_values = [float(index) for index in range(7)]
-    y_values = [0.0, 1.0, 0.2, 2.0, 0.1, 0.7, 0.0]
-    result = process_or_analyze(x_values, y_values)
-    return {"ok": bool(result["candidate_peaks"]), "result": result}
 
 
 def _local_peak_indices(y_values: Sequence[float]) -> list[int]:

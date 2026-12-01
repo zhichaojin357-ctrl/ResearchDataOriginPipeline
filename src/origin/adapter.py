@@ -28,7 +28,6 @@ from src.core.project import (
     read_project_yaml,
     default_output_root,
     ensure_write_path_allowed,
-    output_dir,
 )
 from src.core.output_sanitizer import render_output_path, scrub_output_text
 from src.core.powershell_helpers import ps_array as _ps_array
@@ -1276,20 +1275,6 @@ def reexport_tif_from_reopened_opju(
                     "the export must not be accepted: "
                     + "; ".join(details)
                 )
-
-
-def _ensure_tif_600_dpi(
-    path: Path,
-    fixed_style: Graph4FixedStyle = Graph4FixedStyle(),
-) -> TifResolutionEvidence:
-    """Compatibility validator; it never resamples pixels or rewrites TIFF tags."""
-
-    return validate_tif_physical_resolution(
-        path,
-        page_width_origin_units=float(fixed_style.page_width),
-        page_height_origin_units=float(fixed_style.page_height),
-        dpi=600,
-    )
 
 
 def export_plot(
