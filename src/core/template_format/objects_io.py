@@ -161,14 +161,6 @@ def _record_origin_runtime_cleanup_failure(
                 output_root=product.type_root.parent,
             ),
         },
-        "manual_check_required": (
-            "Confirm the isolated Origin process has exited."
-            + (
-                " Remove the retained runtime directory only after its lock is released."
-                if not bool(cleanup_result.get("ok"))
-                else ""
-            )
-        ),
     }
     failure_path.write_text(
         json.dumps(payload, ensure_ascii=False, indent=2),

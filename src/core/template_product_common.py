@@ -247,12 +247,12 @@ def _build_xps_in_situ_table(
 ) -> tuple[list[str], list[list[float | str | None]], dict[str, Any]]:
     if selected_records is None:
         sample_files = _xps_in_situ_sample_files(paths)
-        records, manual_review = load_xps_fit_workbooks(sample_files)
+        records, issues = load_xps_fit_workbooks(sample_files)
         selected = _select_best_records(records)
         wanted_samples = ("BOBC", "BC Dark", "BC Light")
         common_elements = sorted(set.intersection(*(set(key[1] for key in selected if key[0] == sample) for sample in wanted_samples)))
         if not common_elements:
-            raise ValueError(f"No complete in-situ XPS element found for BOBC/Dark/Light; manual_review={manual_review}")
+            raise ValueError(f"No complete in-situ XPS element found for BOBC/Dark/Light; issues={issues}")
         element = "Bi" if "Bi" in common_elements else common_elements[0]
         selected_records = [selected[(sample, element)] for sample in wanted_samples]
     table_records = selected_records
@@ -275,7 +275,7 @@ def _build_xps_in_situ_table(
         "x_descending": "true",
         "y_ticks": "false",
         "y_tick_values": "false",
-        "notes": "Binding-energy calibration and fitted component assignments require manual review.",
+        "notes": "Binding-energy calibration and fitted component assignments are not inferred.",
     }
     correction_note = _xps_fit_column_correction_note(table_records)
     if correction_note:
@@ -297,10 +297,10 @@ def _build_xps_non_in_situ_table(
 ) -> tuple[list[str], list[list[float | str | None]], dict[str, Any]]:
     if selected_records is None:
         sample_files = _xps_non_in_situ_sample_files(paths)
-        records, manual_review = load_xps_fit_workbooks(sample_files)
-        plan = build_comparison_plan(records, manual_review, XpsHeterojunctionOptions(output_dir=Path("_unused"), with_origin=False))
+        records, issues = load_xps_fit_workbooks(sample_files)
+        plan = build_comparison_plan(records, issues, XpsHeterojunctionOptions(output_dir=Path("_unused"), with_origin=False))
         if not plan.comparisons:
-            raise ValueError(f"No non-in-situ XPS comparison was planned; manual_review={plan.manual_review}")
+            raise ValueError(f"No non-in-situ XPS comparison was planned; issues={plan.issues}")
         comparison = next((item for item in plan.comparisons if item.name == "XPS_Bi_BOBC_vs_BC_stacked"), plan.comparisons[0])
         selected_records = [comparison.record_a, comparison.record_b]
     headers, rows = _xps_records_to_offset_table(
@@ -346,7 +346,7 @@ def _xps_fit_column_correction_note(records: list[XpsFitRecord]) -> str:
                     f"{record.sample}: background column was {correction.get('factor')}x the fitted "
                     f"components on {correction.get('rows')} rows and was divided back"
                 )
-            elif reason == "background_exceeds_fitted_components_manual_check":
+            elif reason == "background_exceeds_fitted_components":
                 parts.append(f"{record.sample}: background exceeds the fitted components (manual check)")
             elif reason:
                 parts.append(
@@ -734,34 +734,6 @@ def _relative_to_run(run_root: Path, path: Path) -> str:
         return path.name
 
 
-def _manual_items(product_key: str) -> list[str]:
-    spec = ALL_TYPE_MIMIC_SPECS.get(product_key)
-    if spec is not None:
-        return list(spec.manual_review_items)
-    return {
-        "BET": [
-            "Confirm adsorption/desorption branch mapping, unit labels, and whether the plotted table is isotherm or pore-distribution data.",
-            "Do not infer pore structure or BET model validity from this exemplar plot alone.",
-        ],
-        "XPS_in_situ": [
-            "Confirm BOBC, dark, and light sample mapping and binding-energy calibration.",
-            "Confirm fitted component labels manually; no valence or mechanism conclusion is generated.",
-        ],
-        "XPS_non_in_situ": [
-            "Confirm BOBC/BC or CWO/BC comparison choice and fitted component assignments.",
-            "Do not infer valence, electron-transfer direction, or S-scheme mechanism from this exemplar plot.",
-        ],
-        "XRD": [
-            "Confirm whether reference-card lines from the exemplar should be copied before any final figure.",
-            "Confirm local Jade/PDF phase-match card identifiers and confidence; crystal-plane and phase-purity claims require separate evidence.",
-        ],
-        "EPR": [
-            "Confirm condition grouping and radical assignment manually.",
-            "Y-axis ticks and numeric labels are hidden by default while retaining the axis title/line.",
-        ],
-    }.get(product_key, ["Manual review required."])
-
-
 def _forbidden_claims(product_key: str) -> list[str]:
     spec = ALL_TYPE_MIMIC_SPECS.get(product_key)
     if spec is not None:
@@ -772,7 +744,7 @@ def _forbidden_claims(product_key: str) -> list[str]:
         "XPS_non_in_situ": ["no automatic valence assignment", "no electron-transfer or S-scheme mechanism conclusion"],
         "XRD": ["no automatic crystal-plane assignment", "no automatic phase-purity claim"],
         "EPR": ["no automatic radical species assignment"],
-    }.get(product_key, ["no scientific interpretation without manual review"])
+    }.get(product_key, ["no automatic scientific interpretation"])
 
 
 def _reference_policy_notes(product_key: str) -> list[str]:

@@ -43,16 +43,6 @@ if TYPE_CHECKING:
     from src.core.xrd_jade import XrdPhaseMatchOptions
 
 
-MANUAL_CHECK_ITEMS = {
-    "XRD": ["candidate peaks only; no phase or crystal-plane assignment"],
-    "UV-vis DRS": ["Eg_candidate and linear interval require confirmation"],
-    "EIS": ["equivalent-circuit selection and fitting are manual; the default processor reports measured data only"],
-    "XPS": ["peak positions/areas are candidates; no valence assignment"],
-    "EPR": ["no radical species assignment"],
-    "Mott-Schottky": ["flat-band candidate is not CB/VB"],
-}
-
-
 def safe_name(value: str) -> str:
     cleaned = re.sub(r"[^A-Za-z0-9_.-]+", "_", value.strip())
     return cleaned.strip("_") or "dataset"
@@ -342,9 +332,9 @@ def _process_ambiguous_lc_dataset(
         calculation_cache=prepared.calculation_cache,
     )
     _write_processed_csv(output_plan.processed_csv, headers, processed_rows)
-    warnings.append("HPLC/LC exported table is ambiguous; manual review required before plot or quantification.")
+    warnings.append("HPLC/LC exported table is ambiguous; not plotted or quantified.")
     return _DatasetProcessingResult(
-        status="manual_review",
+        status="ambiguous_table",
         processed_headers=headers,
         key_results=key_results,
         warnings=warnings,
@@ -530,7 +520,6 @@ def _run_xrd_phase_matching(
             if isinstance(item, dict)
         ],
         "candidate_output": xrd_match_path,
-        "manual_check_required": True,
     }
     return xrd_phase_result
 
@@ -589,32 +578,6 @@ def _run_optional_origin_export(
     return origin_result, status
 
 
-def _build_manual_check_items(
-    data_type: str,
-    profile: dict | None,
-    *,
-    key_results: dict[str, object],
-    xrd_phase_result: dict[str, object] | None,
-) -> list[str]:
-    manual_check_items = list(
-        profile["manual_check_items"]
-        if profile
-        else MANUAL_CHECK_ITEMS.get(data_type, ("manual_check_required by pipeline policy",))
-    )
-    if xrd_phase_result is not None:
-        manual_check_items.extend(str(item) for item in xrd_phase_result.get("manual_check_items", []))
-    if data_type == "EIS":
-        manual_check_items.append(
-            "Select any equivalent circuit, fitting interval, and excluded points manually; the default processor did not run a fit."
-        )
-    if (
-        data_type in {"photocurrent", "photocurrent_response"}
-        and key_results.get("photocurrent_input_current_unit") == "unknown"
-    ):
-        manual_check_items.append("Confirm the photocurrent input current unit; processing assumed A before conversion to uA.")
-    return manual_check_items
-
-
 def _write_dataset_metadata(
     project_root: Path,
     source_file: Path,
@@ -627,12 +590,6 @@ def _write_dataset_metadata(
     triage: dict | None,
     xrd_phase_options: XrdPhaseMatchOptions | None,
 ) -> dict:
-    manual_check_items = _build_manual_check_items(
-        data_type,
-        profile,
-        key_results=result.key_results,
-        xrd_phase_result=result.xrd_phase_result,
-    )
     forbidden_claims = _forbidden_claims(project_root, data_type, profile)
     if result.xrd_phase_result is not None:
         for claim in result.xrd_phase_result.get("forbidden_claims", []):
@@ -653,7 +610,6 @@ def _write_dataset_metadata(
         figure_tif=result.origin_result.figure_tif if result.origin_result else None,
         processed_data=output_plan.processed_csv,
         preview_png=result.origin_result.preview_png if result.origin_result else None,
-        manual_check_items=manual_check_items,
         forbidden_claims=forbidden_claims,
         warnings=result.warnings,
         key_results=result.key_results,
@@ -703,7 +659,6 @@ def _build_eis_measured_product(
     fit_metadata = {
         "status": "not_run",
         "reason": "blocked_by_policy",
-        "manual_check_required": True,
     }
     key_results = {
         "point_count": len(measurement.points),
@@ -887,7 +842,7 @@ def _algorithm_provenance(data_type: str, processor_name: str, headers: list[str
         "candidate_methods": candidate_methods,
         "adapter_layer": "src.adapters",
         "adapter_policy": "lazy optional adapters with fallback; candidate metrics only",
-        "interpretation_policy": "candidate metrics only; scientific interpretation requires manual review",
+        "interpretation_policy": "candidate metrics only; no automatic scientific interpretation",
     }
     adapters = []
     if "peak_position_candidates" in key_results:
@@ -922,7 +877,7 @@ def _metadata_plot_type(data_type: str, key_results: dict, profile: dict | None)
         intent = key_results.get("lc_plot_intent")
         if isinstance(intent, dict):
             if intent.get("candidate") is False:
-                return "manual_review"
+                return "none"
             plot_type = intent.get("plot_type")
             if plot_type:
                 return str(plot_type)

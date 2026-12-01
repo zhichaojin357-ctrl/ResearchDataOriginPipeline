@@ -18,7 +18,6 @@ REQUIRED_OUTPUT_DIRS = (
     "metadata",
     "reports",
     "origin_jobs",
-    "review_dashboard",
     "unclassified",
 )
 

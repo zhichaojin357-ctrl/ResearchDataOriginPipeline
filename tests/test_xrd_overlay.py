@@ -97,7 +97,6 @@ def test_run_xrd_overlay_dry_run_writes_metadata_without_origin(tmp_path: Path) 
     metadata = json.loads((project_root / result["metadata"]).read_text(encoding="utf-8"))
     report = (project_root / result["report"]).read_text(encoding="utf-8")
     assert processed.exists()
-    assert metadata["manual_check_required"] is True
     assert metadata["origin_status"]["ok"] is False
     assert metadata["source_files"] == ["external/BOBCshuirecwo.txt", "external/BOBCshuire.txt", "external/cwo.txt"]
     assert metadata["origin_reference_opju"] == "external/CWO+BOBC+标卡.opju"
@@ -492,7 +491,6 @@ def test_run_xrd_no_card_overlay_dry_run_writes_metadata_without_origin(tmp_path
     assert metadata["origin_file"] is None
     assert metadata["style_mode"] == "adaptive_oth_json"
     assert metadata["reference_opju_loaded"] is False
-    assert "no standard-card sticks" in " ".join(metadata["manual_check_items"])
 
 
 def test_xrd_no_card_overlay_cli_parses_input_dir(tmp_path: Path) -> None:

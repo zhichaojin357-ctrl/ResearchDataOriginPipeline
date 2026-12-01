@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from src.core.metadata import file_hash
-from src.core.process import ProcessOptions, _write_processing_summary, _write_review_dashboard, run_process
+from src.core.process import ProcessOptions, _write_processing_summary, run_process
 from src.core.triage import TriageOptions, run_triage
 from src.core.project import default_output_root
 
@@ -100,7 +100,7 @@ class Phase12MixedTriageTest(unittest.TestCase):
             self.assertIn(decisions["plot.png"], {"AUXILIARY_ONLY", "EXCLUDE_INVALID"})
             self.assertEqual(decisions["reference.pdf"], "REFERENCE_ONLY")
             self.assertEqual(decisions["sem_image.tif"], "DEFERRED_TYPE")
-            self.assertIn(decisions["notes.txt"], {"AUXILIARY_ONLY", "EXCLUDE_INVALID", "MANUAL_REVIEW"})
+            self.assertIn(decisions["notes.txt"], {"AUXILIARY_ONLY", "EXCLUDE_INVALID", "AMBIGUOUS"})
 
             queue = json.loads((default_output_root(project) / "reports" / "processing_queue.json").read_text(encoding="utf-8"))
             self.assertEqual(len(queue["items"]), 1)
@@ -111,7 +111,7 @@ class Phase12MixedTriageTest(unittest.TestCase):
             self.assertTrue((default_output_root(project) / "reports" / "source_hash_index.json").exists())
             self.assertTrue((default_output_root(project) / "reports" / "traceability_groups.json").exists())
             self.assertTrue((default_output_root(project) / "reports" / "traceability_groups.md").exists())
-            self.assertTrue((default_output_root(project) / "review_dashboard" / "triage_index.md").exists())
+            self.assertFalse((default_output_root(project) / "review_dashboard").exists())
 
     def test_scan_only_subfolders_inside_mixed_reaction_folder_override_header_hints(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -198,9 +198,6 @@ class Phase12MixedTriageTest(unittest.TestCase):
             self.assertGreaterEqual(metadata["triage"]["confidence_score"], 0.75)
             self.assertIn("queue_id", metadata["triage"])
             self.assertEqual(metadata["processing_status"], "processed_no_origin")
-            dashboard = (default_output_root(project) / "review_dashboard" / "index.md").read_text(encoding="utf-8")
-            self.assertIn("Triage Summary", dashboard)
-            self.assertIn("Queue items", dashboard)
 
     def test_process_from_queue_defaults_to_no_origin_even_without_flag(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -228,91 +225,27 @@ class Phase12MixedTriageTest(unittest.TestCase):
             summary = json.loads((default_output_root(project) / "reports" / "processing_summary.json").read_text(encoding="utf-8"))
             self.assertEqual(summary["missing_artifacts"], [])
 
-    def test_manual_review_promotion_queue_records_audit_fields(self):
+    def test_ambiguous_queue_items_are_not_processed(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
             raw_root = project / "input" / "raw_data"
             raw = raw_root / "XRD"
             raw.mkdir(parents=True)
-            source = raw / "manual_short.csv"
+            source = raw / "ambiguous_short.csv"
             write_xrd(source, rows=3)
-            queue_path = default_output_root(project) / "reports" / "promoted_queue.json"
-            queue_path.parent.mkdir(parents=True)
-            queue = {
-                "items": [
-                    {
-                        "queue_id": "promote_xrd_manual_0001",
-                        "relative_path": "XRD/manual_short.csv",
-                        "absolute_path": str(source),
-                        "source_hash": file_hash(source),
-                        "data_type": "XRD",
-                        "selected_processor": "xrd_processor",
-                        "decision": "MANUAL_REVIEW",
-                        "confidence_score": 0.6,
-                        "validity_score": 0.8,
-                        "reasons": ["safe manual promotion test"],
-                        "evidence": [],
-                        "original_triage_decision": "MANUAL_REVIEW",
-                        "promoted_from_manual_review": True,
-                        "promoted_by_workflow": "legacy_queue_promotion",
-                        "promoted_workflow_batch": "A",
-                        "promoted_confidence": 0.6,
-                        "promoted_validity": 0.8,
-                        "promotion_reason": "parser success and isolated no-Origin processing",
-                        "promotion_rule": "test_rule",
-                        "traceability_group_id": "group-1",
-                        "traceability_group_path": "XRD",
-                        "traceability_role": "raw_data",
-                        "traceability_basis": ["role_folder=raw_data"],
-                    }
-                ]
-            }
-            queue_path.write_text(json.dumps(queue, ensure_ascii=False, indent=2), encoding="utf-8")
-
-            code = run_process(
-                project,
-                raw_root,
-                ProcessOptions(
-                    no_origin=True,
-                    include_ambiguous=True,
-                    from_queue=queue_path,
-                    force=True,
-                ),
-            )
-
-            self.assertEqual(code, 0)
-            metadata_files = list((default_output_root(project) / "metadata").rglob("metadata.json"))
-            self.assertEqual(len(metadata_files), 1)
-            triage = json.loads(metadata_files[0].read_text(encoding="utf-8"))["triage"]
-            self.assertEqual(triage["triage_decision"], "MANUAL_REVIEW")
-            self.assertTrue(triage["promoted_from_manual_review"])
-            self.assertEqual(triage["original_triage_decision"], "MANUAL_REVIEW")
-            self.assertEqual(triage["promoted_by_workflow"], "legacy_queue_promotion")
-            self.assertEqual(triage["promoted_workflow_batch"], "A")
-            self.assertEqual(triage["promotion_rule"], "test_rule")
-            self.assertEqual(triage["traceability_group_path"], "XRD")
-
-    def test_include_ambiguous_requires_manual_review_promotion_provenance(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            project = Path(tmp)
-            raw_root = project / "input" / "raw_data"
-            raw = raw_root / "XRD"
-            raw.mkdir(parents=True)
-            source = raw / "manual_unreviewed.csv"
-            write_xrd(source, rows=3)
-            queue_path = default_output_root(project) / "reports" / "unreviewed_manual_queue.json"
+            queue_path = default_output_root(project) / "reports" / "ambiguous_queue.json"
             queue_path.parent.mkdir(parents=True)
             queue_path.write_text(
                 json.dumps(
                     {
                         "items": [
                             {
-                                "queue_id": "manual_unreviewed_001",
-                                "relative_path": "XRD/manual_unreviewed.csv",
+                                "queue_id": "ambiguous_001",
+                                "relative_path": "XRD/ambiguous_short.csv",
                                 "source_hash": file_hash(source),
                                 "data_type": "XRD",
                                 "selected_processor": "xrd_processor",
-                                "decision": "MANUAL_REVIEW",
+                                "decision": "AMBIGUOUS",
                                 "confidence_score": 0.6,
                                 "validity_score": 0.8,
                             }
@@ -327,14 +260,11 @@ class Phase12MixedTriageTest(unittest.TestCase):
             code = run_process(
                 project,
                 raw_root,
-                ProcessOptions(no_origin=True, include_ambiguous=True, from_queue=queue_path, force=True),
+                ProcessOptions(no_origin=True, from_queue=queue_path, force=True),
             )
 
-            self.assertEqual(code, 2)
+            self.assertEqual(code, 0)
             self.assertEqual(list((default_output_root(project) / "metadata").rglob("metadata.json")), [])
-            failures = json.loads((default_output_root(project) / "reports" / "processing_failures.json").read_text(encoding="utf-8"))
-            self.assertEqual(failures["failures"][0]["failure_stage"], "queue_validation")
-            self.assertIn("manual review queue item requires promotion provenance", failures["failures"][0]["error_message"])
 
     def test_processing_summary_reports_missing_no_origin_artifact_files(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -346,7 +276,6 @@ class Phase12MixedTriageTest(unittest.TestCase):
                 "source_files": [str(project / "input" / "raw_data" / "EIS" / "missing.txt")],
                 "processed_data": str(default_output_root(project) / "processed_data" / "EIS" / "missing.csv"),
                 "metadata_path": str(default_output_root(project) / "metadata" / "EIS" / "missing" / "metadata.json"),
-                "manual_check_required": False,
                 "forbidden_claims": [],
             }
             manifest = {"classifications": []}
@@ -364,32 +293,6 @@ class Phase12MixedTriageTest(unittest.TestCase):
                     }
                 ],
             )
-
-    def test_review_dashboard_uses_in_memory_processing_summary(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            project = Path(tmp)
-            reports = default_output_root(project) / "reports"
-            reports.mkdir(parents=True)
-            (reports / "processing_summary.json").write_text("not valid json", encoding="utf-8")
-            summary = {
-                "inventory_scope": "selected_queue",
-                "total_dataset_count": 1,
-                "success_count": 1,
-                "failure_count": 0,
-                "skipped_auxiliary_count": 0,
-                "deferred_count": 0,
-                "reference_literature_count": 0,
-                "processor_stats": {"EIS": {"success": 1, "failure": 0}},
-                "missing_artifacts": [],
-                "manual_check_required": [],
-                "forbidden_claims": [],
-            }
-
-            _write_review_dashboard(project, {"classifications": []}, [], [], summary=summary)
-
-            dashboard = (default_output_root(project) / "review_dashboard" / "index.md").read_text(encoding="utf-8")
-            self.assertIn("Inventory scope: selected_queue", dashboard)
-            self.assertIn("EIS: success 1, failure 0", dashboard)
 
     def test_queue_processing_keeps_same_stem_files_from_overwriting_outputs(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -448,7 +351,6 @@ class Phase12MixedTriageTest(unittest.TestCase):
             self.assertEqual(len(failures["failures"]), 1)
             self.assertEqual(failures["failures"][0]["failure_stage"], "queue_validation")
             self.assertEqual(failures["failures"][0]["triage_decision"], "AUTO_PROCESS")
-            self.assertTrue(failures["failures"][0]["whether_retry_with_manual_override_is_possible"])
 
     def test_process_from_queue_reports_missing_source_hash_without_processing(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -630,7 +532,7 @@ class Phase12MixedTriageTest(unittest.TestCase):
             self.assertEqual(failures["failures"][0]["failure_stage"], "queue_validation")
             self.assertIn("origin_export_allowed", failures["failures"][0]["error_message"])
 
-    def test_exact_duplicate_suppression_also_handles_manual_review_groups(self):
+    def test_exact_duplicate_suppression_also_handles_ambiguous_groups(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
             raw = project / "input" / "raw_data" / "mixed"
@@ -647,7 +549,7 @@ class Phase12MixedTriageTest(unittest.TestCase):
 
             decisions = {Path(item["relative_path"]).name: item["decision"] for item in result["items"]}
             self.assertEqual(list(decisions.values()).count("DUPLICATE_SUPPRESSED"), 1)
-            self.assertEqual(list(decisions.values()).count("MANUAL_REVIEW"), 1)
+            self.assertEqual(list(decisions.values()).count("AMBIGUOUS"), 1)
             duplicates = json.loads((default_output_root(project) / "reports" / "duplicate_candidates.json").read_text(encoding="utf-8"))
             self.assertEqual(len(duplicates["items"]), 1)
             self.assertTrue(duplicates["items"][0]["suppressed_by"])

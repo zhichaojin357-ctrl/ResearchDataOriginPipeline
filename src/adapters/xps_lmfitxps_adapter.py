@@ -25,7 +25,6 @@ def summarize_curve_labels(curve_labels: Iterable[str]) -> dict[str, Any]:
         "component_count": len(components),
         "component_labels": components,
         "residual_labels_excluded": residuals,
-        "manual_check_required": True,
         "fallback_reason": fallback_reason,
         "metadata_provenance": metadata_provenance(
             adapter="xps_lmfitxps_adapter",

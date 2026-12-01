@@ -12,7 +12,6 @@
     "no_ppt": true,
     "no_kinetics_processor": true,
     "require_metadata_json": true,
-    "high_risk_requires_manual_check": true,
     "deferred_and_reference_are_scan_only": true
   },
   "required_fields": [
@@ -137,7 +136,7 @@
         "medium": "folder keyword with table-like files",
         "low": "ambiguous exported data"
       },
-      "special_handling": "process_when_present_manual_check",
+      "special_handling": "process_when_present",
       "deferred_reason": null,
       "method_card": "docs/method_cards/bet.md"
     },
@@ -173,7 +172,7 @@
         "medium": "folder keyword with table-like files",
         "low": "ambiguous exported data"
       },
-      "special_handling": "process_when_present_manual_check",
+      "special_handling": "process_when_present",
       "deferred_reason": null,
       "method_card": "docs/method_cards/epr.md"
     },
@@ -206,7 +205,7 @@
         "medium": "folder keyword with table-like files",
         "low": "ambiguous exported data"
       },
-      "special_handling": "process_when_present_manual_check",
+      "special_handling": "process_when_present",
       "deferred_reason": null,
       "method_card": "docs/method_cards/pl.md"
     },
@@ -239,7 +238,7 @@
         "medium": "folder keyword with table-like files",
         "low": "ambiguous exported data"
       },
-      "special_handling": "process_when_present_manual_check",
+      "special_handling": "process_when_present",
       "deferred_reason": null,
       "method_card": "docs/method_cards/xps.md"
     },
@@ -275,7 +274,7 @@
         "medium": "folder keyword with table-like files",
         "low": "ambiguous exported data"
       },
-      "special_handling": "process_when_present_manual_check",
+      "special_handling": "process_when_present",
       "deferred_reason": null,
       "method_card": "docs/method_cards/xrd.md"
     },
@@ -314,7 +313,7 @@
         "medium": "folder keyword with table-like files",
         "low": "ambiguous exported data"
       },
-      "special_handling": "process_when_present_manual_check",
+      "special_handling": "process_when_present",
       "deferred_reason": null,
       "method_card": "docs/method_cards/uvvis_drs.md"
     },
@@ -383,7 +382,7 @@
         "medium": "folder keyword with table-like files",
         "low": "ambiguous exported data"
       },
-      "special_handling": "process_when_present_manual_check",
+      "special_handling": "process_when_present",
       "deferred_reason": null,
       "method_card": "docs/method_cards/reaction_condition_screening.md"
     },
@@ -422,7 +421,7 @@
         "medium": "folder keyword with table-like files",
         "low": "ambiguous exported data"
       },
-      "special_handling": "process_when_present_manual_check",
+      "special_handling": "process_when_present",
       "deferred_reason": null,
       "method_card": "docs/method_cards/ftir.md"
     },
@@ -456,7 +455,7 @@
         "medium": "folder keyword with table-like files",
         "low": "ambiguous exported data"
       },
-      "special_handling": "process_when_present_manual_check",
+      "special_handling": "process_when_present",
       "deferred_reason": null,
       "method_card": "docs/method_cards/raman.md"
     },
@@ -493,7 +492,7 @@
         "medium": "folder keyword with table-like files",
         "low": "ambiguous exported data"
       },
-      "special_handling": "process_when_present_manual_check",
+      "special_handling": "process_when_present",
       "deferred_reason": null,
       "method_card": "docs/method_cards/mott_schottky.md"
     },
@@ -570,7 +569,7 @@
         "medium": "folder keyword with table-like files",
         "low": "ambiguous exported data"
       },
-      "special_handling": "process_when_present_manual_check",
+      "special_handling": "process_when_present",
       "deferred_reason": null,
       "method_card": "docs/method_cards/hplc_lc_exported_data.md"
     },
@@ -608,7 +607,7 @@
         "medium": "folder keyword with table-like files",
         "low": "ambiguous exported data"
       },
-      "special_handling": "process_when_present_manual_check",
+      "special_handling": "process_when_present",
       "deferred_reason": null,
       "method_card": "docs/method_cards/eis.md"
     },

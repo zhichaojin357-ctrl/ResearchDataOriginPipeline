@@ -75,7 +75,7 @@ def _build_remaining_processed_plot_table(pairing: TargetPairing) -> tuple[list[
             "y_label": "-Z'' (ohm)",
             "title": "EIS draft",
             "plot_type": "line+symbol",
-            "notes": "Nyquist draft only; equivalent-circuit interpretation requires manual review.",
+            "notes": "Nyquist draft only; equivalent-circuit interpretation is not generated.",
         }
     if pairing.product_key == "Raman":
         rows = _coerced_xy_rows(pairing.data_paths[0])
@@ -89,7 +89,7 @@ def _build_remaining_processed_plot_table(pairing: TargetPairing) -> tuple[list[
         rows = _coerced_xy_rows(pairing.data_paths[0])
         return ["potential_v", "signal"], rows, {
             "x_label": "Potential (V)",
-            "y_label": "Signal (manual review)",
+            "y_label": "Signal",
             "title": "Mott-Schottky draft",
             "plot_type": "line+symbol",
             "notes": "Carrier type and band positions are not inferred.",
@@ -109,7 +109,7 @@ def _build_remaining_processed_plot_table(pairing: TargetPairing) -> tuple[list[
             "y_label": "Current (A)",
             "title": "Photocurrent draft",
             "plot_type": "line",
-            "notes": "Light on/off segmentation requires manual review if labels are needed.",
+            "notes": "Light on/off segmentation labels are not generated.",
         }
     if pairing.product_key == "FTIR":
         return _ftir_overlay_table(pairing.data_paths)
@@ -173,7 +173,7 @@ def _ftir_overlay_table(paths: list[Path]) -> tuple[list[str], list[list[float |
         "title": "FTIR draft",
         "plot_type": "line",
         "x_descending": "true",
-        "notes": "Wavenumber direction and peak labels require manual review.",
+        "notes": "Peak labels are not generated.",
     }
 
 

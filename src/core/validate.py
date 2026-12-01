@@ -47,7 +47,7 @@ def validate(project_root: Path, *, scope: str = "full") -> int:
     record("output_directories", "Required output directories", not missing_output_dirs, ", ".join(missing_output_dirs))
     registry = load_json_compatible_yaml(registry_path(project_root))
     claim = load_json_compatible_yaml(claim_policy_path(project_root))
-    required_config_files = ["default.yaml", "processor_registry.yaml", "claim_policy.yaml", "plot_style.yaml", "sample_registry.yaml", "manual_overrides.yaml"]
+    required_config_files = ["default.yaml", "processor_registry.yaml", "claim_policy.yaml", "plot_style.yaml", "sample_registry.yaml"]
     missing_config = [name for name in required_config_files if not (project_root / "config" / name).exists()]
     record("config_files", "Required config files", not missing_config, ", ".join(missing_config))
     notes.append(f"Processor registry entries: {len(registry['entries'])}")

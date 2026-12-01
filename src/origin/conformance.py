@@ -118,7 +118,7 @@ class ConformanceReport:
     issues: list[ConformanceIssue] = field(default_factory=list)
     plot_line_width_origin_units: list[float] = field(default_factory=list)
     axis_title_bold: bool = False
-    axis_title_no_overlap_check: str = "manual_review"
+    axis_title_no_overlap_check: str = "unknown"
     product_closer_than_v1: bool | None = None
 
     def to_dict(self) -> dict[str, object]:
@@ -519,7 +519,7 @@ def _axis_title_overlap_status(snapshot: OpjuStyleSnapshot | dict[str, Any]) -> 
     tick_x = values.get("layer.x.label.pt")
     tick_y = values.get("layer.y.label.pt")
     if None in (x_size, y_size, tick_x, tick_y):
-        return "manual_review"
+        return "unknown"
     if (x_size or 0) < 8 or (y_size or 0) < 8:
         return "risk"
     if (tick_x or 0) > (x_size or 0) * 1.8 or (tick_y or 0) > (y_size or 0) * 1.8:

@@ -12,7 +12,6 @@ from src.core.output_sanitizer import render_output_path, scrub_output_text
 from src.core.project import (
     default_output_root,
     ensure_output_path_separate_from_inputs,
-    output_dir,
     report_path,
     project_config_scope,
 )
@@ -29,7 +28,6 @@ class ProcessOptions:
     force: bool = False
     from_queue: Path | None = None
     auto_select: bool = False
-    include_ambiguous: bool = False
     output_root: Path | None = None
     sources: tuple[Path, ...] = ()
 
@@ -60,7 +58,6 @@ def run_process(project_root: Path, input_path: Path, options: ProcessOptions | 
             fail_fast=options.fail_fast,
             force=options.force,
             from_queue=report_path(project_root, "processing_queue.json", output_root=options.output_root),
-            include_ambiguous=options.include_ambiguous,
             output_root=options.output_root,
         )
     elif options.from_queue is not None and not options.with_origin:
@@ -73,7 +70,6 @@ def run_process(project_root: Path, input_path: Path, options: ProcessOptions | 
             force=options.force,
             from_queue=options.from_queue,
             auto_select=options.auto_select,
-            include_ambiguous=options.include_ambiguous,
             output_root=options.output_root,
         )
     results: list[dict] = []
@@ -156,14 +152,6 @@ def run_process(project_root: Path, input_path: Path, options: ProcessOptions | 
         failures,
         skipped_auxiliary=skipped_auxiliary,
         output_root=options.output_root,
-    )
-    _write_review_dashboard(
-        project_root,
-        manifest,
-        results,
-        failures,
-        output_root=options.output_root,
-        summary=summary,
     )
     return 2 if failures else 0
 
@@ -303,15 +291,7 @@ def _selected_queue_items(
     selected = []
     for item in queue.get("items", []):
         decision = item.get("decision")
-        if decision != "AUTO_PROCESS" and not (options.include_ambiguous and decision == "MANUAL_REVIEW"):
-            continue
-        if decision == "MANUAL_REVIEW" and options.include_ambiguous and not _manual_review_queue_provenance_ok(item):
-            source, _ = _resolve_queue_source(input_path, item)
-            selected.append((
-                _classification_for_queue_item(item, by_type),
-                source,
-                _triage_from_queue_item(item, stale=True, message="manual review queue item requires promotion provenance before --include-ambiguous processing"),
-            ))
+        if decision != "AUTO_PROCESS":
             continue
         if options.only_type and _normalize(str(item.get("data_type"))) != _normalize(options.only_type):
             continue
@@ -396,17 +376,8 @@ def _queue_registry_error(item: dict, by_type: dict[str, dict]) -> str | None:
     return None
 
 
-def _manual_review_queue_provenance_ok(item: dict) -> bool:
-    if item.get("original_triage_decision") != "MANUAL_REVIEW":
-        return False
-    if not str(item.get("promoted_by_workflow", "")).strip():
-        return False
-    return item.get("promoted_from_manual_review") is True or item.get("current_decision") == "USER_APPROVED_NO_ORIGIN_QUEUE"
-
-
 def _triage_from_queue_item(item: dict, *, stale: bool = False, message: str | None = None) -> dict:
     decision = str(item.get("decision"))
-    warning = "processed only because --include-ambiguous was explicitly set" if decision == "MANUAL_REVIEW" else None
     triage = {
         "queue_id": item.get("queue_id"),
         "triage_decision": decision,
@@ -415,8 +386,6 @@ def _triage_from_queue_item(item: dict, *, stale: bool = False, message: str | N
         "decision_reasons": item.get("reasons", []),
         "source_hash": item.get("source_hash"),
         "evidence": item.get("evidence", []),
-        "manual_override_used": False,
-        "manual_override_keys": [],
         "folder_type_conflict": item.get("folder_type_conflict", False),
         "duplicate_group_id": item.get("duplicate_group_id"),
         "duplicate_representative": item.get("duplicate_representative"),
@@ -424,16 +393,6 @@ def _triage_from_queue_item(item: dict, *, stale: bool = False, message: str | N
         "stale_queue_item": stale,
     }
     for key in (
-        "original_triage_decision",
-        "promoted_from_manual_review",
-        "promoted_by_workflow",
-        "promoted_workflow_batch",
-        "promoted_confidence",
-        "promoted_validity",
-        "promotion_reason",
-        "promotion_evidence",
-        "promotion_rule",
-        "current_decision",
         "origin_export_risk_level",
         "origin_export_notes",
         "traceability_group_id",
@@ -443,8 +402,6 @@ def _triage_from_queue_item(item: dict, *, stale: bool = False, message: str | N
     ):
         if key in item:
             triage[key] = item[key]
-    if warning:
-        triage["triage_warning"] = warning
     if message:
         triage["message"] = message
     return triage
@@ -467,8 +424,7 @@ def _failure_from_queue_validation(
         "triage_decision": triage.get("triage_decision"),
         "failure_stage": "queue_validation",
         "error_message": scrub_output_text(triage.get("message", "queue item is stale or invalid"), project_root=project_root, output_root=output_root),
-        "manual_fix_hint": "Regenerate the triage queue, or use an explicit manual override after confirming the source file.",
-        "whether_retry_with_manual_override_is_possible": True,
+        "manual_fix_hint": "Regenerate the triage queue.",
     }
 
 
@@ -502,7 +458,6 @@ def _failure_from_metadata(metadata: dict, stage: str) -> dict:
         "failure_stage": stage,
         "error_message": "; ".join(warnings) or metadata.get("processing_status", "failed"),
         "manual_fix_hint": _manual_fix_hint(stage, metadata.get("data_type")),
-        "whether_retry_with_manual_override_is_possible": True,
     }
 
 
@@ -529,7 +484,6 @@ def _failure_from_exception(
         "failure_stage": _failure_stage(exc),
         "error_message": scrub_output_text(exc, project_root=project_root, output_root=output_root),
         "manual_fix_hint": _manual_fix_hint(_failure_stage(exc), classification.get("inferred_data_type")),
-        "whether_retry_with_manual_override_is_possible": True,
     }
 
 
@@ -630,7 +584,6 @@ def _write_processing_summary(
     ]
     reference = [item for item in manifest["classifications"] if item["inferred_data_type"] == "reference_literature"]
     missing_artifacts = []
-    manual_checks = []
     forbidden_claims = []
     for metadata in results:
         if metadata["processing_status"] == "success":
@@ -643,8 +596,6 @@ def _write_processing_summary(
         ]
         if missing:
             missing_artifacts.append({"dataset_id": metadata["dataset_id"], "missing": missing})
-        if metadata.get("manual_check_required"):
-            manual_checks.append(metadata["dataset_id"])
         forbidden_claims.append({"dataset_id": metadata["dataset_id"], "forbidden_claim_count": len(metadata.get("forbidden_claims", []))})
     exception_failures = [failure for failure in failures if failure.get("source_file") not in result_sources]
     failed_dataset_count = sum(
@@ -660,7 +611,6 @@ def _write_processing_summary(
         "reference_literature_count": sum(1 for item in reference if item["physical_presence"] == "present"),
         "processor_stats": type_stats,
         "missing_artifacts": missing_artifacts,
-        "manual_check_required": manual_checks,
         "forbidden_claims": forbidden_claims,
     }
     report_path(project_root, "processing_summary.json", output_root=output_root).write_text(
@@ -685,9 +635,6 @@ def _write_processing_summary(
     lines.extend(["", "## Missing Artifacts"])
     for item in missing_artifacts:
         lines.append(f"- {item['dataset_id']}: {', '.join(item['missing'])}")
-    lines.extend(["", "## Manual Check Required"])
-    for dataset_id in manual_checks:
-        lines.append(f"- {dataset_id}")
     lines.extend(["", "## Skipped Auxiliary/Reference Sources"])
     for item in skipped_auxiliary:
         lines.append(f"- {item['source_file']}: {item['skip_reason']}")
@@ -714,74 +661,6 @@ def _artifact_missing(project_root: Path, metadata: dict, name: str, *, output_r
         else:
             path = project_root / path
     return not path.exists()
-
-
-def _write_review_dashboard(
-    project_root: Path,
-    manifest: dict,
-    results: list[dict],
-    failures: list[dict],
-    *,
-    output_root: Path | None = None,
-    summary: dict | None = None,
-) -> None:
-    if summary is None:
-        summary = json.loads(report_path(project_root, "processing_summary.json", output_root=output_root).read_text(encoding="utf-8"))
-    dashboard = output_dir(project_root, "review_dashboard", output_root=output_root)
-    triage_manifest = _load_report_json(project_root, "data_triage_manifest.json", output_root=output_root)
-    processing_queue = _load_report_json(project_root, "processing_queue.json", output_root=output_root)
-    lines = [
-        "# Review Dashboard",
-        "",
-        f"- Inventory scope: {summary.get('inventory_scope', 'input_directory')}",
-        f"- Total datasets: {summary['total_dataset_count']}",
-        f"- Success count: {summary['success_count']}",
-        f"- Failure count: {summary['failure_count']}",
-        f"- Skipped auxiliary/reference source count: {summary.get('skipped_auxiliary_count', 0)}",
-        f"- Deferred present count: {summary['deferred_count']}",
-        f"- Reference literature present count: {summary['reference_literature_count']}",
-    ]
-    if triage_manifest or processing_queue:
-        lines.extend(["", "## Triage Summary"])
-        if triage_manifest:
-            triage_summary = triage_manifest.get("summary", {})
-            lines.append(f"- Total files: {triage_summary.get('total_files', 0)}")
-            for decision, count in triage_summary.get("decision_counts", {}).items():
-                lines.append(f"- {decision}: {count}")
-        if processing_queue:
-            lines.append(f"- Queue items: {len(processing_queue.get('items', []))}")
-    lines.extend(["", "## Processor Success/Failure"])
-    for dtype, stats in sorted(summary["processor_stats"].items()):
-        lines.append(f"- {dtype}: success {stats['success']}, failure {stats['failure']}")
-    lines.extend(["", "## Missing Artifacts"])
-    for item in summary["missing_artifacts"]:
-        lines.append(f"- {item['dataset_id']}: {', '.join(item['missing'])}")
-    lines.extend(["", "## Manual Check Required"])
-    for dataset_id in summary["manual_check_required"]:
-        lines.append(f"- {dataset_id}")
-    lines.extend(["", "## Forbidden Claims Check"])
-    for item in summary["forbidden_claims"]:
-        lines.append(f"- {item['dataset_id']}: {item['forbidden_claim_count']} forbidden claims recorded")
-    related_reports = (
-        ("Current filtered manual-review workbook", "manual_review_required_filtered.xlsx"),
-        ("AUTO_PROCESS dry-run plan", "auto_process_plan.md"),
-    )
-    available_reports = [
-        (label, name)
-        for label, name in related_reports
-        if report_path(project_root, name, output_root=output_root).is_file()
-    ]
-    if available_reports:
-        lines.extend(["", "## Related Review Artifacts"])
-        lines.extend(f"- [{label}](../reports/{name})" for label, name in available_reports)
-    (dashboard / "index.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
-
-
-def _load_report_json(project_root: Path, name: str, *, output_root: Path | None = None) -> dict:
-    path = report_path(project_root, name, output_root=output_root)
-    if not path.exists():
-        return {}
-    return json.loads(path.read_text(encoding="utf-8-sig"))
 
 
 def _md_cell(value: object) -> str:

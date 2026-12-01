@@ -222,7 +222,7 @@ def run_chi_electrochem(project_root: Path, *, input_dir: Path, output_root: Pat
     ensure_output_path_separate_from_inputs(project_root, root, [input_dir])
     if root.exists() and resume:
         previous = json.loads((root / "metadata.json").read_text(encoding="utf-8"))
-        if previous["input_directory"] != str(input_dir) or previous.get("visual_review_status") == "passed":
+        if previous["input_directory"] != str(input_dir):
             raise ValueError("Resume requires an incomplete matching package")
         for existing in root.rglob("*"):
             ensure_safe_output_file_target(existing, output_root=root)
@@ -362,7 +362,6 @@ def run_chi_electrochem(project_root: Path, *, input_dir: Path, output_root: Pat
                 "MT_point_count": len(all_points), "valid_MT_point_count": sum(p["status"] == "valid" for p in all_points),
                 "flagged_MT_point_count": sum(p["status"] != "valid" for p in all_points), "planned_plot_count": len(plots), "plot_count": 0,
                 "records": list(records.values()), "frequency_report": frequency_report,
-                "manual_check_required": True, "manual_checks": ["BIN-only text re-export", "reference electrode and electrode area", "repeat label collision"],
                 "forbidden_claims": ["carrier type", "flat-band potential", "carrier concentration", "band edges"],
                 "origin_status": "not_requested"}
     _json(root / "metadata.json", metadata)

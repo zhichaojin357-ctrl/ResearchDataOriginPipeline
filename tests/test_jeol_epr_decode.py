@@ -206,7 +206,6 @@ class JeolEprDecodeTest(unittest.TestCase):
 
             self.assertEqual(metadata["processing_status"], "processed_no_origin")
             self.assertIn("JEOL", " ".join(metadata["warnings"]))
-            self.assertIn("microwave frequency", " ".join(metadata["manual_check_items"]))
             self.assertIn("radical species", " ".join(metadata["forbidden_claims"]))
             self.assertNotIn("radical", metadata["key_results"])
             processed = self._processed_rows(root, metadata)
@@ -276,7 +275,6 @@ class JeolEprDecodeTest(unittest.TestCase):
             self.assertEqual(metadata["decode"]["exported_point_count"], DEFAULT_EXPORT_POINTS)
             self.assertEqual(metadata["decode"]["aggregation_factor"], 16)
             self.assertEqual(metadata["outputs"]["xlsx_sha256"], file_sha256(exported))
-            self.assertTrue(metadata["manual_check_required"])
             self.assertFalse(metadata["scientific_claims"]["radical_assignment_generated"])
             self.assertIn("radical species", " ".join(metadata["forbidden_claims"]))
             verified = read_verified_jeol_export_series(exported)

@@ -458,7 +458,6 @@ def _place_verified_xps_non_in_situ_labels(
         "applied": True,
         "labels": placed,
         "unresolved_labels": unresolved,
-        "manual_check_required": bool(unresolved),
     }
 
 
@@ -614,7 +613,6 @@ def _update_verified_xps_native_annotations(
         "sample_labels": labels,
         "peak_candidate_count": len(annotations),
         "objects": readback,
-        "manual_check_required": True,
         "claim_policy": "Peak positions are current-data candidates; no chemical-state or valence assignment is asserted.",
     }
 

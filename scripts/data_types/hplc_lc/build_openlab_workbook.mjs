@@ -327,16 +327,6 @@ const ANALYSIS_RERUN_COLUMNS = [
   "原始文件路径",
 ];
 
-const ANALYSIS_REVIEW_COLUMNS = [
-  "实验日期",
-  "样品名",
-  "进样ID",
-  "问题类型",
-  "问题原因",
-  "建议操作",
-  "状态",
-];
-
 const ANALYSIS_PARAMETER_COLUMNS = ["分类", "参数", "值", "单位", "来源"];
 
 function firstPresent(record, keys, fallback = null) {
@@ -520,20 +510,6 @@ function rerunDetailValue(record, header) {
     舍弃原因: ["discard_reason"],
     原始文件名: ["raw_file"],
     原始文件路径: ["source_relative", "source_path"],
-  };
-  return direct[header] ? firstPresent(record, direct[header]) : null;
-}
-
-function manualReviewValue(record, header) {
-  if (Object.prototype.hasOwnProperty.call(record, header)) return record[header];
-  const direct = {
-    实验日期: ["experiment_date"],
-    样品名: ["sample_name"],
-    进样ID: ["injection_ids", "injection_id"],
-    问题类型: ["issue_type"],
-    问题原因: ["reason"],
-    建议操作: ["recommended_action"],
-    状态: ["status"],
   };
   return direct[header] ? firstPresent(record, direct[header]) : null;
 }
@@ -789,14 +765,6 @@ function analysisWorkbook() {
       tableName: "HplcRerunGroups",
     }),
     writeAnalysisTable(workbook, analysis, {
-      sheetName: "待人工复核",
-      rowKeys: ["manual_review_rows", "manual_review"],
-      columnKeys: ["manual_review_columns"],
-      defaultColumns: ANALYSIS_REVIEW_COLUMNS,
-      valueGetter: manualReviewValue,
-      tableName: "HplcManualReview",
-    }),
-    writeAnalysisTable(workbook, analysis, {
       sheetName: "分析参数",
       rowKeys: ["parameter_rows", "parameters"],
       columnKeys: ["parameter_columns"],
@@ -1018,7 +986,6 @@ function batchWorkbook(batchPlan) {
     ["OpenLab 原积分峰数", batch.peakCount],
     ["方法", uniqueText(batchInjections.map((item) => methodText(item)))],
     ["原始信号", "已完整解码和校验，但按简洁输出要求不在 Excel 中逐点列出。"],
-    ["人工复核", "所有峰身份、积分边界及后续定量结论均需人工复核。"],
   ]);
 
   const samples = workbook.worksheets.add("样品信息");
@@ -1084,7 +1051,6 @@ function batchWorkbook(batchPlan) {
     "峰面积",
     "面积单位",
     "面积百分比(%)",
-    "需要人工复核",
   ];
   for (const resultSet of resultSets) {
     const sheetName = `${resultSet.result_set_id}_峰面积`;
@@ -1107,7 +1073,6 @@ function batchWorkbook(batchPlan) {
         alignedNumberText(peaks.map((item) => item.area)),
         uniqueText(peaks.map((item) => item.area_unit)),
         alignedNumberText(peaks.map((item) => item.area_percent)),
-        peaks.some((item) => item.manual_check_required) ? "是" : "否",
       ];
     });
     const peakSpec = writeDataSheet(
@@ -1115,7 +1080,7 @@ function batchWorkbook(batchPlan) {
       peakHeaders,
       peakRows,
       {
-        widths: [28, 32, 26, 10, 19, 42, 8, 10, 16, 18, 12, 18, 15],
+        widths: [28, 32, 26, 10, 19, 42, 8, 10, 16, 18, 12, 18],
         wrapColumns: ["A", "B", "C", "F", "H", "I", "J", "L"],
         rowHeight: 42,
       },
@@ -1125,7 +1090,7 @@ function batchWorkbook(batchPlan) {
     resultSetInjections.forEach((injection, index) => {
       const peakCount = (peaksByInjection.get(injection.injection_id) || []).length;
       const rowNumber = index + 2;
-      const rowRange = sheet.getRange(`A${rowNumber}:M${rowNumber}`);
+      const rowRange = sheet.getRange(`A${rowNumber}:L${rowNumber}`);
       rowRange.format.rowHeight = Math.min(140, Math.max(34, 18 + peakCount * 16));
       rowRange.format.verticalAlignment = "top";
     });

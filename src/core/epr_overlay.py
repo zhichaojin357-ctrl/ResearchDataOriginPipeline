@@ -643,11 +643,6 @@ def _epr_overlay_metadata_payload(
             for trace in traces
             if trace["raw_source"] is not None
         },
-        "manual_check_required": True,
-        "manual_check_items": [
-            "confirm EPR field calibration, baseline handling, and trace offsets",
-            "radical identity assignment requires manual scientific review",
-        ],
         "forbidden_claims": [
             "no automatic radical assignment",
             "no automatic mechanism claim",

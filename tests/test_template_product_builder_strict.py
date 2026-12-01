@@ -38,7 +38,7 @@ from src.core.template_product_builder import (
     _strict_style_readback,
     _template_conformance_acceptance_reasons,
     _template_plot_count,
-    _template_preview_review_reasons,
+    _template_preview_mismatch_reasons,
     _template_style_data_binding_reasons,
     _validate_independent_style_replay_item,
     _template_epr_origin_processing_script,
@@ -1456,8 +1456,8 @@ def test_validated_otpu_current_data_rms_is_review_signal_not_style_failure(
     item = audit["items"][0]
     assert item["preview_rms"] > 35.0
     assert item["style_data_binding"]["status"] == "matched"
-    assert item["style_data_binding"]["preview_review_is_diagnostic_only"] is True
-    assert item["style_data_binding"]["review_reasons"]
+    assert item["style_data_binding"]["preview_mismatch_is_diagnostic_only"] is True
+    assert item["style_data_binding"]["preview_mismatch_reasons"]
     assert item["strict_visual_match"] is True
     assert product["status"] == "accepted"
     report = (tmp_path / "reports" / "template_preview_comparison.json").read_text(encoding="utf-8")
@@ -2721,19 +2721,19 @@ def test_strict_preview_rejects_plot_count_delta_even_with_low_rms_and_strong_st
     assert _template_style_data_binding_reasons(ready=True, plot_count_delta=-2, style_match_ratio=1.0) == [
         "plot count differs from template by -2"
     ]
-    assert _template_preview_review_reasons(ready=True, preview_rms=24.9) == []
+    assert _template_preview_mismatch_reasons(ready=True, preview_rms=24.9) == []
 
 
 def test_strict_preview_blocks_high_rms_even_when_style_and_plot_count_match() -> None:
     assert _template_style_data_binding_reasons(ready=True, plot_count_delta=0, style_match_ratio=0.98) == []
-    assert _template_preview_review_reasons(ready=True, preview_rms=61.0) == ["preview RMS 61.00 is above 35.00"]
+    assert _template_preview_mismatch_reasons(ready=True, preview_rms=61.0) == ["preview RMS 61.00 is above 35.00"]
 
 
 def test_strict_preview_blocks_high_rms_for_text_only_legend_policy() -> None:
     assert _template_style_data_binding_reasons(
         ready=True, plot_count_delta=0, style_match_ratio=0.88, text_only_legend=True
     ) == []
-    assert _template_preview_review_reasons(ready=True, preview_rms=57.7) == ["preview RMS 57.70 is above 35.00"]
+    assert _template_preview_mismatch_reasons(ready=True, preview_rms=57.7) == ["preview RMS 57.70 is above 35.00"]
 
 
 def test_template_plot_count_uses_visible_template_count_not_available_source_series() -> None:

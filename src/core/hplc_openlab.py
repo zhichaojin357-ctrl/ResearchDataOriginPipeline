@@ -1135,7 +1135,6 @@ def _assemble_openlab_dataset(
             "workbook_writer": "@oai/artifact-tool",
         },
         "scientific_boundary": {
-            "manual_check_required": True,
             "peak_source": "Agilent OpenLab vendor integration results from .rx",
             "identity_assignment": IDENTITY_BOUNDARY,
             "forbidden_outputs": [
@@ -1273,5 +1272,4 @@ def _build_injection_record(
         "decode_status": "OK",
         "time_monotonic": True,
         "signal_finite": True,
-        "manual_check_required": True,
     }

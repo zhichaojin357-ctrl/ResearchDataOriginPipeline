@@ -736,7 +736,6 @@ def _color_assignments(
                     "source_file": render_output_path(source_file) if source_file else None,
                     "processed_csv": render_output_path(processed_csv),
                     "evidence": "BET adsorption/desorption branch color; branch is not treated as material identity",
-                    "requires_user_review": False,
                 }
             )
             continue
@@ -767,7 +766,6 @@ def _color_assignments(
                 "source_file": render_output_path(source_file) if source_file else None,
                 "processed_csv": render_output_path(processed_csv),
                 "evidence": "matched label/dataset/source path token" if material_key in COLOR_BY_KEY else "fallback sample key; material not confidently inferred",
-                "requires_user_review": material_key not in COLOR_BY_KEY,
             }
         )
     return tuple(assignments)
@@ -838,13 +836,13 @@ def _write_material_color_report(
             "",
             "## Curve Assignments",
             "",
-            "| dataset_id | curve | label | key | color | confidence | review |",
-            "|---|---:|---|---|---|---:|---|",
+            "| dataset_id | curve | label | key | color | confidence |",
+            "|---|---:|---|---|---|---:|",
         ]
     )
     for item in data["assignments"]:
         lines.append(
-            f"| `{item['dataset_id']}` | {item['curve_index']} | `{item['curve_label']}` | `{item['material_key']}` | {item['color_name']} `{item['hex']}` | {item['inference_confidence']} | {item['requires_user_review']} |"
+            f"| `{item['dataset_id']}` | {item['curve_index']} | `{item['curve_label']}` | `{item['material_key']}` | {item['color_name']} `{item['hex']}` | {item['inference_confidence']} |"
         )
     text = "\n".join(lines) + "\n"
     _atomic_write_origin_reports(

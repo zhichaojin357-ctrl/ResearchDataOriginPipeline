@@ -362,7 +362,7 @@ def _write_template_xrd_origin_processing_plan(
         "review_policy": (
             "Origin normalizes and vertically offsets XRD sample traces for visual comparison. "
             "Offsets follow the reviewed xrd-no-card-overlay spacing rule. "
-            "Reference-card sticks are plotted from real PDF/JCPDS text data for manual review only; no phase conclusion is emitted."
+            "Reference-card sticks are plotted from real PDF/JCPDS text data for comparison only; no phase conclusion is emitted."
         ),
     }
     if not compact_output and write_plan:
@@ -588,20 +588,20 @@ def _xps_raw_component_peak_binding_energy(
 def _select_template_xps_records_for_origin_processing(pairing: TargetPairing) -> list[XpsFitRecord]:
     if pairing.product_key == "XPS_in_situ":
         sample_files = _xps_in_situ_sample_files(pairing.data_paths)
-        records, manual_review = _xps_heterojunction_mod.load_xps_fit_workbooks(sample_files)
+        records, issues = _xps_heterojunction_mod.load_xps_fit_workbooks(sample_files)
         selected = _select_best_records(records)
         wanted_samples = ("BOBC", "BC Dark", "BC Light")
         common_elements = sorted(set.intersection(*(set(key[1] for key in selected if key[0] == sample) for sample in wanted_samples)))
         if not common_elements:
-            raise ValueError(f"No complete in-situ XPS element found for Origin processing; manual_review={manual_review}")
+            raise ValueError(f"No complete in-situ XPS element found for Origin processing; issues={issues}")
         element = "Bi" if "Bi" in common_elements else common_elements[0]
         return [selected[(sample, element)] for sample in wanted_samples]
     if pairing.product_key == "XPS_non_in_situ":
         sample_files = _xps_non_in_situ_sample_files(pairing.data_paths)
-        records, manual_review = _xps_heterojunction_mod.load_xps_fit_workbooks(sample_files)
-        plan = build_comparison_plan(records, manual_review, XpsHeterojunctionOptions(output_dir=Path("_unused"), with_origin=False))
+        records, issues = _xps_heterojunction_mod.load_xps_fit_workbooks(sample_files)
+        plan = build_comparison_plan(records, issues, XpsHeterojunctionOptions(output_dir=Path("_unused"), with_origin=False))
         if not plan.comparisons:
-            raise ValueError(f"No non-in-situ XPS comparison was planned for Origin processing; manual_review={plan.manual_review}")
+            raise ValueError(f"No non-in-situ XPS comparison was planned for Origin processing; issues={plan.issues}")
         comparison = next((item for item in plan.comparisons if item.name == "XPS_Bi_BOBC_vs_BC_stacked"), plan.comparisons[0])
         return [comparison.record_a, comparison.record_b]
     raise ValueError(f"Unsupported XPS product key for Origin processing: {pairing.product_key}")

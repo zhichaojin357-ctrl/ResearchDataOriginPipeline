@@ -52,7 +52,7 @@ def read_vgd_rows(path: str | Path) -> VgdRowsResult:
             rows.append(row)
         pass_energy = getattr(spectrum, "pass_energy", None)
         if pass_energy is not None:
-            warnings.append(f"VGD spectrum pass energy requires manual review: {pass_energy}")
+            warnings.append(f"VGD spectrum pass energy is recorded but not applied: {pass_energy}")
 
     return VgdRowsResult(
         rows=rows,
@@ -67,7 +67,6 @@ def process_or_analyze(path: str | Path) -> dict[str, object]:
         "ok": bool(result.rows),
         "row_count": len(result.rows),
         "warnings": result.warnings,
-        "manual_check_required": True,
         "metadata_provenance": result.metadata_provenance,
     }
 

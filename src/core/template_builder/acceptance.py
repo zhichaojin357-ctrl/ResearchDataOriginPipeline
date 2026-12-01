@@ -10,7 +10,6 @@ from src.core.file_utils import file_sha256
 from src.core.template_product_common import (
     ProductContext,
     _csv_header,
-    _manual_items,
     _forbidden_claims,
     _reference_policy_notes,
     _selected_relative_paths,
@@ -847,8 +846,6 @@ def _write_template_product_metadata(
         "axis_title_acceptance": acceptance.axis_title_acceptance,
         "exemplar_similarity": acceptance.exemplar_similarity,
         "acceptance_notes": list(acceptance.notes),
-        "manual_check_required": True,
-        "manual_check_items": _manual_items(product.product_key),
         "forbidden_claims": _forbidden_claims(product.product_key),
         "reference_policy_notes": _reference_policy_notes(product.product_key),
         "extra": extra,
@@ -913,9 +910,6 @@ def _write_template_per_type_report(
         f"- Axis title acceptance: {acceptance.axis_title_acceptance}",
         f"- Exemplar similarity: {acceptance.exemplar_similarity}",
         "",
-        "## Manual review needs",
-        *[f"- {item}" for item in _manual_items(product.product_key)],
-        "",
         "## Forbidden scientific claims avoided",
         *[f"- {item}" for item in _forbidden_claims(product.product_key)],
     ]
@@ -936,7 +930,7 @@ def _write_template_per_type_report(
                     f"- Ignored points table: {eis.get('ignored_points', 'not generated')}",
                     f"- Ignored diagnostic points: {cleaning.get('ignored_point_count', 0)}",
                     "- Draft fit: not run; the reviewed template is a measured multi-source overlay",
-                    "- Equivalent-circuit interpretation: manual review required",
+                    "- Equivalent-circuit interpretation: not generated",
                 ]
             )
         elif eis.get("mode") == "formal_measured_points_only":
@@ -950,7 +944,7 @@ def _write_template_per_type_report(
                     "- Automatic cleaning/exclusion: not applied to the formal graph",
                     "- Semicircle-branch selection: not run",
                     "- Equivalent-circuit fit and fit sidecars: not generated",
-                    "- Circuit interpretation: manual review required",
+                    "- Circuit interpretation: not generated",
                 ]
             )
         else:
@@ -966,8 +960,8 @@ def _write_template_per_type_report(
                     f"- Ignored points: {cleaning.get('ignored_point_count', 0)}",
                     f"- Fit model: {fit.get('model', 'Model A: Rs + (Rct || CPE)')}",
                     f"- Fitted Rs/Rct/Q/n: {fit.get('parameters', {})}",
-                    f"- Semicircle classification: {fit.get('semicircle_classification', 'manual_review')}",
-                    "- Circuit ambiguity: manual review required",
+                    f"- Semicircle classification: {fit.get('semicircle_classification', 'unclassified')}",
+                    "- Circuit interpretation: not generated",
                 ]
             )
     visual_notes_path = product.type_root.joinpath("debug", "visual_diff_notes.md")
@@ -1384,8 +1378,6 @@ def _validate_independent_style_replay_item(
         reasons.append("saved_reopened is false")
     if not bool(item.get("native_tif_600dpi_verified")):
         reasons.append("native_tif_600dpi_verified is false")
-    if not bool(item.get("manual_preview_passed")):
-        reasons.append("manual_preview_passed is false")
     if not bool(comparison.get("exact_pixel_match")):
         reasons.append("exact_pixel_match is false")
     if comparison.get("same_size") is not True:
@@ -1507,8 +1499,6 @@ def _validate_manifest_bound_graph_template_evidence(
 
     if str(item.get("status") or "") != "accepted":
         reasons.append("validation evidence status is not accepted")
-    if item.get("manual_preview_passed") is not True:
-        reasons.append("manual preview is not accepted")
     if str(asset_record.get("kind") or "") != "otpu":
         reasons.append("validation evidence asset kind is not otpu")
     require(reference.get("used_as_product_base"), False, "reference OPJU was not explicitly excluded as the product base")
@@ -1631,14 +1621,14 @@ def _template_style_data_binding_reasons(
     return reasons
 
 
-def _template_preview_review_reasons(
+def _template_preview_mismatch_reasons(
     *,
     ready: bool,
     preview_rms: float | None,
     reference_size: str = "",
     generated_size: str = "",
 ) -> list[str]:
-    """Return manual-review signals that cannot establish exactness."""
+    """Return preview mismatch signals; they never establish exactness."""
 
     if not ready:
         return []
@@ -1649,7 +1639,7 @@ def _template_preview_review_reasons(
         reasons.append(f"preview RMS {preview_rms:.2f} is above 35.00")
     if reference_size and generated_size and reference_size != generated_size:
         reasons.append(
-            f"preview sizes differ ({reference_size} vs {generated_size}); manual review is required"
+            f"preview sizes differ ({reference_size} vs {generated_size})"
         )
     return reasons
 

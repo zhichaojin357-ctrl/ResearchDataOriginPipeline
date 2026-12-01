@@ -57,14 +57,13 @@ def test_phase_screening_records_actual_parameterized_peak_detector(tmp_path: Pa
     _write_xrd(source)
     options = XrdPhaseMatchOptions(database_dir=tmp_path / "jade", card_ids=("97-000-0001",))
     phase_result = {
-        "status": "selected_cards_screened_candidates_manual_review_required",
+        "status": "selected_cards_screened_candidates",
         "candidate_count": 0,
         "database": {"format": "test"},
         "peak_detection": {"method": "test matcher result"},
         "parameters": {},
         "warnings": [],
         "matches": [],
-        "manual_check_items": [],
         "forbidden_claims": [],
     }
 

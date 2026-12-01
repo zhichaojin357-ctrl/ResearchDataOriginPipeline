@@ -5730,7 +5730,6 @@ def test_reviewed_mott_policy_draws_data_dependent_candidate_guides(tmp_path: Pa
     joined = "\n".join(ops.commands)
     guides = policy["mott_schottky_candidate_guides"]
     assert guides["applied"] is True
-    assert guides["manual_check_required"] is True
     # Each curve gets its own best-window guide; they do not meet at one point,
     # so no single intercept value is written on the graph.
     assert guides["mode"] == "independent_x_intercepts"
@@ -7252,7 +7251,6 @@ def test_changed_tauc_data_removes_reference_fit_guides() -> None:
     result = _remove_tauc_reference_candidate_guides(operations, "Graph2")
 
     assert result["applied"] is True
-    assert result["manual_check_required"] is True
     command = operations.commands[-1]
     for name in (
         "Line", "Line1", "Line2", "Line3", "Line4", "Line5",

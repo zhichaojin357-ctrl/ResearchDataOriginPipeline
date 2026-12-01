@@ -54,5 +54,5 @@ def test_non_integer_excess_is_only_reported() -> None:
     rows = _rows(1.4)
     before = [row["background"] for row in rows]
     corrections = _reconcile_avantage_fit_columns(rows, ["A", "B"], has_background=True)
-    assert corrections[0]["reason"] == "background_exceeds_fitted_components_manual_check"
+    assert corrections[0]["reason"] == "background_exceeds_fitted_components"
     assert [row["background"] for row in rows][1:5] == before[1:5]

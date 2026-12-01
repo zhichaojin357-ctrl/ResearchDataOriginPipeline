@@ -28,7 +28,7 @@ def test_unnamed_excel_numeric_fallback_can_be_high_confidence_without_origin():
         assert any("do not automatically assign XPS" in claim for claim in _forbidden_claims_for(project, item))
 
 
-def test_multisheet_auto_scoring_keeps_conflicted_high_risk_file_manual_review():
+def test_multisheet_auto_scoring_keeps_conflicted_high_risk_file_ambiguous():
     with tempfile.TemporaryDirectory() as tmp:
         project = Path(tmp)
         raw = project / "input" / "raw_data" / "PL"
@@ -52,7 +52,7 @@ def test_multisheet_auto_scoring_keeps_conflicted_high_risk_file_manual_review()
         assert item["header_type_hint"] == "XPS"
         assert item["sheet_name"] == "numeric_xps"
         assert item["header_row_index"] == 0
-        assert item["decision"] == "MANUAL_REVIEW"
+        assert item["decision"] == "AMBIGUOUS"
         assert item["folder_header_conflict_level"] in {"mild", "severe"}
 
 
@@ -148,11 +148,11 @@ def test_mild_folder_header_conflict_is_candidate_only_not_auto_processed():
         item = result["items"][0]
 
         assert item["header_type_hint"] == "Raman"
-        assert item["decision"] == "MANUAL_REVIEW"
+        assert item["decision"] == "AMBIGUOUS"
         assert "folder_header_type_conflict" in " ".join(item["decision_reasons"])
 
 
-def test_folder_only_unknown_header_numeric_table_stays_manual_review():
+def test_folder_only_unknown_header_numeric_table_stays_ambiguous():
     with tempfile.TemporaryDirectory() as tmp:
         project = Path(tmp)
         raw = project / "input" / "raw_data" / "XRD"
@@ -165,11 +165,11 @@ def test_folder_only_unknown_header_numeric_table_stays_manual_review():
 
         assert item["folder_type_hint"] == "XRD"
         assert item["header_type_hint"] is None
-        assert item["decision"] == "MANUAL_REVIEW"
+        assert item["decision"] == "AMBIGUOUS"
         assert item["confidence_score"] < 0.75
 
 
-def test_manual_review_is_not_processed_by_default_even_after_recognition_improvement():
+def test_ambiguous_is_not_processed_even_after_recognition_improvement():
     with tempfile.TemporaryDirectory() as tmp:
         project = Path(tmp)
         raw = project / "input" / "raw_data" / "XRD"

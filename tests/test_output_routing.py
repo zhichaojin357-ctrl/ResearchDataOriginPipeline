@@ -122,7 +122,7 @@ def test_run_triage_can_route_reports_into_run_root(tmp_path: Path):
     assert result["summary"]["total_files"] == 1
     assert (layout.reports / "data_triage_manifest.json").exists()
     assert (layout.reports / "processing_queue.json").exists()
-    assert (layout.reports / "triage_index.md").exists()
+    assert (layout.reports / "ambiguous_files.md").exists()
     assert not (tmp_path / "output" / "reports").exists()
     assert not (tmp_path / "output" / "review_dashboard").exists()
 

@@ -44,7 +44,6 @@ def test_two_relaxations_fit_all_signed_points_and_keep_audit_metrics():
     assert np.array(result["measured_frequency_prediction"])[:, 0] == pytest.approx(f)
     assert not result["peak_frequency_measured"]
     assert result["warnings"]
-    assert result["manual_check_required"]
 
 
 def test_model_search_requires_explicit_cli_opt_in():

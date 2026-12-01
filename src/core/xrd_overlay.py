@@ -711,12 +711,6 @@ def _write_metadata(
         "origin_graph_template": _output_display_path(project_root, run_root, _resolve_xrd_graph_template(project_root)),
         "origin_status": _sanitize_output_value(run_root, export_status),
         "plot_type": "normalized offset XRD overlay with CuWO4 reference-card sticks",
-        "manual_check_required": True,
-        "manual_check_items": [
-            "confirm XRD peak positions, offsets, normalization, and reference-card identity",
-            "reference-card sticks are for manual review only; no phase or crystal-plane assignment is made",
-            "inspect PNG preview for Graph4 style, full chemical formula subscripts, requested order, and no template residue",
-        ],
         "forbidden_claims": [
             "do not label crystal planes automatically",
             "do not claim impurity-free automatically",

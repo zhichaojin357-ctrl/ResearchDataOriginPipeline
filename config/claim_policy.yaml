@@ -2,7 +2,6 @@
   "policy_status": "maintained_claim_policy_v1",
   "global_rules": {
     "no_auto_mechanism_claims": true,
-    "require_manual_check_for_high_risk": true,
     "output_candidates_not_final_interpretations": true
   },
   "allowed_claims": [
@@ -31,19 +30,6 @@
     "do not equate flat-band potential with CB/VB",
     "do not treat kinetics folder as experimental kinetics data",
     "do not create kinetics processor"
-  ],
-  "manual_check_required_for": [
-    "XPS",
-    "EPR",
-    "XRD peak assignment",
-    "UV-vis DRS Eg candidate",
-    "EIS equivalent-circuit interpretation",
-    "LC/HPLC conversion or selectivity calculation",
-    "LC-MS or MS",
-    "HRTEM lattice",
-    "Mott-Schottky band-edge interpretation",
-    "heterojunction mechanism",
-    "reaction mechanism"
   ],
   "type_specific": {
     "photocurrent": {
@@ -88,7 +74,7 @@
       ],
       "allowed": [
         "output candidate peak positions",
-        "search the configured local Jade/PDF card database and output manual-review reference-card candidate rankings with card identifiers, matched peaks, alternatives, and candidate confidence"
+        "search the configured local Jade/PDF card database and output reference-card candidate rankings with card identifiers, matched peaks, alternatives, and candidate confidence"
       ]
     },
     "EIS": {

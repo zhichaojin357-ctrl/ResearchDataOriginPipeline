@@ -500,7 +500,6 @@ def score_card_peaks(
         "observed_peak_match_fraction": observed_fraction,
         "match_score_candidate": score,
         "confidence_candidate": tier,
-        "manual_check_required": True,
     }
     if detailed:
         matched_card_thetas = {float(match["card_two_theta_deg"]) for match in matches}
@@ -525,7 +524,7 @@ def match_xrd_phases(
     warnings = [
         "Jade RID relative-intensity decoding is a screening candidate and requires trusted-card validation.",
         "No independently verified real Jade XID/SID/RID card fixture is bundled; database decoding remains candidate-only until validated against a trusted card export.",
-        "Candidate card rankings are not confirmed phase identities and require manual review with independent evidence.",
+        "Candidate card rankings are not confirmed phase identities; a phase claim needs independent evidence.",
     ]
     if options.full_library_screen:
         warnings.append(
@@ -543,7 +542,7 @@ def match_xrd_phases(
                 x_min=ordered[0][0],
                 x_max=ordered[-1][0],
             )
-            status = "full_library_screened_candidates_manual_review_required"
+            status = "full_library_screened_candidates"
         else:
             indices: list[int] = []
             for card_id in options.card_ids:
@@ -565,7 +564,7 @@ def match_xrd_phases(
                 x_min=ordered[0][0],
                 x_max=ordered[-1][0],
             )[: options.result_limit]
-            status = "selected_cards_screened_candidates_manual_review_required"
+            status = "selected_cards_screened_candidates"
 
     return {
         "status": status,
@@ -581,12 +580,6 @@ def match_xrd_phases(
         },
         "matches": matches,
         "warnings": warnings,
-        "manual_check_required": True,
-        "manual_check_items": [
-            "Confirm radiation wavelength, scan range, instrumental zero shift, background, and candidate peaks.",
-            "Confirm card provenance, competing phases, tolerance, and every proposed peak match.",
-            "Apply independent elemental/composition constraints before interpreting full-library rankings.",
-        ],
         "forbidden_claims": [
             "no automatic confirmation of a phase identity from a candidate card ranking",
             "no automatic hkl or crystal-plane assignment",

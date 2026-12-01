@@ -72,7 +72,6 @@ class ProcessorProfilesTest(unittest.TestCase):
                 "claim_policy.yaml",
                 "plot_style.yaml",
                 "sample_registry.yaml",
-                "manual_overrides.yaml",
             ]:
                 (config / name).write_text(
                     (ROOT / "config" / name).read_text(encoding="utf-8"),
@@ -158,7 +157,6 @@ class ProcessorProfilesTest(unittest.TestCase):
         for data_type, profile in SUPPORTED_PROCESSOR_PROFILES.items():
             with self.subTest(data_type=data_type):
                 self.assertEqual(profile["data_type"], data_type)
-                self.assertTrue(profile["manual_check_items"])
                 self.assertTrue(profile["forbidden_claims"])
                 self.assertTrue(profile["plot_type_hints"])
 

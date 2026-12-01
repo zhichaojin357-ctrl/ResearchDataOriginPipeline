@@ -122,7 +122,6 @@ def test_result_set_and_vendor_peak_xml_are_joined_without_identity_assignment(t
     assert result["peaks"][0]["area"] == 1234.5
     assert result["peaks"][0]["signal_name"] == "VWD1 A"
     assert result["peaks"][0]["identity_assignment"] == IDENTITY_BOUNDARY
-    assert result["peaks"][0]["manual_check_required"] is True
     assert "Vendor result retained" in result["warning"]
 
 
@@ -416,7 +415,7 @@ def test_generic_process_does_not_send_unimplemented_native_spectra_to_table_rea
     ):
         classification = {
             "supported_in_pipeline": True,
-            "special_handling": "process_when_present_manual_check",
+            "special_handling": "process_when_present",
             "inferred_data_type": data_type,
         }
 

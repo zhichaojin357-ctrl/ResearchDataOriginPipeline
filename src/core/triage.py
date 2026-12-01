@@ -23,7 +23,7 @@ from src.core.table_reader import coerce_numeric_rows, read_table_with_metadata
 
 DECISIONS = (
     "AUTO_PROCESS",
-    "MANUAL_REVIEW",
+    "AMBIGUOUS",
     "EXCLUDE_INVALID",
     "DUPLICATE_SUPPRESSED",
     "AUXILIARY_ONLY",
@@ -213,8 +213,6 @@ def _triage_file(project_root: Path, root: Path, path: Path, entries: list[dict]
         "decision": decision,
         "decision_reasons": reasons,
         "evidence": evidence if options.explain else evidence[:5],
-        "manual_check_required": True,
-        "manual_check_items": _manual_check_items(data_type, decision),
         "duplicate_group_id": None,
         "duplicate_representative": None,
         "suppressed_by": None,
@@ -225,8 +223,6 @@ def _triage_file(project_root: Path, root: Path, path: Path, entries: list[dict]
         "folder_header_conflict_level": conflict_level,
         "recognition_fallbacks": parser.get("recognition_fallbacks", []),
         "header_quality": parser.get("header_quality", {}),
-        "manual_override_used": False,
-        "manual_override_keys": [],
     }
 
 
@@ -713,19 +709,19 @@ def _decision(
     if _is_backup_name(path.name):
         reasons.append("backup_or_temp_name")
     if parser["parser_probe_status"] != "success":
-        return ("MANUAL_REVIEW" if entry else "EXCLUDE_INVALID"), reasons + ["parser_probe_not_success"]
+        return ("AMBIGUOUS" if entry else "EXCLUDE_INVALID"), reasons + ["parser_probe_not_success"]
     rows = _processable_row_count(parser, data_type)
     cols = int(parser["numeric_shape_hint"]["numeric_columns"])
     if rows < 2 or cols < _minimum_numeric_columns(parser, data_type):
         return "EXCLUDE_INVALID", reasons + ["insufficient_numeric_table"]
     if folder_conflict:
-        return "MANUAL_REVIEW", reasons + [f"{conflict_level}_folder_header_type_conflict"]
+        return "AMBIGUOUS", reasons + [f"{conflict_level}_folder_header_type_conflict"]
     if confidence >= options.min_confidence and validity >= options.min_confidence and entry and entry.get("supported_in_pipeline", False) and not reasons:
         if parser.get("recognition_fallbacks"):
             return "AUTO_PROCESS", ["high_confidence_valid_numeric_data_with_safe_numeric_fallback"]
         return "AUTO_PROCESS", ["high_confidence_valid_numeric_data"]
     if max(confidence, validity) >= 0.45 or reasons:
-        return "MANUAL_REVIEW", reasons + ["below_auto_process_threshold_or_ambiguous"]
+        return "AMBIGUOUS", reasons + ["below_auto_process_threshold_or_ambiguous"]
     return "EXCLUDE_INVALID", reasons + ["low_confidence_low_validity"]
 
 
@@ -847,16 +843,6 @@ def _header_has_role(header: str, *needles: str) -> bool:
     return False
 
 
-def _manual_check_items(data_type: str, decision: str) -> list[str]:
-    if decision in {"DEFERRED_TYPE", "REFERENCE_ONLY"}:
-        return ["scan only; do not process in current"]
-    if decision == "DUPLICATE_SUPPRESSED":
-        return ["duplicate suppressed; inspect representative before processing"]
-    if decision == "MANUAL_REVIEW":
-        return ["manual review required before processing"]
-    return [f"confirm triage decision and column mapping for {data_type}"]
-
-
 def _process_priority(decision: str, confidence: float, validity: float) -> int:
     if decision != "AUTO_PROCESS":
         return 0
@@ -871,7 +857,7 @@ def _suppress_exact_duplicates(items: list[dict]) -> None:
     for source_hash, group in groups.items():
         candidates = [
             item for item in group
-            if item["decision"] in {"AUTO_PROCESS", "MANUAL_REVIEW"}
+            if item["decision"] in {"AUTO_PROCESS", "AMBIGUOUS"}
             and item["supported_in_pipeline"]
             and item["parser_probe_status"] == "success"
         ]
@@ -893,7 +879,6 @@ def _suppress_exact_duplicates(items: list[dict]) -> None:
             item["safe_to_process_no_origin"] = False
             item["safe_to_process_with_origin"] = False
             item["decision_reasons"] = ["exact_duplicate_suppressed"]
-            item["manual_check_items"] = _manual_check_items(item["data_type_candidate"], "DUPLICATE_SUPPRESSED")
 
 
 def _build_queue(
@@ -919,7 +904,6 @@ def _build_queue(
                 "decision": item["decision"],
                 "confidence_score": item["confidence_score"],
                 "validity_score": item["validity_score"],
-                "manual_check_required": item["manual_check_required"],
                 "column_mapping": item["column_role_candidates"],
                 "sheet_name": item["sheet_name"],
                 "sample_id": Path(item["file_name"]).stem,
@@ -952,7 +936,7 @@ def _build_queue(
         "source_root": render_output_path(source_root, project_root=project_root, output_root=output_root),
         "items": queue_items,
         "excluded_counts": _decision_count(items, "EXCLUDE_INVALID"),
-        "ambiguous_counts": _decision_count(items, "MANUAL_REVIEW"),
+        "ambiguous_counts": _decision_count(items, "AMBIGUOUS"),
         "duplicate_counts": _decision_count(items, "DUPLICATE_SUPPRESSED"),
         "deferred_counts": _decision_count(items, "DEFERRED_TYPE"),
         "reference_counts": _decision_count(items, "REFERENCE_ONLY"),
@@ -972,16 +956,11 @@ def _summary(items: list[dict]) -> dict:
 
 def _write_outputs(project_root: Path, result: dict, *, output_root: Path | None = None) -> None:
     reports = output_dir(project_root, "reports", output_root=output_root)
-    dashboard_path = (
-        reports / "triage_index.md"
-        if output_root is not None
-        else output_dir(project_root, "review_dashboard") / "triage_index.md"
-    )
     items = result["items"]
     queue = result["queue"]
     _write_json(reports / "data_triage_manifest.json", {key: value for key, value in result.items() if key != "queue"})
     _write_json(reports / "processing_queue.json", queue)
-    _write_json(reports / "ambiguous_files.json", {"items": _items_by_decision(items, "MANUAL_REVIEW")})
+    _write_json(reports / "ambiguous_files.json", {"items": _items_by_decision(items, "AMBIGUOUS")})
     _write_json(reports / "excluded_files.json", {"items": _items_by_decision(items, "EXCLUDE_INVALID") + _items_by_decision(items, "AUXILIARY_ONLY")})
     _write_json(reports / "duplicate_candidates.json", {"items": _items_by_decision(items, "DUPLICATE_SUPPRESSED")})
     _write_json(reports / "source_hash_index.json", _source_hash_index(items))
@@ -989,11 +968,10 @@ def _write_outputs(project_root: Path, result: dict, *, output_root: Path | None
     _write_json(reports / "traceability_groups.json", {"groups": traceability_groups})
     _write_triage_report(reports / "data_triage_report.md", result)
     _write_item_report(reports / "processing_queue.md", "Processing Queue", queue["items"])
-    _write_item_report(reports / "ambiguous_files.md", "Ambiguous Files", _items_by_decision(items, "MANUAL_REVIEW"))
+    _write_item_report(reports / "ambiguous_files.md", "Ambiguous Files", _items_by_decision(items, "AMBIGUOUS"))
     _write_item_report(reports / "excluded_files.md", "Excluded Files", _items_by_decision(items, "EXCLUDE_INVALID") + _items_by_decision(items, "AUXILIARY_ONLY"))
     _write_item_report(reports / "duplicate_candidates.md", "Duplicate Candidates", _items_by_decision(items, "DUPLICATE_SUPPRESSED"))
     _write_traceability_group_report(reports / "traceability_groups.md", traceability_groups)
-    _write_triage_dashboard(dashboard_path, result)
 
 
 def _traceability_groups(items: list[dict]) -> list[dict]:
@@ -1075,14 +1053,6 @@ def _write_traceability_group_report(path: Path, groups: list[dict]) -> None:
         lines.append(
             f"| `{group['traceability_group_path']}` | {group['file_count']} | {data_types} | {roles} | {len(group['queued_files'])} | {len(group['origin_project_files'])} | {examples} |"
         )
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-
-
-def _write_triage_dashboard(path: Path, result: dict) -> None:
-    lines = ["# Triage Dashboard", "", f"- Total files: {result['summary']['total_files']}"]
-    for decision, count in result["summary"]["decision_counts"].items():
-        lines.append(f"- {decision}: {count}")
-    lines.append(f"- Queue items: {len(result['queue']['items'])}")
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 

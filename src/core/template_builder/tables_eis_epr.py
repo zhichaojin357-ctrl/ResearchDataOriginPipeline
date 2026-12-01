@@ -256,7 +256,7 @@ def _build_template_eis_overlay_table(
         "title": "EIS measured overlay",
         "plot_type": "line+symbol",
         "legend_entries": legend_entries,
-        "notes": "Measured multi-source Nyquist overlay; equivalent-circuit interpretation requires manual review.",
+        "notes": "Measured multi-source Nyquist overlay; equivalent-circuit interpretation is not generated.",
     }
     overlay = {
         "source_files": [str(path) for path in source_files],
@@ -413,7 +413,7 @@ def _build_template_epr_table(
             if origin_style_mode == "oth-json"
             else "Origin LabTalk median peak-to-peak range * 0.85 rounded to readable step; BC top, CWO middle, BOBC bottom"
         ),
-        "review_policy": "processed in Origin for visualization/manual review only; no radical assignment or mechanism conclusion",
+        "review_policy": "processed in Origin for visualization only; no radical assignment or mechanism conclusion",
     }
     plan_path.parent.mkdir(parents=True, exist_ok=True)
     plan_path.write_text(
@@ -441,7 +441,7 @@ def _build_template_epr_table(
             "point_count": len(raw_rows),
             "x_min": min(traces[0]["x"]),
             "x_max": max(traces[0]["x"]),
-            "draft_processing_warning": "Baseline correction and smoothing are executed in Origin for visualization/manual review only.",
+            "draft_processing_warning": "Baseline correction and smoothing are executed in Origin for visualization only.",
             "forbidden_claims": ["no radical species assignment", "no mechanism conclusion"],
         }
     }

@@ -20,7 +20,6 @@ FORBIDDEN_PRODUCT_LABELS = (
 class TypeMimicSpec:
     product_key: str
     output_slug: str
-    manual_review_items: tuple[str, ...]
     forbidden_claims_avoided: tuple[str, ...]
     reference_policy_notes: tuple[str, ...]
 

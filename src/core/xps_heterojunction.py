@@ -73,7 +73,7 @@ class XpsHeterojunctionOptions:
 @dataclass(frozen=True)
 class XpsComparisonPlan:
     comparisons: list[XpsComparison] = field(default_factory=list)
-    manual_review: list[dict[str, Any]] = field(default_factory=list)
+    issues: list[dict[str, Any]] = field(default_factory=list)
 
 
 TASK_SUBDIRS = (
@@ -202,19 +202,19 @@ def _resolve_optional_project_path(project_root: Path | None, value: str | Path)
 
 def load_xps_fit_workbooks(sample_files: dict[str, list[Path]]) -> tuple[list[XpsFitRecord], list[dict[str, Any]]]:
     records: list[XpsFitRecord] = []
-    manual_review: list[dict[str, Any]] = []
+    issues: list[dict[str, Any]] = []
     for sample, files in sample_files.items():
         if not files:
-            manual_review.append({"sample": sample, "reason": "no_excel_files_in_configured_input"})
+            issues.append({"sample": sample, "reason": "no_excel_files_in_configured_input"})
             continue
         for source_file in files:
             if not source_file.exists():
-                manual_review.append({"sample": sample, "source_file": source_file.name, "reason": "source_file_missing"})
+                issues.append({"sample": sample, "source_file": source_file.name, "reason": "source_file_missing"})
                 continue
             try:
                 workbook = pd.ExcelFile(source_file)
             except Exception as exc:
-                manual_review.append({"sample": sample, "source_file": source_file.name, "reason": "workbook_open_failed", "error": str(exc)})
+                issues.append({"sample": sample, "source_file": source_file.name, "reason": "workbook_open_failed", "error": str(exc)})
                 continue
             try:
                 for sheet_name in workbook.sheet_names:
@@ -225,7 +225,7 @@ def load_xps_fit_workbooks(sample_files: dict[str, list[Path]]) -> tuple[list[Xp
                         frame = workbook.parse(sheet_name=sheet_name, header=None)
                         record = _extract_sheet_record(sample, source_file, sheet_name, region, frame)
                     except Exception as exc:
-                        manual_review.append(
+                        issues.append(
                             {
                                 "sample": sample,
                                 "source_file": source_file.name,
@@ -236,7 +236,7 @@ def load_xps_fit_workbooks(sample_files: dict[str, list[Path]]) -> tuple[list[Xp
                         )
                         continue
                     if record is None:
-                        manual_review.append(
+                        issues.append(
                             {
                                 "sample": sample,
                                 "source_file": source_file.name,
@@ -246,7 +246,7 @@ def load_xps_fit_workbooks(sample_files: dict[str, list[Path]]) -> tuple[list[Xp
                         )
                         continue
                     records.append(record)
-                    manual_review.extend(
+                    issues.extend(
                         {
                             "sample": sample,
                             "source_file": source_file.name,
@@ -257,16 +257,16 @@ def load_xps_fit_workbooks(sample_files: dict[str, list[Path]]) -> tuple[list[Xp
                     )
             finally:
                 workbook.close()
-    return records, manual_review
+    return records, issues
 
 
 def build_comparison_plan(
     records: list[XpsFitRecord],
-    manual_review: list[dict[str, Any]],
+    issues: list[dict[str, Any]],
     options: XpsHeterojunctionOptions,
 ) -> XpsComparisonPlan:
     selected = _select_best_records(records)
-    review = list(manual_review)
+    review = list(issues)
     comparisons: list[XpsComparison] = []
 
     bobc_elements = {element for sample, element in selected if sample == "BOBC"}
@@ -288,22 +288,22 @@ def build_comparison_plan(
     if not options.include_optional_three_sample_oxygen:
         comparisons = [item for item in comparisons if item.name != "XPS_O_BOBC_CWO_BC_stacked"]
 
-    return XpsComparisonPlan(comparisons=comparisons, manual_review=review)
+    return XpsComparisonPlan(comparisons=comparisons, issues=review)
 
 
 def run_xps_heterojunction_stacked(
     project_root: Path,
     sample_files: dict[str, list[Path]],
     options: XpsHeterojunctionOptions,
-    pre_manual_review: list[dict[str, Any]] | None = None,
+    pre_issues: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     output_dir = _safe_task_output_dir(project_root, options.output_dir)
     source_paths = [path for paths in sample_files.values() for path in paths]
     ensure_output_path_separate_from_inputs(project_root, output_dir, source_paths)
 
-    records, manual_review = load_xps_fit_workbooks(sample_files)
-    manual_review = [*(pre_manual_review or []), *manual_review]
-    plan = build_comparison_plan(records, manual_review, options)
+    records, issues = load_xps_fit_workbooks(sample_files)
+    issues = [*(pre_issues or []), *issues]
+    plan = build_comparison_plan(records, issues, options)
     dirs = {name: output_dir / name for name in TASK_SUBDIRS}
     if options.with_origin:
         _assert_origin_ready_before_xps_output_preflight()
@@ -347,11 +347,6 @@ def run_xps_heterojunction_stacked(
             "processed_data": _task_output_path(output_dir, processed_csv),
             "origin_plot_input": _task_output_path(output_dir, plot_csv),
             "peak_annotation_table": _task_output_path(output_dir, peak_table),
-            "manual_check_required": True,
-            "manual_check_items": [
-                "confirm XPS binding-energy calibration, fitted peak positions, and component assignments",
-                "non-in-situ fitted XPS comparison only; no valence or mechanism conclusion generated",
-            ],
             "forbidden_claims": [
                 "do not assign valence states automatically",
                 "do not infer electron-transfer direction or heterojunction mechanism",
@@ -389,16 +384,16 @@ def run_xps_heterojunction_stacked(
             }
         )
 
-    _write_manual_review(dirs["reports"] / "manual_review.csv", plan.manual_review, output_dir)
+    _write_issues(dirs["reports"] / "issues.csv", plan.issues, output_dir)
     _write_summary_reports(dirs["reports"], sample_files, records, plan, figure_rows, options, output_dir)
 
     result = {
         "output_dir": ".",
         "comparison_count": len(plan.comparisons),
-        "manual_review_count": len(plan.manual_review),
+        "issue_count": len(plan.issues),
         "will_launch_origin": bool(options.with_origin),
         "figures": figure_rows,
-        "manual_review": _sanitize_xps_output_payload(plan.manual_review, output_dir),
+        "issues": _sanitize_xps_output_payload(plan.issues, output_dir),
     }
     (dirs["reports"] / "xps_heterojunction_stacked_summary.json").write_text(
         json.dumps(result, ensure_ascii=False, indent=2),
@@ -414,7 +409,7 @@ def _planned_xps_output_files(
     with_origin: bool,
 ) -> tuple[Path, ...]:
     planned: list[Path] = [
-        output_dirs["reports"] / "manual_review.csv",
+        output_dirs["reports"] / "issues.csv",
         output_dirs["reports"] / "xps_heterojunction_stacked_summary.csv",
         output_dirs["reports"] / "xps_heterojunction_stacked_summary.md",
         output_dirs["reports"] / "xps_heterojunction_stacked_summary.json",
@@ -1561,7 +1556,6 @@ def _comparison_peak_details(comparison: XpsComparison) -> list[dict[str, Any]]:
                         "peak_assignment": peak_assignment,
                         "peak_assignment_candidate": peak_assignment,
                         "peak_assignment_method": "binding_energy_window_candidate",
-                        "peak_assignment_manual_check_required": True,
                         "plot_label": f"{record.sample} component {component_index}",
                         "binding_energy_eV": round(binding, 2),
                         "normalized_y": round((normalized_y or offset) + 0.23, 4),
@@ -1583,7 +1577,6 @@ def _comparison_peak_details(comparison: XpsComparison) -> list[dict[str, Any]]:
                         "peak_assignment": peak_assignment,
                         "peak_assignment_candidate": peak_assignment,
                         "peak_assignment_method": "binding_energy_window_candidate",
-                        "peak_assignment_manual_check_required": True,
                         "plot_label": f"{record.sample} peak",
                         "binding_energy_eV": round(binding, 2),
                         "normalized_y": round((normalized_y or offset) + 0.23, 4),
@@ -1665,7 +1658,6 @@ def _write_peak_annotation_table(path: Path, peak_details: list[dict[str, Any]])
         "peak_assignment",
         "peak_assignment_candidate",
         "peak_assignment_method",
-        "peak_assignment_manual_check_required",
         "plot_label",
         "binding_energy_eV",
         "normalized_y",
@@ -1676,7 +1668,7 @@ def _write_peak_annotation_table(path: Path, peak_details: list[dict[str, Any]])
         writer.writerows({key: item.get(key, "") for key in fieldnames} for item in peak_details)
 
 
-def _write_manual_review(path: Path, items: list[dict[str, Any]], output_dir: Path) -> None:
+def _write_issues(path: Path, items: list[dict[str, Any]], output_dir: Path) -> None:
     keys = sorted({key for item in items for key in item}) or ["reason"]
     with path.open("w", encoding="utf-8-sig", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=keys)
@@ -1719,7 +1711,7 @@ def _write_summary_reports(
         "",
         f"- Origin requested: {options.with_origin}",
         f"- Comparison count: {len(plan.comparisons)}",
-        f"- Manual review count: {len(plan.manual_review)}",
+        f"- Issue count: {len(plan.issues)}",
         "",
         "## Drawing Method",
         "",
@@ -1755,9 +1747,9 @@ def _write_summary_reports(
             f"| {row['name']} | {row['comparison']} | {row['peak_annotation_labels']} | "
             f"`{row['processed_csv']}` | `{row['origin_file']}` | `{row['figure_tif']}` | `{row['preview_png']}` |"
         )
-    lines.extend(["", "## Manual Review"])
-    if plan.manual_review:
-        for item in plan.manual_review:
+    lines.extend(["", "## Issues"])
+    if plan.issues:
+        for item in plan.issues:
             lines.append(f"- `{json.dumps(_sanitize_xps_output_payload(item, output_dir), ensure_ascii=False)}`")
     else:
         lines.append("- None.")
@@ -1949,7 +1941,7 @@ def _reconcile_avantage_fit_columns(
             else:
                 corrections.append(
                     {
-                        "reason": "background_exceeds_fitted_components_manual_check",
+                        "reason": "background_exceeds_fitted_components",
                         "max_background_to_component_ratio": round(peak_ratio, 4),
                         "rows": len(exceeding),
                     }

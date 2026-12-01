@@ -80,7 +80,7 @@ class ProcessingEdgeCaseTest(unittest.TestCase):
                     self.assertEqual(float(rows[0]["photocurrent_uA"]), expected_uA)
                     self.assertEqual(metadata["key_results"]["photocurrent_input_current_unit"], unit.replace("µ", "u"))
 
-    def test_photocurrent_unknown_unit_records_explicit_assumption_and_manual_check(self):
+    def test_photocurrent_unknown_unit_records_explicit_assumption(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             project = Path(tmpdir) / "project"
             project.mkdir()
@@ -99,7 +99,6 @@ class ProcessingEdgeCaseTest(unittest.TestCase):
             self.assertEqual(metadata["key_results"]["photocurrent_input_current_unit"], "unknown")
             self.assertEqual(metadata["key_results"]["photocurrent_assumed_current_unit"], "A")
             self.assertIn("assumed A", " ".join(metadata["warnings"]))
-            self.assertIn("current unit", " ".join(metadata["manual_check_items"]).lower())
 
     def test_uvvis_percent_header_converts_sub_one_percent_reflectance(self):
         with tempfile.TemporaryDirectory() as tmpdir:

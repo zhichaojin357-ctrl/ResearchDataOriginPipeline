@@ -235,8 +235,6 @@ class ProcessorBehaviorTest(unittest.TestCase):
                 transform["imaginary_sign_convention"],
                 "scribner_zplotw_raw_zdoubleprime_negated_without_absolute_value",
             )
-            self.assertTrue(measurement["manual_check_required"])
-            self.assertIn("confirm", measurement["manual_check_items"][0].casefold())
 
     def test_eis_scribner_zplotw_signature_negates_positive_z_double_prime_without_absolute_value(self):
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -493,7 +491,6 @@ class ProcessorBehaviorTest(unittest.TestCase):
             metadata = process_table_dataset(root, classification("XRD", "xrd_processor"), source)
 
             self.assertIn(20.0, metadata["key_results"]["peak_position_candidates"])
-            self.assertIn("candidate peak positions", " ".join(metadata["manual_check_items"]))
             self.assertNotIn("phase", metadata["key_results"])
             rows = self._processed_rows(root, metadata)
             self.assertEqual(set(rows[0]), {"two_theta_deg", "intensity", "normalized_intensity", "peak_candidate_flag"})
@@ -595,7 +592,6 @@ class ProcessorBehaviorTest(unittest.TestCase):
             self.assertEqual(metadata["key_results"]["peak_current_candidate"], 0.3)
             self.assertAlmostEqual(metadata["key_results"]["steady_current_candidate"], 0.2)
             self.assertIn("on_off_ratio_candidate", metadata["key_results"])
-            self.assertIn("light on/off intervals", " ".join(metadata["manual_check_items"]))
             rows = self._processed_rows(root, metadata)
             self.assertEqual(set(rows[0]), {"time_s", "photocurrent_uA", "cycle_candidate_id"})
             self.assertEqual(rows[1]["photocurrent_uA"], "300000.0")
@@ -616,7 +612,6 @@ class ProcessorBehaviorTest(unittest.TestCase):
             self.assertEqual(metadata["key_results"]["peak_current_candidate"], 0.6)
             self.assertAlmostEqual(metadata["key_results"]["steady_current_candidate"], (0.0 + 0.6 + 0.4) / 3)
             self.assertEqual(metadata["key_results"]["on_off_ratio_candidate"], None)
-            self.assertIn("response-cycle boundaries", " ".join(metadata["manual_check_items"]))
 
     def test_photocurrent_uses_light_markers_for_cycles_and_current_density_candidate(self):
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -910,16 +905,11 @@ class ProcessorBehaviorTest(unittest.TestCase):
             metadata = process_table_dataset(root, classification("EIS", "eis_processor"), source)
 
             self.assertEqual(metadata["processing_status"], "processed_no_origin")
-            self.assertTrue(metadata["manual_check_required"])
-            self.assertTrue(
-                any("equivalent circuit" in item.casefold() for item in metadata["manual_check_items"])
-            )
             self.assertEqual(
                 metadata["key_results"]["eis_fit"],
                 {
                     "status": "not_run",
                     "reason": "blocked_by_policy",
-                    "manual_check_required": True,
                 },
             )
             self.assertNotIn("eis_cleaning", metadata["key_results"])
@@ -1066,7 +1056,6 @@ class ProcessorBehaviorTest(unittest.TestCase):
 
             self.assertEqual(metadata["key_results"]["xps_component_columns"], ["component A"])
             self.assertEqual(metadata["key_results"]["xps_component_area_candidates"], {"component A": 34.0})
-            self.assertIn("no valence assignment", " ".join(metadata["manual_check_items"]))
             rows = self._processed_rows(root, metadata)
             self.assertIn("background_optional", rows[0])
             self.assertIn("envelope_optional", rows[0])
@@ -1465,7 +1454,6 @@ class ProcessorBehaviorTest(unittest.TestCase):
 
             self.assertNotIn("g_candidate_at_max_intensity", metadata["key_results"])
             self.assertIn("magnetic-field unit", metadata["key_results"]["g_candidate_blocked_reason"])
-            self.assertIn("magnetic-field unit", " ".join(metadata["manual_check_items"]))
             processed_path = root / metadata["processed_data"]
             with processed_path.open(encoding="utf-8") as handle:
                 rows = list(csv.DictReader(handle))

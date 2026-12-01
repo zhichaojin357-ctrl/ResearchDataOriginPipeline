@@ -58,7 +58,6 @@ def process_or_analyze(relative_pressure: Sequence[float], loading: Sequence[flo
         "pygaps_pointisotherm_constructed": pointisotherm_constructed,
         "pygaps_pointisotherm_points": pointisotherm_points,
         "pygaps_pointisotherm_error": pointisotherm_error,
-        "manual_check_required": True,
         "fallback_reason": fallback_reason,
         "metadata_provenance": metadata_provenance(
             adapter="bet_pygaps_adapter",

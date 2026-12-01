@@ -199,12 +199,9 @@ def test_attach_analysis_preserves_default_copy_and_allows_owned_dataset(config,
     assert owned == copied
 
 
-def test_repeat_groups_keep_full_date_span_and_filter_removed_member_evidence(config):
+def test_repeat_groups_keep_full_date_span(config):
     configured = deepcopy(config)
     configured["repeat_rules"]["maximum_automatic_day_gap"] = 1
-    configured["manual_overrides"]["repeat_group_by_injection"] = {
-        "A": "confirmed", "B": "", "C": "confirmed",
-    }
     records = [
         _repeat_record(
             name, "Catalyst 1H", acquired=f"2026-07-{day:02d}T10:00:00+08:00",
@@ -215,13 +212,13 @@ def test_repeat_groups_keep_full_date_span_and_filter_removed_member_evidence(co
 
     groups, evidence, edges, uncertain = analysis._assign_repeat_groups(records, configured)
 
-    assert groups == {"A": "RG001", "C": "RG001"}
+    # D is within one day of B/C but would stretch the group beyond one day from A.
+    assert groups == {"A": "RG001", "B": "RG001", "C": "RG001"}
     assert [(edge["left"], edge["right"]) for edge in edges] == [
         ("A", "B"), ("A", "C"), ("B", "C"),
     ]
-    retained_edge = next(edge for edge in edges if (edge["left"], edge["right"]) == ("A", "C"))
     assert evidence == {
-        "RG001": list(dict.fromkeys([*retained_edge["evidence"], "人工覆盖重打组：confirmed"]))
+        "RG001": list(dict.fromkeys(item for edge in edges for item in edge["evidence"]))
     }
     assert uncertain == []
 
@@ -404,19 +401,6 @@ def test_parameter_rows_record_method_rt_override_and_formula(config: dict):
     )
 
 
-def test_manual_repeat_override_cannot_cross_batch_or_condition_boundary(config: dict):
-    configured = deepcopy(config)
-    configured["manual_overrides"]["repeat_group_by_injection"] = {
-        "batch-two": "forced",
-        "batch-three": "forced",
-    }
-    second = _repeat_record("batch-two", "Catalyst 1H", batch_marker="batch-2")
-    third = _repeat_record("batch-three", "Catalyst 1H", batch_marker="batch-3")
-
-    with pytest.raises(ValueError, match="crosses a hard batch/condition/date boundary"):
-        analysis._assign_repeat_groups([second, third], configured)
-
-
 def test_missing_vendor_result_never_falls_back_to_project_integration(config: dict):
     injection = _injection(
         "unprocessed",
@@ -438,7 +422,7 @@ def test_missing_vendor_result_never_falls_back_to_project_integration(config: d
     assert "native_peaks" not in result
     assert "native_rejected_candidates" not in result
     assert any(
-        item["issue_type"] == "原厂积分结果缺失" for item in result["manual_review"]
+        item["operation_type"] == "原厂积分结果缺失" for item in result["processing_log"]
     )
 
 
@@ -546,7 +530,7 @@ def test_discarded_rerun_quality_label_follows_processing_method(
             "raw_file": "discarded.dx",
             "source_relative": "discarded.dx",
             "acquisition_local": "2026-07-18T10:05:00+08:00",
-            "quality": "待人工复核",
+            "quality": "存疑",
         }
     )
 

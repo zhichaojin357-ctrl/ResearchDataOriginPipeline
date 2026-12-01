@@ -26,12 +26,10 @@ from src.core.hplc.repeats import (
     _mark_low_scale_repeat_outliers,
     _repeat_hard_boundary_compatible,
     _UnionFind,
-    _unique_text,
 )
 from src.core.hplc.report_rows import (
     _log_entry,
     MAIN_RESULT_COLUMNS,
-    _manual_review,
     _parameter_rows,
     PEAK_DETAIL_COLUMNS,
     TARGET_ORDER,
@@ -173,7 +171,7 @@ def _evaluate_hplc_injection_peaks(
     if analysis_eligible and not vendor_available:
         quantifiable = False
         if quality == "正常":
-            quality = "待人工复核"
+            quality = "存疑"
         quality_reasons.append(
             "缺少可用原厂积分结果；必须使用 --vendor-reprocess 调用原厂 Processing Server"
         )
@@ -189,7 +187,7 @@ def _evaluate_hplc_injection_peaks(
         )
         targets[target_key] = target
     if any(item["ambiguous"] for item in targets.values()) and quality == "正常":
-        quality = "待人工复核"
+        quality = "存疑"
         quality_reasons.append("至少一个目标峰存在近距离多候选歧义")
     return {
         "quality": quality,
@@ -294,7 +292,6 @@ def _log_hplc_exclusions(
     generated_at: str,
     processing_log: list[dict[str, Any]],
     excluded_data: list[dict[str, Any]],
-    manual_review: list[dict[str, Any]],
 ) -> None:
     """Record wash, pre-screening and light-boundary exclusions and the screening label."""
     experiment_date = record["experiment_date"]
@@ -352,16 +349,6 @@ def _log_hplc_exclusions(
                 "日期为 2026-07-17，但日期文件夹未明确出现“光源选择”或“光源筛选”",
             )
         )
-        manual_review.append(
-            _manual_review(
-                experiment_date=experiment_date.isoformat(),
-                sample_name=sample_name,
-                injection_ids=record["injection_id"],
-                issue_type="光源日期边界待确认",
-                reason="2026-07-17 文件夹未明确标注光源选择/光源筛选",
-                recommended_action="确认该记录是否属于光源筛选；确认前不进入主结果",
-            )
-        )
     if record["light_source"] == config["date_rules"]["screening_label"]:
         processing_log.append(
             _log_entry(
@@ -382,7 +369,6 @@ def _log_hplc_batch_marker(
     record: dict[str, Any],
     generated_at: str,
     processing_log: list[dict[str, Any]],
-    manual_review: list[dict[str, Any]],
 ) -> None:
     """Record explicit batch marker detection and ambiguity."""
     experiment_date = record["experiment_date"]
@@ -403,17 +389,6 @@ def _log_hplc_batch_marker(
                 used_data=record["injection_id"],
             )
         )
-    if record["batch_marker_ambiguous"]:
-        manual_review.append(
-            _manual_review(
-                experiment_date=experiment_date.isoformat(),
-                sample_name=sample_name,
-                injection_ids=record["injection_id"],
-                issue_type="批次关系待确认",
-                reason=f"同一名称上下文含多个显式批次：{', '.join(marker_values)}",
-                recommended_action="确认该进样实际属于哪一实验批次后，通过集中配置中的人工覆盖重新运行",
-            )
-        )
 
 
 def _log_hplc_quality_review(
@@ -421,7 +396,6 @@ def _log_hplc_quality_review(
     analysis_eligible: bool,
     generated_at: str,
     processing_log: list[dict[str, Any]],
-    manual_review: list[dict[str, Any]],
 ) -> None:
     """Record missing vendor results, unquantifiable signals and quality review items."""
     experiment_date = record["experiment_date"]
@@ -444,27 +418,7 @@ def _log_hplc_quality_review(
                 details="运行 hplc-openlab-export --vendor-reprocess 后再生成正式结果",
             )
         )
-        manual_review.append(
-            _manual_review(
-                experiment_date=experiment_date.isoformat(),
-                sample_name=sample_name,
-                injection_ids=record["injection_id"],
-                issue_type="原厂积分结果缺失",
-                reason=f"OpenLab状态={record['openlab_processing_state']}；自研积分已删除且不再回退",
-                recommended_action="使用 --vendor-reprocess 调用项目内置 Agilent Processing Server 和完整 PMX",
-            )
-        )
     if analysis_eligible and not record["raw_signal_quantifiable"]:
-        manual_review.append(
-            _manual_review(
-                experiment_date=experiment_date.isoformat(),
-                sample_name=sample_name,
-                injection_ids=record["injection_id"],
-                issue_type="原始色谱不可定量",
-                reason="；".join(quality_reasons) or "缺少可用原始信号",
-                recommended_action="检查.dx文件完整性和原始色谱；不得把数据缺失静默记为零峰",
-            )
-        )
         processing_log.append(
             _log_entry(
                 generated_at,
@@ -479,16 +433,6 @@ def _log_hplc_quality_review(
             )
         )
     elif analysis_eligible and vendor_available and quality != "正常":
-        manual_review.append(
-            _manual_review(
-                experiment_date=experiment_date.isoformat(),
-                sample_name=sample_name,
-                injection_ids=record["injection_id"],
-                issue_type="色谱质量或原厂积分待复核",
-                reason="；".join(quality_reasons),
-                recommended_action="核对原始色谱、目标峰峰形、积分边界及同组重复进样；确认前不自动采用",
-            )
-        )
         processing_log.append(
             _log_entry(
                 generated_at,
@@ -499,7 +443,7 @@ def _log_hplc_quality_review(
                 basis="；".join(quality_reasons),
                 before_status="原厂积分结果已读取",
                 after_result=quality,
-                used_data=record["injection_id"] if quality == "待人工复核" else "",
+                used_data=record["injection_id"] if quality == "存疑" else "",
                 discarded_data=record["injection_id"] if quality == "异常" else "",
             )
         )
@@ -509,23 +453,12 @@ def _log_hplc_target_ambiguities(
     record: dict[str, Any],
     generated_at: str,
     processing_log: list[dict[str, Any]],
-    manual_review: list[dict[str, Any]],
 ) -> None:
     """Record ambiguous target peak matches."""
     experiment_date = record["experiment_date"]
     sample_name = record["sample_name"]
     for target in record["targets"].values():
         if target["ambiguous"]:
-            manual_review.append(
-                _manual_review(
-                    experiment_date=experiment_date.isoformat(),
-                    sample_name=sample_name,
-                    injection_ids=record["injection_id"],
-                    issue_type="目标峰匹配存在歧义",
-                    reason=f"{target['display_name']}窗口内候选峰序号：{target['candidate_peak_ordinals']}",
-                    recommended_action="在原色谱中核对峰形、积分边界和同批相邻时间点",
-                )
-            )
             processing_log.append(
                 _log_entry(
                     generated_at,
@@ -535,7 +468,7 @@ def _log_hplc_target_ambiguities(
                     operation_type="峰匹配歧义",
                     basis=f"{target['display_name']}候选峰序号：{target['candidate_peak_ordinals']}",
                     before_status="RT窗口内存在多个近距离候选",
-                    after_result="待人工复核",
+                    after_result="存疑，不自动定量",
                     used_data=record["injection_id"],
                 )
             )
@@ -558,7 +491,6 @@ def _analyze_hplc_injections(
     records: list[dict[str, Any]] = []
     processing_log: list[dict[str, Any]] = []
     excluded_data: list[dict[str, Any]] = []
-    manual_review: list[dict[str, Any]] = []
 
     for injection in dataset.get("injections", []):
         injection_id = str(injection["injection_id"])
@@ -573,18 +505,17 @@ def _analyze_hplc_injections(
         )
         record = _build_hplc_injection_record(injection, injection_id, identity, peaks, config)
         records.append(record)
-        _log_hplc_exclusions(record, config, generated_at, processing_log, excluded_data, manual_review)
-        _log_hplc_batch_marker(record, generated_at, processing_log, manual_review)
-        _log_hplc_quality_review(record, analysis_eligible, generated_at, processing_log, manual_review)
-        _log_hplc_target_ambiguities(record, generated_at, processing_log, manual_review)
+        _log_hplc_exclusions(record, config, generated_at, processing_log, excluded_data)
+        _log_hplc_batch_marker(record, generated_at, processing_log)
+        _log_hplc_quality_review(record, analysis_eligible, generated_at, processing_log)
+        _log_hplc_target_ambiguities(record, generated_at, processing_log)
 
-    return records, processing_log, excluded_data, manual_review
+    return records, processing_log, excluded_data
 
 
 def _build_hplc_repeat_containers(
     records: list[dict[str, Any]],
     config: dict[str, Any],
-    manual_review: list[dict[str, Any]],
 ) -> tuple[
     dict[str, dict[str, Any]],
     dict[str, list[dict[str, Any]]],
@@ -657,16 +588,6 @@ def _build_hplc_repeat_containers(
     for item in uncertain:
         uncertain_ids.update((item["left"], item["right"]))
         left = records_by_id[item["left"]]
-        manual_review.append(
-            _manual_review(
-                experiment_date=left["experiment_date"].isoformat(),
-                sample_name=left["sample_name"],
-                injection_ids=f"{item['left']}; {item['right']}",
-                issue_type="重打关系待确认",
-                reason=item["reason"],
-                recommended_action="核对序列设置和实验记录；确认后在 manual_overrides.repeat_group_by_injection 中指定或清除分组",
-            )
-        )
 
     for container_id, members in groups.items():
         if container_id.startswith("RG"):
@@ -685,11 +606,9 @@ def _resolve_hplc_group_results(
     uncertain_ids: set[str],
     processing_log: list[dict[str, Any]],
     excluded_data: list[dict[str, Any]],
-    manual_review: list[dict[str, Any]],
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     final_rows: list[dict[str, Any]] = []
     rerun_details: list[dict[str, Any]] = []
-    final_use_overrides = config.get("manual_overrides", {}).get("final_use_by_injection", {}) or {}
     for container_id, members in sorted(
         groups.items(), key=lambda item: min(member["acquisition_local"] for member in item[1])
     ):
@@ -707,15 +626,8 @@ def _resolve_hplc_group_results(
             if is_uncertain_group
             else evidence_by_group.get(group_id, [])
         )
-        forced_true = [item for item in members if final_use_overrides.get(item["injection_id"]) is True]
-        forced_false = [item for item in members if final_use_overrides.get(item["injection_id"]) is False]
         process_note = ""
-        if forced_true or forced_false:
-            used = forced_true or [item for item in members if item not in forced_false]
-            discarded = [item for item in members if item not in used]
-            process_method = "人工覆盖"
-            process_note = "依据集中配置 manual_overrides.final_use_by_injection 重新计算"
-        elif is_uncertain_group:
+        if is_uncertain_group:
             used = []
             discarded = []
             process_method = "重打关系待确认"
@@ -751,18 +663,8 @@ def _resolve_hplc_group_results(
             else:
                 used = []
                 discarded = []
-                process_method = "待人工复核"
+                process_method = "未自动定量"
                 process_note = "重打组中没有可自动采用的正常、可定量进样；保留全部原始记录"
-                manual_review.append(
-                    _manual_review(
-                        experiment_date=members[0]["experiment_date"].isoformat(),
-                        sample_name=members[0]["sample_name"],
-                        injection_ids="; ".join(item["injection_id"] for item in members),
-                        issue_type="重打组全部异常或不可定量",
-                        reason=_unique_text(reason for item in members for reason in item["quality_reasons"]),
-                        recommended_action="检查原始色谱、原厂积分边界及重打关系后人工指定最终采用数据",
-                    )
-                )
         else:
             member = members[0]
             used = [member] if member["quality"] == "正常" and member["quantifiable"] else []
@@ -776,7 +678,7 @@ def _resolve_hplc_group_results(
                 ) else "单次正常"
                 process_note = "单次正常进样"
             else:
-                process_method = "待人工复核"
+                process_method = "未自动定量"
                 process_note = "唯一进样异常或缺少可用原始信号/原厂积分，不自动定量"
 
         final_row = _combine_final_result(
@@ -798,7 +700,7 @@ def _resolve_hplc_group_results(
                     group_id=group_id,
                     raw_files=final_row["raw_file"],
                     operation_type=process_method,
-                    basis="；".join(evidence) or "人工覆盖",
+                    basis="；".join(evidence),
                     before_status=f"{len(members)} 个重打/重复候选",
                     after_result=process_method,
                     used_data=_data_group_text(used),
@@ -849,7 +751,6 @@ def _resolve_hplc_group_results(
 def _collect_hplc_c0_areas(
     final_rows: list[dict[str, Any]],
     records_by_id: dict[str, dict[str, Any]],
-    manual_review: list[dict[str, Any]],
 ) -> tuple[dict[str, list[tuple[float, str]]], set[str]]:
     c0_candidate_rows: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for row in final_rows:
@@ -866,16 +767,6 @@ def _collect_hplc_c0_areas(
                     injection_id
                     for candidate_row in candidate_rows
                     for injection_id in candidate_row["used_injection_ids"]
-                )
-            )
-            manual_review.append(
-                _manual_review(
-                    experiment_date=candidate_rows[0]["experiment_date"],
-                    sample_name=_unique_text(item["sample_name"] for item in candidate_rows),
-                    injection_ids="; ".join(candidate_ids),
-                    issue_type="C₀来源关系待确认",
-                    reason="同一批次条件内存在多个尚未确认为同一重打组的0 h/反应前最终样品",
-                    recommended_action="确认这些反应前样品是否为重复进样；确认前不平均且不向反应样品分配C₀",
                 )
             )
             continue
@@ -933,7 +824,6 @@ def _apply_hplc_row_conversion_metrics(
     config: dict[str, Any],
     generated_at: str,
     processing_log: list[dict[str, Any]],
-    manual_review: list[dict[str, Any]],
 ) -> None:
     c0 = float(row["c0_mM"])
     row["conversion_fraction"] = (c0 - float(substrate)) / c0
@@ -955,18 +845,8 @@ def _apply_hplc_row_conversion_metrics(
     if row["sulfoxide_yield_fraction"] > 1:
         anomaly_messages.append("茴香亚砜产率超过100%")
     if row["material_recovery_fraction"] < low or row["material_recovery_fraction"] > high:
-        anomaly_messages.append("物料回收率超出集中配置的复核范围")
+        anomaly_messages.append("物料回收率超出集中配置的合理范围")
     if anomaly_messages:
-        manual_review.append(
-            _manual_review(
-                experiment_date=row["experiment_date"],
-                sample_name=row["sample_name"],
-                injection_ids="; ".join(row["member_injection_ids"]),
-                issue_type="定量结果异常",
-                reason="；".join(anomaly_messages),
-                recommended_action="核对C₀批次、重打分组、峰匹配、稀释和原厂积分；保留当前未截断计算值",
-            )
-        )
         processing_log.append(
             _log_entry(
                 generated_at,
@@ -974,10 +854,10 @@ def _apply_hplc_row_conversion_metrics(
                 sample_name=row["sample_name"],
                 group_id=row["rerun_group_id"],
                 raw_files=row["raw_file"],
-                operation_type="定量结果异常复核",
+                operation_type="定量结果异常",
                 basis="；".join(anomaly_messages),
                 before_status="按未截断公式完成计算",
-                after_result="保留真实计算值并进入待人工复核",
+                after_result="保留真实计算值并标记异常",
                 used_data=row["used_data_group"],
                 details=(
                     f"conversion={row['conversion_fraction']}; "
@@ -993,25 +873,10 @@ def _flag_hplc_row_missing_c0(
     ambiguous_c0_keys: set[str],
     generated_at: str,
     processing_log: list[dict[str, Any]],
-    manual_review: list[dict[str, Any]],
 ) -> None:
     if "缺少同批次C₀" not in row["process_method"]:
         row["process_method"] += "；缺少同批次C₀"
     row["process_note"] += "；未从其他日期/批次/光源借用C₀"
-    manual_review.append(
-        _manual_review(
-            experiment_date=row["experiment_date"],
-            sample_name=row["sample_name"],
-            injection_ids="; ".join(row["member_injection_ids"]),
-            issue_type="缺少同批次C₀",
-            reason=(
-                "同批次C₀候选关系尚未确认"
-                if row["experiment_batch_key"] in ambiguous_c0_keys
-                else "本实验批次没有可用的0 h或SM反应前茴香硫醚定量结果"
-            ),
-            recommended_action="补充或确认同批次反应前样品；不得借用其他批次C₀",
-        )
-    )
     processing_log.append(
         _log_entry(
             generated_at,
@@ -1061,10 +926,9 @@ def _apply_hplc_c0_and_reaction_metrics(
     config: dict[str, Any],
     generated_at: str,
     processing_log: list[dict[str, Any]],
-    manual_review: list[dict[str, Any]],
 ) -> None:
     c0_areas, ambiguous_c0_keys = _collect_hplc_c0_areas(
-        final_rows, records_by_id, manual_review
+        final_rows, records_by_id
     )
     for row in final_rows:
         _assign_hplc_row_c0(row, c0_areas, config, generated_at, processing_log)
@@ -1084,11 +948,10 @@ def _apply_hplc_c0_and_reaction_metrics(
                 config,
                 generated_at,
                 processing_log,
-                manual_review,
             )
         elif row["used_injection_ids"]:
             _flag_hplc_row_missing_c0(
-                row, ambiguous_c0_keys, generated_at, processing_log, manual_review
+                row, ambiguous_c0_keys, generated_at, processing_log
             )
         _log_hplc_row_below_intercept(row, generated_at, processing_log)
 
@@ -1097,7 +960,6 @@ def _build_hplc_peak_details_and_summary(
     final_rows: list[dict[str, Any]],
     records: list[dict[str, Any]],
     evidence_by_group: dict[str, list[str]],
-    manual_review: list[dict[str, Any]],
     processing_log: list[dict[str, Any]],
 ) -> tuple[list[dict[str, Any]], dict[str, int], dict[str, str]]:
     final_rows.sort(
@@ -1165,7 +1027,6 @@ def _build_hplc_peak_details_and_summary(
         "missing_c0_row_count": sum(
             bool(item["used_injection_ids"]) and item["c0_mM"] is None for item in final_rows
         ),
-        "manual_review_item_count": len(manual_review),
         "processing_log_count": len(processing_log),
     }
     field_mapping = {
@@ -1192,11 +1053,11 @@ def analyze_hplc_openlab_dataset(
 ) -> dict[str, Any]:
     """Build a traceable analysis product solely from the existing decoded dataset."""
     generated_at = datetime.now().astimezone().isoformat(timespec="seconds")
-    records, processing_log, excluded_data, manual_review = _analyze_hplc_injections(
+    records, processing_log, excluded_data = _analyze_hplc_injections(
         dataset, config, generated_at
     )
     records_by_id, groups, evidence_by_group, uncertain_evidence_by_group, uncertain_ids = (
-        _build_hplc_repeat_containers(records, config, manual_review)
+        _build_hplc_repeat_containers(records, config)
     )
     final_rows, rerun_details = _resolve_hplc_group_results(
         groups,
@@ -1208,7 +1069,6 @@ def analyze_hplc_openlab_dataset(
         uncertain_ids,
         processing_log,
         excluded_data,
-        manual_review,
     )
     _apply_hplc_c0_and_reaction_metrics(
         final_rows,
@@ -1216,20 +1076,17 @@ def analyze_hplc_openlab_dataset(
         config,
         generated_at,
         processing_log,
-        manual_review,
     )
     peak_details, summary, field_mapping = _build_hplc_peak_details_and_summary(
         final_rows,
         records,
         evidence_by_group,
-        manual_review,
         processing_log,
     )
     return {
         "schema_version": "1.0",
         "analysis_version": config["analysis_version"],
         "generated_at": generated_at,
-        "manual_check_required": True,
         "field_mapping": field_mapping,
         "summary": summary,
         "sample_results": final_rows,
@@ -1237,7 +1094,6 @@ def analyze_hplc_openlab_dataset(
         "processing_log": processing_log,
         "excluded_data": excluded_data,
         "rerun_group_details": rerun_details,
-        "manual_review": manual_review,
         "parameters": _parameter_rows(config, generated_at),
         "injection_analysis": [
             {
@@ -1249,10 +1105,6 @@ def analyze_hplc_openlab_dataset(
         ],
         "main_result_columns": list(MAIN_RESULT_COLUMNS),
         "peak_detail_columns": list(PEAK_DETAIL_COLUMNS),
-        "manual_override_contract": {
-            "repeat_group_by_injection": "在集中配置中把 injection_id 映射到人工组名；空值表示移出自动组",
-            "final_use_by_injection": "在集中配置中把 injection_id 映射为 true/false；重新运行后按人工选择重算",
-        },
     }
 
 
@@ -1266,13 +1118,10 @@ def attach_hplc_analysis(
     config = load_hplc_analysis_config(project_root)
     updated = deepcopy(dataset) if copy_dataset else dataset
     updated["analysis"] = analyze_hplc_openlab_dataset(updated, config)
-    updated["analysis_config"] = {
-        key: value for key, value in config.items() if key != "manual_overrides"
-    }
+    updated["analysis_config"] = dict(config)
     scientific_boundary = updated.setdefault("scientific_boundary", {})
     scientific_boundary.update(
         {
-            "manual_check_required": True,
             "peak_source": (
                 "Agilent OpenLab .rx vendor results only; missing or failed results require "
                 "project-bundled Processing Server complete-PMX reprocessing; no native fallback"

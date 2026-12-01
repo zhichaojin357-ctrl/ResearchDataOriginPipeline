@@ -126,7 +126,6 @@ def fit_randles_cpe_candidate(
         "parameters": {"Rs": rs, "Rct": rct, "Q": q_value, "n": n_value},
         "residual_sse": residual_sse,
         "semicircle_classification": "near-ideal semicircle candidate" if n_value >= 0.95 else "depressed semicircle candidate",
-        "manual_check_required": True,
         "fallback_reason": None,
         "metadata_provenance": metadata_provenance(
             adapter="eis_impedance_adapter",
@@ -145,7 +144,6 @@ def _blocked_fit(reason: str, point_count: int) -> dict[str, Any]:
         "point_count": point_count,
         "fit_points": [],
         "parameters": {},
-        "manual_check_required": True,
         "fallback_reason": reason,
         "metadata_provenance": metadata_provenance(
             adapter="eis_impedance_adapter",

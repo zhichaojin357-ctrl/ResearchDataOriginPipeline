@@ -72,7 +72,7 @@ def test_eis_metadata_avoids_final_circuit_or_mechanism_conclusion(tmp_path: Pat
 
     metadata = fit.to_metadata()
 
-    assert metadata["review_policy"] == "draft fit for visualization/manual review only"
+    assert metadata["review_policy"] == "draft fit for visualization only"
     assert metadata["model"] == "Model A: Rs + (Rct || CPE)"
     assert "no final equivalent-circuit conclusion" in metadata["forbidden_claims_avoided"]
     assert "no electrochemical mechanism conclusion" in metadata["forbidden_claims_avoided"]

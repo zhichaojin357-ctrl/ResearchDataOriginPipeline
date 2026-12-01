@@ -67,10 +67,6 @@ class EisMeasurementResult:
         if self.source_format:
             payload["source_format"] = self.source_format
             payload["format_provenance"] = dict(self.format_metadata)
-            payload["manual_check_required"] = True
-            payload["manual_check_items"] = [
-                "Confirm Scribner ZPlotW impedance-unit and imaginary-sign conventions against the instrument export."
-            ]
         return payload
 
 
@@ -109,7 +105,7 @@ class EisFitResult:
     parameters: dict[str, float] = field(default_factory=dict)
     residual_sse: float = math.nan
     robust_cost: float = math.nan
-    semicircle_classification: str = "manual_review"
+    semicircle_classification: str = "unclassified"
     warning: str = ""
     adapter_provenance: dict[str, object] = field(default_factory=dict)
 
@@ -123,7 +119,7 @@ class EisFitResult:
             "robust_cost": self.robust_cost,
             "semicircle_classification": self.semicircle_classification,
             "warning": self.warning,
-            "review_policy": "draft fit for visualization/manual review only",
+            "review_policy": "draft fit for visualization only",
             "forbidden_claims_avoided": [
                 "no final equivalent-circuit conclusion",
                 "no charge-transfer resistance interpretation",
@@ -193,7 +189,6 @@ def read_eis_measurements(path: Path) -> EisMeasurementResult:
         vendor_unit_provenance = {
             "unit_evidence": "inferred_from_scribner_zplotw_vendor_signature",
             "vendor_signature_inference": True,
-            "manual_check_required": True,
         }
         transforms["z_real_ohm"].update(vendor_unit_provenance)
         transforms["minus_z_imag_ohm"].update(vendor_unit_provenance)
@@ -393,7 +388,7 @@ def draft_fit_eis_randles_cpe(points: list[EisPoint], *, fit_points: int = 240) 
     classification = "near-ideal semicircle candidate" if n_value >= 0.95 else "depressed semicircle candidate"
     warning = ""
     if rct >= float(upper[1]) * 0.98:
-        warning = "Rct reached the bounded search ceiling; draft fit is under-constrained by the available cleaned branch and requires manual review."
+        warning = "Rct reached the bounded search ceiling; draft fit is under-constrained by the available cleaned branch."
     return EisFitResult(
         "least_squares_randles_cpe",
         fit_points_xy,
@@ -424,7 +419,7 @@ def _draft_fit_with_impedance_adapter(points: list[EisPoint], *, fit_points: int
         {str(key): float(value) for key, value in dict(result.get("parameters", {})).items()},
         residual_sse=float(result.get("residual_sse", math.nan)),
         robust_cost=float(result.get("robust_cost", math.nan)),
-        semicircle_classification=str(result.get("semicircle_classification") or "manual_review"),
+        semicircle_classification=str(result.get("semicircle_classification") or "unclassified"),
         warning=str(result.get("warning") or ""),
         adapter_provenance=dict(result.get("metadata_provenance", {})),
     )

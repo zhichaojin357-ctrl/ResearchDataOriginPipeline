@@ -682,7 +682,6 @@ def _mott_guides_or_omission(policy: dict[str, object]) -> dict[str, object]:
         **policy,
         "status": "omitted",
         "guides_omitted": True,
-        "manual_check_required": True,
         "visible_claim": "none",
         "message": (
             "No curve has a linear window that passes the quality gate; "
@@ -757,7 +756,6 @@ def _apply_mott_schottky_candidate_guides(
         }
     return {
         "applied": True,
-        "manual_check_required": True,
         "visible_claim": (
             "numeric x-intercept candidate only"
             if annotation.get("annotation")

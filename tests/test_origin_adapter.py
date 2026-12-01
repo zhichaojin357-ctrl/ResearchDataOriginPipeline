@@ -692,8 +692,6 @@ class OriginSmokeTestUnavailableDependencies(unittest.TestCase):
             self.assertEqual(job.labels, ("Quantity Adsorbed", "Quantity Desorption"))
             self.assertEqual(job.color_assignments[0]["material_role"], "branch")
             self.assertEqual(job.color_assignments[1]["material_role"], "branch")
-            self.assertFalse(job.color_assignments[0]["requires_user_review"])
-            self.assertFalse(job.color_assignments[1]["requires_user_review"])
             self.assertNotEqual(job.curve_colors[0], job.curve_colors[1])
             self.assertEqual(job.column_count, 3)
 
@@ -958,7 +956,6 @@ class OriginSmokeTestUnavailableDependencies(unittest.TestCase):
                     "hex": "#0072B2",
                     "origin_ocolor": 28471808,
                     "evidence": "test",
-                    "requires_user_review": False,
                 },
             )
 
@@ -992,7 +989,6 @@ class OriginSmokeTestUnavailableDependencies(unittest.TestCase):
                 "hex": "#E69F00",
                 "origin_ocolor": 16818150,
                 "evidence": "old",
-                "requires_user_review": False,
             }
             original = json.dumps({"assignments": [old_assignment]}, ensure_ascii=False)
             external.write_text(original, encoding="utf-8")

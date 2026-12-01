@@ -69,7 +69,6 @@ def test_data_only_outputs_and_source_preserved(tmp_path):
                                selection_note="User supplied selected standards")
     assert result["processing_status"] == "processed_no_origin"
     assert result["origin_launched"] is False
-    assert result["manual_check_required"] is True
     assert source.read_bytes() == before
     assert len(list(output.rglob("*_processed.csv"))) == 2
     assert len(list(output.rglob("metadata.json"))) == 1

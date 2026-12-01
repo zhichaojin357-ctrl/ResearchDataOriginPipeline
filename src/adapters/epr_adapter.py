@@ -40,7 +40,6 @@ def process_or_analyze(
         "ok": bool(y_values),
         "point_count": count,
         "peak_to_peak_intensity_candidate": max(y_values) - min(y_values) if y_values else None,
-        "manual_check_required": True,
         "fallback_reason": fallback,
     }
     if y_values and x_values:

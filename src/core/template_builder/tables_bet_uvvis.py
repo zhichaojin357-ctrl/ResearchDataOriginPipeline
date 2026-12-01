@@ -223,7 +223,7 @@ def _build_template_uvvis_table(
             "y_label": y_label,
             "title": "Tauc",
             "plot_type": "line",
-            "notes": "Tauc transform and linear interval are candidates requiring manual review; no final bandgap is inferred.",
+            "notes": "Tauc transform and linear interval are candidates only; no final bandgap is inferred.",
         }
     labels["legend_entries"] = [str(label).strip() for label, _values in series]
     headers, rows = _tables_common_mod._template_independent_xy_table(x_suffix, y_suffix, series)

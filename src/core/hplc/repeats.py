@@ -261,34 +261,9 @@ def _assign_repeat_groups(
                         }
                     )
 
-    override_groups = config.get("manual_overrides", {}).get("repeat_group_by_injection", {}) or {}
-    override_members: dict[str, list[str]] = defaultdict(list)
-    removed_by_override: set[str] = set()
-    for injection_id, group_id in override_groups.items():
-        if injection_id not in by_id:
-            continue
-        if group_id is None or str(group_id).strip() == "":
-            removed_by_override.add(injection_id)
-        else:
-            override_members[str(group_id)].append(injection_id)
-    for members in override_members.values():
-        for member in members[1:]:
-            left = by_id[members[0]]
-            right = by_id[member]
-            if not _repeat_hard_boundary_compatible(
-                left,
-                right,
-                maximum_days=maximum_gap,
-            ):
-                raise ValueError(
-                    "manual repeat-group override crosses a hard batch/condition/date boundary: "
-                    f"{members[0]} vs {member}"
-                )
-            union.union_within_span(members[0], member, maximum_gap)
-
     components: list[list[str]] = []
     for members in union.members.values():
-        kept = sorted(members - removed_by_override, key=lambda item: by_id[item]["acquisition_local"])
+        kept = sorted(members, key=lambda item: by_id[item]["acquisition_local"])
         if len(kept) > 1:
             components.append(kept)
     components.sort(key=lambda members: by_id[members[0]]["acquisition_local"])
@@ -299,19 +274,14 @@ def _assign_repeat_groups(
         for member in members:
             group_by_injection[member] = group_id
         evidence_by_group[group_id] = []
-    # Index after manual exclusions, retaining the original edge/evidence order.
+    # Index the grouped edges, retaining the original edge/evidence order.
     for edge in edge_evidence:
         group_id = group_by_injection.get(edge["left"])
         if group_id is not None and group_by_injection.get(edge["right"]) == group_id:
             evidence_by_group[group_id].extend(edge["evidence"])
     for index, members in enumerate(components, start=1):
         group_id = f"RG{index:03d}"
-        evidence = evidence_by_group[group_id]
-        member_set = set(members)
-        for override_id, override_injections in override_members.items():
-            if member_set.intersection(override_injections):
-                evidence.append(f"人工覆盖重打组：{override_id}")
-        evidence_by_group[group_id] = list(dict.fromkeys(evidence))
+        evidence_by_group[group_id] = list(dict.fromkeys(evidence_by_group[group_id]))
     return group_by_injection, evidence_by_group, edge_evidence, uncertain
 
 
@@ -491,13 +461,11 @@ def _combine_final_result(
 
     quality = "正常"
     if not used:
-        quality = "待人工复核"
+        quality = "未自动定量"
     elif discarded and process_method == "趋势择优":
         quality = "正常（趋势择优）"
     elif discarded:
         quality = "正常（已排除异常重打）"
-    elif any(item["quality"] != "正常" for item in used):
-        quality = "人工覆盖采用"
     experiment_date = min(item["experiment_date"] for item in members)
     light_source = classify_light_source(
         experiment_date,

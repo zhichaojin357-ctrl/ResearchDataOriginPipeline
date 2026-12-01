@@ -1010,7 +1010,6 @@ def _replay_fresh_graph_template_same_data(
         "graph_page": item.graph_page,
         "reference_opju_used_as_product_base": False,
         "runtime_reference_opju_loaded_during_fresh_plot": False,
-        "manual_preview_required": True,
         "style_asset_validated": False,
     }
     if not item.source_opju.is_file():

@@ -265,7 +265,6 @@ def _template_xrd_explicit_jade_reference_stick_series(
             "wavelength_angstrom": wavelength,
             "reference_peaks": jade_peaks,
             "stick_mapping": "nearest measured angle; sample scan grid retained",
-            "manual_check_required": True,
             "status": "candidate_reference_not_confirmed_phase",
         })
     card_label = str(card["label"] or metadata.get("formula") or metadata.get("database_name") or "XRD reference card").strip()

@@ -67,7 +67,7 @@ def fit_review_record(record: dict, *, curve_points: int = 601, compare_models: 
         "peak_frequency_hz": float(peak_frequency), "peak_frequency_measured": bool(peak_covered),
         "rct_search_ceiling_ohm": rct_ceiling, "rct_at_search_bound": bool(at_bound),
         "relative_complex_rmse_percent": float(100 * np.sqrt(np.mean(error**2))),
-        "manual_check_required": True, "warnings": warnings,
+        "warnings": warnings,
         "in_range_curve": curve(in_freq), "full_model_curve": curve(full_freq),
         "measured_frequency_prediction": [[float(f), float(z.real), float(-z.imag)]
                                            for f, z in zip(freq, predicted)],
@@ -156,7 +156,7 @@ def run_eis_fit_review(project_root: Path, metadata_paths: list[Path], output_ro
         result = {"data_type": "EIS", "source_metadata": str(meta_path), "source_opju": str(source_opju),
                   "output_root": str(destination), "model": "candidate comparison (model per record)" if compare_models else "Rs + (Rct || CPE)",
                   "fit_selection": "all measured points, signed -Im(Z), no cleaning, no branch selection",
-                  "records": fits, "manual_check_required": True, "origin_status": "not_requested"}
+                  "records": fits, "origin_status": "not_requested"}
         if with_origin:
             from src.origin.eis_fit_review import render_eis_fit_review
             result["origin"] = render_eis_fit_review(source_opju, data.get("fit_source_graph") or data["artifacts"]["graph"], destination, fits)
@@ -168,10 +168,10 @@ def run_eis_fit_review(project_root: Path, metadata_paths: list[Path], output_ro
                  "未测到的右半圆不能视作实测结果；候选Rct不能直接用于机理结论。"]
         if compare_models:
             notes.extend(["选择准则：在全频段相对复阻抗RMSE≤5%的约束下，尽量提高实部与虚部R²的平均值；近似并列时优先参数更少的模型。",
-                          "5%是本次可复核的筛选约束，不是适用于所有EIS数据的通用标准。",
+                          "5%是本次固定的筛选约束，不是适用于所有EIS数据的通用标准。",
                           "五折交错留出诊断另列报告；最终交付拟合使用全部测量点，未用删点提高R²。"])
         for fit in fits:
-            notes.append(f"{fit['label']} ({fit['id']}): " + ("；".join(fit["warnings"]) or "需人工核对模型与残差。"))
+            notes.append(f"{fit['label']} ({fit['id']}): " + ("；".join(fit["warnings"]) or "无拟合告警。"))
         (destination / "拟合说明.txt").write_text("\n".join(notes) + "\n", encoding="utf-8-sig")
         results.append(result)
     return {"packages": results}

@@ -124,9 +124,5 @@
     "near_window_extra_rt_min": 0.20,
     "recovery_review_low_fraction": 0.50,
     "recovery_review_high_fraction": 1.50
-  },
-  "manual_overrides": {
-    "repeat_group_by_injection": {},
-    "final_use_by_injection": {}
   }
 }

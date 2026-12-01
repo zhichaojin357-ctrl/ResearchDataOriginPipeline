@@ -901,7 +901,6 @@ def origin_style_asset_runtime_validated(raw: dict[str, object]) -> bool:
         and reference_mapping_hash == generated_mapping_hash
         and validation.get("saved_reopened") is True
         and validation.get("native_tif_600dpi_verified") is True
-        and validation.get("manual_preview_passed") is True
         and validation.get("exact_pixel_match") is True
         and validation.get("same_size") is True
         and validation.get("changed_pixels") == 0

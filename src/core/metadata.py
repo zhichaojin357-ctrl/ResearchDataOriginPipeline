@@ -26,7 +26,6 @@ def write_metadata(
     figure_tif: Path | None,
     processed_data: Path | None,
     preview_png: Path | None = None,
-    manual_check_items: list[str],
     forbidden_claims: list[str] | None = None,
     warnings: list[str],
     key_results: dict,
@@ -74,12 +73,6 @@ def write_metadata(
         "figure_tif": render_path(figure_tif),
         "preview_png": render_path(preview_png),
         "processed_data": render_path(processed_data),
-        "manual_check_required": True,
-        "manual_check_items": _sanitize_metadata_payload(
-            _manual_check_items(processing_status, manual_check_items, preview_png),
-            project_root=project_root,
-            output_root=effective_output_root,
-        ),
         "forbidden_claims": _sanitize_metadata_payload(forbidden_claims or [], project_root=project_root, output_root=effective_output_root),
         "warnings": _sanitize_metadata_payload(warnings, project_root=project_root, output_root=effective_output_root),
         "parameters": _sanitize_metadata_payload(parameters or {}, project_root=project_root, output_root=effective_output_root),
@@ -175,15 +168,6 @@ def _validate_tif_600_dpi(path: Path) -> None:
         raise ValueError(f"figure_tif has invalid dpi metadata: {path}") from exc
     if x_dpi < 600 or y_dpi < 600:
         raise ValueError(f"figure_tif must be at least 600 dpi on both axes; found {x_dpi:g} x {y_dpi:g}: {path}")
-
-
-def _manual_check_items(processing_status: str, items: list[str], preview_png: Path | None) -> list[str]:
-    output = list(items)
-    if processing_status == "success" and preview_png is not None:
-        preview_item = "Inspect PNG preview for Graph4 style match, explicit bold legend rows without a frame/fill box, chemical formula subscripts, curve width 3, and no template residue."
-        if preview_item not in output:
-            output.append(preview_item)
-    return output
 
 
 def _sanitize_metadata_payload(value: object, *, project_root: Path | None, output_root: Path | None) -> object:

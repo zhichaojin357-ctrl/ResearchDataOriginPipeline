@@ -321,12 +321,6 @@ def _write_metadata(
         "origin_status": _sanitize_output_value(run_root, export_status),
         "plot_type": "single-page normalized offset XRD overlay without standard-card lines",
         "standard_card_added": False,
-        "manual_check_required": True,
-        "manual_check_items": [
-            "confirm sample labels, order, normalization, offsets, and XRD peak positions",
-            "no standard-card sticks were added per user request",
-            "inspect PNG preview for Graph4 style, single graph page, and no template residue",
-        ],
         "forbidden_claims": [
             "do not label crystal planes automatically",
             "do not claim impurity-free automatically",

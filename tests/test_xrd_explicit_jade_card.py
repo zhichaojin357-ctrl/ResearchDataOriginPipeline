@@ -91,7 +91,6 @@ def test_explicit_jade_card_uses_only_the_configured_card_without_sibling_scan(t
     reference_header = "Graphite_PDF_97-000-0001_candidate_JCPDS_card_sticks"
     assert built["headers"] == ["two_theta_deg", "DQL-5-2", reference_header]
     assert built["alignment"]["reference_card"]["card"]["card_id"] == "97-000-0001"
-    assert built["alignment"]["reference_card"]["manual_check_required"] is True
     assert [Path(value) for value in built["alignment"]["used_files"]] == [
         current,
         database_dir / "ICSD-ALL.xid",

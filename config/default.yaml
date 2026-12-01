@@ -24,15 +24,12 @@ triage:
   min_confidence: 0.75
   auto_process_decision: AUTO_PROCESS
   duplicate_policy: exact_hash_suppress_after_representative
-  manual_review_policy: never_process_without_include_ambiguous
 processing_queue:
   # Descriptive compatibility fields. Execution modes are chosen by CLI flags.
   no_origin_default: true
-  include_ambiguous_default: false
   stale_hash_policy: skip
 safety:
   modify_raw_data: false
   generate_ppt: false
   create_kinetics_processor: false
   require_metadata: true
-  require_manual_check_for_high_risk: true

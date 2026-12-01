@@ -324,7 +324,6 @@ def _remove_tauc_reference_candidate_guides(
         "method": "remove_reference_data_dependent_fit_guides_and_intercept_labels",
         "removed_objects": list(TAUC_REFERENCE_GUIDE_OBJECTS),
         "removed_intercept_labels": list(TAUC_REFERENCE_INTERCEPT_LABELS),
-        "manual_check_required": True,
         "visible_claim": "none",
     }
 

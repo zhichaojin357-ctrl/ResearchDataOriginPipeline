@@ -239,13 +239,12 @@ def test_selected_and_full_library_matching_return_candidates(tmp_path: Path) ->
     )
     assert selected["matches"][0]["card_id"] == "97-000-0001"
     assert selected["matches"][0]["matched_peak_count"] == 3
-    assert selected["manual_check_required"] is True
 
     full = match_xrd_phases(
         _sample_points(),
         XrdPhaseMatchOptions(database_dir=database_dir, full_library_screen=True, result_limit=2),
     )
-    assert full["status"] == "full_library_screened_candidates_manual_review_required"
+    assert full["status"] == "full_library_screened_candidates"
     assert full["matches"][0]["card_id"] == "97-000-0001"
 
 
@@ -280,7 +279,6 @@ def test_direct_xrd_analysis_uses_registry_and_writes_data_only_outputs(tmp_path
     with Path(result["processed_data"]).open(encoding="utf-8", newline="") as handle:
         processed_rows = list(csv.DictReader(handle))
     assert metadata["processing_status"] == "processed_no_origin"
-    assert metadata["manual_check_required"] is True
     assert metadata["key_results"]["xrd_phase_matching"]["candidate_count"] == 1
     peak_count = candidates["peak_detection"]["candidate_count"]
     assert len(metadata["key_results"]["peak_position_candidates"]) == peak_count

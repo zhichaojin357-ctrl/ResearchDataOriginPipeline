@@ -608,11 +608,6 @@ def main() -> None:
             "direct_labels": labels,
             "checks": checks,
             "tif": tif_info,
-            "manual_check_required": True,
-            "manual_check_items": [
-                "confirm labels, order, normalization, and offsets",
-                "no phase or crystal-plane assignment is made",
-            ],
         }
         metadata.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
         report.write_text(

@@ -59,7 +59,7 @@ def fit_tauc_intervals(csv_path: Path, labels: list[str], intervals: dict[str, l
             raise ValueError(f"Tauc intercept for {label} is not below the fitted positive-energy interval")
         results.append({"sample": label, **fit, "Eg_candidate_eV": gap,
                         "requested_interval_eV": bounds, "used_interval_eV": [min(x for x,y in points), max(x for x,y in points)],
-                        "point_count": len(points), "manual_check_required": True})
+                        "point_count": len(points)})
     return results
 
 
@@ -248,7 +248,7 @@ def export_uvvis_bundle(project_root: Path, result: dict, pairing_path: Path) ->
     prepare_safe_output_file_targets(paths, output_root=run_root, force=False, context="DRS/Tauc bundle")
     target_root.mkdir(parents=True, exist_ok=True)
     fit_results = fit_tauc_intervals(run_root / products["Tauc"]["processed_data"], labels, pairing.get("tauc_fit_intervals_eV", {}))
-    metadata = {"status": "in_progress", "manual_check_required": True, "tauc_fits": fit_results,
+    metadata = {"status": "in_progress", "tauc_fits": fit_results,
                 "tauc_fit_note": pairing["tauc_fit_note"], "transition_assumption": "squared_direct_candidate",
                 "source_products": {k: {n: p[n] for n in ("origin_file", "processed_data", "metadata")} for k,p in products.items()},
                 "selection": pairing.get("selection_provenance", {}), "graphs": {}}

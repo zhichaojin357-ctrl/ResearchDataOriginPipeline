@@ -985,7 +985,7 @@ def test_embedded_template_preview_high_rms_cannot_pass_structural_readback(
     assert item["preview_rms"] > 35.0
     assert item["strict_visual_match"] is False
     assert item["strict_status"] == "blocked_embedded_template_snapshot"
-    assert item["style_data_binding"]["status"] == "review_required"
+    assert item["style_data_binding"]["status"] == "preview_mismatch"
     assert item["style_data_binding"]["preview_rms_role"] == "diagnostic_only_not_exact_evidence"
     assert item["same_data_exact"]["status"] == "not_evaluated"
     assert item["current_product_pixel_exact"]["claim_allowed"] is False

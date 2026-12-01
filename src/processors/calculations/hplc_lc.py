@@ -13,7 +13,6 @@ def lc_results(numeric: list[tuple[float, float]], rows: list[dict[str, str]]) -
     if mode == "ambiguous":
         result.update(
             {
-                "lc_manual_review_required": True,
                 "lc_missing_fields": lc_missing_fields(rows),
                 "lc_plot_intent": build_hplc_lc_plot_intent(mode),
             }
@@ -57,7 +56,7 @@ def lc_processed_table(rows: list[dict[str, str]]) -> tuple[list[str], list[list
     mode = lc_export_mode(rows)
     if mode == "ambiguous":
         return (
-            ["manual_review_reason", "missing_fields"],
+            ["reason", "missing_fields"],
             [["ambiguous_exported_table", ";".join(lc_missing_fields(rows))]],
         )
     if mode == "calibration_curve":
@@ -69,8 +68,8 @@ def lc_processed_table(rows: list[dict[str, str]]) -> tuple[list[str], list[list
             if concentration is None or response is None:
                 continue
             analyte = str(row.get(analyte_key, "")).strip() if analyte_key else ""
-            output.append([concentration, response, analyte or None, True])
-        return ["concentration", "response", "analyte_optional", "manual_check_required"], output
+            output.append([concentration, response, analyte or None])
+        return ["concentration", "response", "analyte_optional"], output
 
     peak_name_key = lc_peak_name_key(rows) if mode == "peak_table" else None
     output = []
@@ -115,7 +114,6 @@ def build_hplc_lc_plot_intent(mode: str) -> dict[str, object]:
             "plot_type": "chromatogram",
             "x_axis": "retention_time_min",
             "y_axis": "signal",
-            "manual_check_required": True,
         }
     if mode == "peak_table":
         return {
@@ -123,7 +121,6 @@ def build_hplc_lc_plot_intent(mode: str) -> dict[str, object]:
             "plot_type": "peak_table_summary",
             "x_axis": "retention_time_min",
             "y_axis": "peak_area_optional",
-            "manual_check_required": True,
         }
     if mode == "calibration_curve":
         return {
@@ -131,7 +128,6 @@ def build_hplc_lc_plot_intent(mode: str) -> dict[str, object]:
             "plot_type": "calibration_curve",
             "x_axis": "concentration",
             "y_axis": "response",
-            "manual_check_required": True,
         }
     return {
         "candidate": False,
@@ -246,7 +242,6 @@ def lc_calibration_candidate(rows: list[dict[str, str]]) -> dict[str, float | in
         "fit_method": "ordinary_least_squares_candidate",
         "point_count": len(points),
         "analyte": analyte,
-        "manual_check_required": True,
     }
     if len(points) >= 2:
         slope, intercept = linear_regression(points)

@@ -811,7 +811,6 @@ def _style_verified_xps_post_plot(
             "same_data_reference_match": same_data,
             "format_theme_applied": False,
             "reference_annotations_preserved": True,
-            "manual_check_required": True,
             **tick_labels,
         }
     annotation_policy = (
@@ -844,7 +843,6 @@ def _style_verified_xps_post_plot(
         "annotation_policy": annotation_policy,
         "format_theme_applied": False,
         "reference_annotations_preserved": False,
-        "manual_check_required": True,
         **tick_labels,
     }
 
@@ -962,7 +960,6 @@ def _style_verified_uvvis_post_plot(
         "axis_range_policy": axis_range_policy,
         "guide_policy": guide_policy,
         "reference_fit_guides_preserved": False,
-        "manual_check_required": product.product_key == "Tauc",
     }
 
 

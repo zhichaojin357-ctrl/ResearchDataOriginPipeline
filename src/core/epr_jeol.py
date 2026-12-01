@@ -773,12 +773,6 @@ def _write_jeol_decode_metadata(
                 output_root=rendered_output_root,
             ),
         },
-        "manual_check_required": True,
-        "manual_check_items": [
-            "Confirm the JEOL magnetic-field header unit before using field-derived candidates.",
-            "Confirm the acquisition microwave frequency before calculating any g candidate.",
-            "Review the decoded CH1 aggregation against an instrument export when one is available.",
-        ],
         "forbidden_claims": [
             "do not assign EPR radical species automatically",
         ],

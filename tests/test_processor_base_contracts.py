@@ -56,4 +56,4 @@ def test_algorithm_provenance_records_optional_adapter_policy(tmp_path):
     provenance = metadata["parameters"]["algorithm_provenance"]
     assert provenance["adapter_layer"] == "src.adapters"
     assert provenance["adapter_policy"] == "lazy optional adapters with fallback; candidate metrics only"
-    assert provenance["interpretation_policy"] == "candidate metrics only; scientific interpretation requires manual review"
+    assert provenance["interpretation_policy"] == "candidate metrics only; no automatic scientific interpretation"

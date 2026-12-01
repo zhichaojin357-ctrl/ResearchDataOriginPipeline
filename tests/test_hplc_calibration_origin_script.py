@@ -580,7 +580,6 @@ def test_hplc_calibration_script_exports_expected_artifact_set() -> None:
     assert "metadata\\HPLC_calibration_curves" in text
     assert "metadata.json" in text
     assert "METADATA=" in text
-    assert "manual_check_required" in text
     assert "expGraph type:=png" in text
     assert "expGraph type:=tif" in text
     assert "600" in text

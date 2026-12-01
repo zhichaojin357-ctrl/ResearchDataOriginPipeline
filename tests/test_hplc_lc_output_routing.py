@@ -67,7 +67,6 @@ def test_chromatogram_plot_intent_is_run_scoped_and_candidate_only(tmp_path: Pat
         "plot_type": "chromatogram",
         "x_axis": "retention_time_min",
         "y_axis": "signal",
-        "manual_check_required": True,
     }
     assert "product_identity_candidate" not in metadata["key_results"]
 
@@ -88,14 +87,13 @@ def test_peak_table_plot_intent_is_summary_without_conversion(tmp_path: Path):
         "plot_type": "peak_table_summary",
         "x_axis": "retention_time_min",
         "y_axis": "peak_area_optional",
-        "manual_check_required": True,
     }
     assert metadata["key_results"]["lc_candidate_peaks"][0]["peak_name"] == "named peak"
     assert metadata["key_results"]["lc_candidate_peaks"][0]["identity_assignment"] == "unassigned_manual_mapping_required"
     assert "conversion_candidate" not in metadata["key_results"]
 
 
-def test_calibration_plot_intent_is_manual_check_fit_candidate(tmp_path: Path):
+def test_calibration_plot_intent_is_fit_candidate(tmp_path: Path):
     source = tmp_path / "input" / "hplc_calibration.csv"
     _write_csv(
         source,
@@ -111,10 +109,8 @@ def test_calibration_plot_intent_is_manual_check_fit_candidate(tmp_path: Path):
         "plot_type": "calibration_curve",
         "x_axis": "concentration",
         "y_axis": "response",
-        "manual_check_required": True,
     }
     candidate = metadata["key_results"]["lc_calibration_candidate"]
-    assert candidate["manual_check_required"] is True
     assert candidate["slope"] == 3.0
     assert candidate["intercept"] == 2.0
     assert candidate["r_squared"] == 1.0
@@ -137,19 +133,18 @@ def test_no_calibration_peak_table_has_no_quantification_plot_intent(tmp_path: P
     assert "yield_candidate" not in metadata["key_results"]
 
 
-def test_ambiguous_export_has_no_plot_intent_and_manual_review_reason(tmp_path: Path):
+def test_ambiguous_export_has_no_plot_intent_and_reason(tmp_path: Path):
     source = tmp_path / "input" / "hplc_ambiguous.csv"
     _write_csv(source, ["sample", "value"], [["A", 1.0], ["B", 2.0]])
 
     metadata = _process_in_run_root(tmp_path, source)
 
-    assert metadata["processing_status"] == "manual_review"
-    assert metadata["plot_type"] == "manual_review"
+    assert metadata["processing_status"] == "ambiguous_table"
+    assert metadata["plot_type"] == "none"
     assert metadata["key_results"]["lc_plot_intent"] == {
         "candidate": False,
         "reason": "ambiguous_exported_table",
     }
-    assert metadata["key_results"]["lc_manual_review_required"] is True
     assert metadata["key_results"]["lc_missing_fields"] == [
         "time_or_retention_time",
         "signal_or_peak_area_or_calibration_response",

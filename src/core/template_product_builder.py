@@ -28,7 +28,6 @@ from src.core.template_product_common import (
     _csv_header,
     _forbidden_claims,
     _load_pairing_items,
-    _manual_items,
     _reference_policy_notes,
     _relative_to_run,
     _selected_relative_paths,
@@ -350,7 +349,7 @@ from src.core.template_builder.acceptance import (
     _is_embedded_template_snapshot_preview_product,
     _is_xrd_clean_rebuild_preview_product,
     _template_style_data_binding_reasons,
-    _template_preview_review_reasons,
+    _template_preview_mismatch_reasons,
     _embedded_template_snapshot_strict_visual_reasons,
 )
 from src.core.template_builder.reports import (
@@ -362,7 +361,6 @@ from src.core.template_builder.reports import (
     _write_template_data_completeness,
     _write_template_run_reports,
     _write_template_final_summary,
-    _write_template_manual_review,
     _write_template_per_type_status,
     _write_template_selection_summary,
     _write_template_visual_acceptance_summary,

@@ -133,7 +133,6 @@ def test_epr_overlay_writes_canonical_metadata_next_to_output_package(tmp_path: 
     assert recorded["dataset_id"] == "epr_oh_overlay"
     assert recorded["metadata_path"] == "output/metadata/epr_oh_overlay/metadata.json"
     assert recorded["field_unit"] is None
-    assert recorded["manual_check_required"] is True
     assert recorded["forbidden_claims"] == ["no automatic radical assignment", "no automatic mechanism claim"]
 
 

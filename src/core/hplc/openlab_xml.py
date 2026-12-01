@@ -206,7 +206,6 @@ def _peak_record(peak: ET.Element, signal_info: dict[str, Any], ordinal: int) ->
         "purity_passed": _bool_text(_text_of_direct(peak, "PurityPassed")),
         "ms_purity_passed": _bool_text(_text_of_direct(peak, "MSPurityPassed")),
         "identity_assignment": IDENTITY_BOUNDARY,
-        "manual_check_required": True,
     }
 
 

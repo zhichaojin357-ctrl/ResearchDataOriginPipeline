@@ -54,7 +54,7 @@ def test_mott_guides_without_linear_window_are_omitted_not_failed(monkeypatch):
     )
     policy, failure = policies.apply_mott_candidate_guides(_ctx(), {})
     assert failure is None
-    assert policy["status"] == "omitted" and policy["manual_check_required"]
+    assert policy["status"] == "omitted"
 
 
 def test_mott_guide_construction_error_fails_the_export(monkeypatch):

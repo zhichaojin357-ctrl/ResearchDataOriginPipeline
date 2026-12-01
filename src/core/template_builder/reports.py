@@ -295,7 +295,7 @@ def _preview_style_data_binding(
     status: str,
     match: bool,
     strict_reasons: list[str],
-    preview_review_reasons: list[str],
+    preview_mismatch_reasons: list[str],
     diagnostic_only: bool,
     ready: bool,
     validated_detached_asset: bool,
@@ -309,8 +309,8 @@ def _preview_style_data_binding(
         "status": status,
         "match": match,
         "blocking_reasons": list(strict_reasons),
-        "review_reasons": list(preview_review_reasons),
-        "preview_review_is_diagnostic_only": diagnostic_only,
+        "preview_mismatch_reasons": list(preview_mismatch_reasons),
+        "preview_mismatch_is_diagnostic_only": diagnostic_only,
         "preview_comparison_ready": ready,
         "runtime_reference_preview_required": not validated_detached_asset,
         "preview_rms": preview_rms,
@@ -337,7 +337,7 @@ def _decide_preview_acceptance(
     conformance = _helpers_mod._template_product_conformance(product, metadata)
     style_match_ratio = _helpers_mod._template_style_match_ratio(conformance)
     preview_rms = _models_mod._to_float(image_metrics.get("preview_rms"))
-    preview_review_reasons = _acceptance_mod._template_preview_review_reasons(
+    preview_mismatch_reasons = _acceptance_mod._template_preview_mismatch_reasons(
         ready=ready,
         preview_rms=preview_rms,
         reference_size=str(image_metrics.get("reference_size") or ""),
@@ -381,7 +381,7 @@ def _decide_preview_acceptance(
     )
     # Different current data normally produce different pixels.  Once a
     # detached style asset has independent same-data exact validation,
-    # reference/current preview RMS remains a manual-review signal and
+    # reference/current preview RMS remains a diagnostic signal and
     # must not be reinterpreted as a style/data-binding failure.
     validated_asset_rms_is_diagnostic = bool(
         (saved_style_asset_mode and replay_validation.get("ok"))
@@ -391,8 +391,8 @@ def _decide_preview_acceptance(
         "blocked"
         if strict_reasons
         else (
-            "review_required"
-            if preview_review_reasons and not validated_asset_rms_is_diagnostic
+            "preview_mismatch"
+            if preview_mismatch_reasons and not validated_asset_rms_is_diagnostic
             else "matched"
         )
     )
@@ -408,7 +408,7 @@ def _decide_preview_acceptance(
         status=style_data_binding_status,
         match=style_data_binding_match,
         strict_reasons=strict_reasons,
-        preview_review_reasons=preview_review_reasons,
+        preview_mismatch_reasons=preview_mismatch_reasons,
         diagnostic_only=validated_asset_rms_is_diagnostic,
         ready=ready,
         validated_detached_asset=validated_detached_asset,
@@ -423,7 +423,7 @@ def _decide_preview_acceptance(
         current_product_pixel_exact,
         same_data_exact,
     ) = _preview_exactness_evidence(saved_style_asset_mode, replay_validation)
-    strict_message = "; ".join([*strict_reasons, *preview_review_reasons])
+    strict_message = "; ".join([*strict_reasons, *preview_mismatch_reasons])
     message = _preview_message(
         images,
         validated_detached_asset=validated_detached_asset,
@@ -842,7 +842,6 @@ def _write_template_run_reports(
         encoding="utf-8",
     )
     _write_template_final_summary(reports / "final_summary.md", run_root, products, failures, label_audit, skipped, relative=True)
-    _write_template_manual_review(reports / "manual_review_checklist.md", run_root, products, relative=True)
     _write_template_per_type_status(reports / "per_type_status.csv", run_root, products, relative=True)
     _write_template_selection_summary(reports / "template_selection_summary.md", selections, target_types=target_types)
     _write_template_visual_acceptance_summary(reports / "visual_acceptance_summary.md", run_root, products, relative=True)
@@ -917,24 +916,6 @@ def _write_template_final_summary(
         example = item.get("example", "")
         suffix = f" ({example})" if example else ""
         lines.append(f"- {label}: {reason}{suffix}")
-    path.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
-
-
-def _write_template_manual_review(path: Path, run_root: Path, products: list[dict[str, object]], *, relative: bool) -> None:
-    lines = ["# Template-format manual calibration entrypoint", "", f"- Run root: {run_root.name if relative else run_root}", ""]
-    lines.append("## Priority previews")
-    for product in products:
-        preview = _helpers_mod._path_for_summary(run_root, product.get("preview_png", ""), relative)
-        lines.append(f"- {product['type']}: {product['status']} - {preview} - {product.get('notes', '')}")
-    lines.extend(
-        [
-            "",
-            "## Priority",
-            "- For EIS, confirm all measured points, current sample labels, and reviewed curve visibility; the formal product does not run circuit fitting.",
-            "- Then XPS subtype template availability, because in-situ and non-in-situ templates must not be mixed.",
-            "- Then XRD/BET/EPR and spectroscopy overlays for visual similarity.",
-        ]
-    )
     path.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
 
 

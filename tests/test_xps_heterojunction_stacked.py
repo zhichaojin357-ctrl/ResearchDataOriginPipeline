@@ -61,9 +61,9 @@ def test_load_xps_fit_workbooks_extracts_fit_components_and_metadata(tmp_path: P
     monkeypatch.setattr(pd, "ExcelFile", counted_open)
     monkeypatch.setattr(pd, "read_excel", lambda *args, **kwargs: pytest.fail("sheets must reuse the already open workbook"))
 
-    records, manual_review = load_xps_fit_workbooks({"BOBC": [bobc]})
+    records, issues = load_xps_fit_workbooks({"BOBC": [bobc]})
 
-    assert manual_review == []
+    assert issues == []
     assert len(records) == 2
     assert opened_workbooks == [bobc]
     assert records[1].element == "O"
@@ -86,9 +86,9 @@ def test_build_comparison_plan_uses_heterojunction_binary_pairs_and_splits_oxyge
     _write_xps_workbook(bobc, {"Bi4f Scan": ["Bi4f", "Bi4f Scan A"], "O1s Scan": ["O1s", "O1s Scan A"]})
     _write_xps_workbook(cwo, {"W4f Scan": ["W4f", "W4f Scan A"], "O1s Scan": ["O1s", "O1s Scan A"]})
     _write_xps_workbook(bc, {"Bi4f Scan": ["Bi4f", "Bi4f Scan A"], "W4f Scan": ["W4f", "W4f Scan A"], "O1s Scan": ["O1s", "O1s Scan A"]})
-    records, manual_review = load_xps_fit_workbooks({"BOBC": [bobc], "CWO": [cwo], "BC": [bc]})
+    records, issues = load_xps_fit_workbooks({"BOBC": [bobc], "CWO": [cwo], "BC": [bc]})
 
-    plan = build_comparison_plan(records, manual_review, XpsHeterojunctionOptions(output_dir=tmp_path / "out", with_origin=False))
+    plan = build_comparison_plan(records, issues, XpsHeterojunctionOptions(output_dir=tmp_path / "out", with_origin=False))
 
     names = [item.name for item in plan.comparisons]
     assert names == [
@@ -99,7 +99,7 @@ def test_build_comparison_plan_uses_heterojunction_binary_pairs_and_splits_oxyge
     ]
     assert "XPS_O_BOBC_CWO_BC_stacked" not in names
     assert all([item.sample_a, item.sample_b] in [["BOBC", "BC"], ["CWO", "BC"]] for item in plan.comparisons)
-    assert plan.manual_review == []
+    assert plan.issues == []
 
 
 @pytest.mark.parametrize("product_key", ["XPS_in_situ", "XPS_non_in_situ"])
@@ -150,12 +150,12 @@ def test_template_xps_preparation_reuses_selected_workbook_records(
 def test_build_comparison_plan_reports_missing_bc_instead_of_guessing(tmp_path: Path) -> None:
     bobc = tmp_path / "BOBCfit.xlsx"
     _write_xps_workbook(bobc, {"Bi4f Scan": ["Bi4f", "Bi4f Scan A"]})
-    records, manual_review = load_xps_fit_workbooks({"BOBC": [bobc], "BC": []})
+    records, issues = load_xps_fit_workbooks({"BOBC": [bobc], "BC": []})
 
-    plan = build_comparison_plan(records, manual_review, XpsHeterojunctionOptions(output_dir=tmp_path / "out", with_origin=False))
+    plan = build_comparison_plan(records, issues, XpsHeterojunctionOptions(output_dir=tmp_path / "out", with_origin=False))
 
     assert plan.comparisons == []
-    assert any(item["reason"] == "missing_bc_counterpart" and item["element"] == "Bi" for item in plan.manual_review)
+    assert any(item["reason"] == "missing_bc_counterpart" and item["element"] == "Bi" for item in plan.issues)
 
 
 def test_cu2p_plot_keeps_five_components_with_one_reviewed_fill_each(tmp_path: Path) -> None:
@@ -164,8 +164,8 @@ def test_cu2p_plot_keeps_five_components_with_one_reviewed_fill_each(tmp_path: P
     components = ["Cu2p", "Cu2p Scan A", "Cu2p Scan B", "Cu2p Scan C", "Cu2p Scan D", "Cu2p Scan E"]
     _write_xps_workbook(cwo, {"Cu2p Scan": components})
     _write_xps_workbook(bc, {"Cu2p Scan": components})
-    records, manual_review = load_xps_fit_workbooks({"CWO": [cwo], "BC": [bc]})
-    plan = build_comparison_plan(records, manual_review, XpsHeterojunctionOptions(output_dir=tmp_path / "out", with_origin=False))
+    records, issues = load_xps_fit_workbooks({"CWO": [cwo], "BC": [bc]})
+    plan = build_comparison_plan(records, issues, XpsHeterojunctionOptions(output_dir=tmp_path / "out", with_origin=False))
 
     headers, _rows = _stacked_plot_rows(plan.comparisons[0])
 
@@ -183,15 +183,15 @@ def test_cu2p_peak_annotations_are_omitted(tmp_path: Path) -> None:
     components = ["Cu2p", "Cu2p Scan A", "Cu2p Scan B", "Cu2p Scan C", "Cu2p Scan D", "Cu2p Scan E"]
     _write_xps_workbook(cwo, {"Cu2p Scan": components})
     _write_xps_workbook(bc, {"Cu2p Scan": components})
-    records, manual_review = load_xps_fit_workbooks({"CWO": [cwo], "BC": [bc]})
+    records, issues = load_xps_fit_workbooks({"CWO": [cwo], "BC": [bc]})
 
-    plan = build_comparison_plan(records, manual_review, XpsHeterojunctionOptions(output_dir=tmp_path / "out", with_origin=False))
+    plan = build_comparison_plan(records, issues, XpsHeterojunctionOptions(output_dir=tmp_path / "out", with_origin=False))
 
     peak_details = _comparison_peak_details(plan.comparisons[0])
     assert peak_details == []
 
 
-def test_binding_energy_window_assignments_are_explicit_manual_check_candidates(
+def test_binding_energy_window_assignments_are_explicit_candidates(
     tmp_path: Path,
 ) -> None:
     def record(sample: str, peak_binding_energy: float) -> XpsFitRecord:
@@ -244,10 +244,6 @@ def test_binding_energy_window_assignments_are_explicit_manual_check_candidates(
     assert {
         item["peak_assignment_method"] for item in peak_details
     } == {"binding_energy_window_candidate"}
-    assert all(
-        item["peak_assignment_manual_check_required"] is True
-        for item in peak_details
-    )
 
 
 def test_comparison_x_axis_range_uses_overlap_range(tmp_path: Path) -> None:
@@ -378,10 +374,9 @@ def test_run_xps_heterojunction_stacked_dry_run_writes_reports_and_tables(tmp_pa
     assert "peak_assignment" in peak_header
     assert "peak_assignment_candidate" in peak_header
     assert "peak_assignment_method" in peak_header
-    assert "peak_assignment_manual_check_required" in peak_header
     assert (output / "reports" / "xps_heterojunction_stacked_summary.md").exists()
     assert (output / "reports" / "xps_heterojunction_stacked_summary.csv").exists()
-    assert (output / "reports" / "manual_review.csv").exists()
+    assert (output / "reports" / "issues.csv").exists()
     metadata_path = output / "metadata" / "XPS_Bi_BOBC_vs_BC_stacked" / "metadata.json"
     assert metadata_path.exists()
     metadata = json.loads(metadata_path.read_text(encoding="utf-8"))

@@ -200,7 +200,7 @@ def compare_eis_models(rows, *, relative_error_limit_percent: float = 5., curve_
             "peak_frequency_hz": min_knee, "peak_frequency_measured": peak_covered,
             "branch_characteristic_frequencies_hz": knees, "rct_at_search_bound": bool(at_resistance_bound),
             "relative_complex_rmse_percent": selected["metrics"]["relative_complex_rmse_percent"],
-            "manual_check_required": True, "warnings": warnings,
+            "warnings": warnings,
             "fit_metadata": {"method": "log_parameter_multistart_and_relative_error_constrained_R2_optimization",
                              "model": expression, "review_policy": "candidate circuit comparison, not a mechanistic assignment"},
             "in_range_curve": curve(domain), "full_model_curve": curve(full),

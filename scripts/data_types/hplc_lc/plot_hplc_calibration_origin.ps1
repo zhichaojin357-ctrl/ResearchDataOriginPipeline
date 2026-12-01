@@ -1655,7 +1655,6 @@ $metadataPayload = [ordered]@{
   dataset_id = ('HPLC_calibration_curves_' + $Stamp)
   data_type = 'HPLC/LC exported data'
   processing_status = 'success'
-  manual_check_required = $true
   origin_file = (To-RunRelativePath $outputOpju $OutputDir)
   processed_data = (To-RunRelativePath (Join-Path $dataDir 'final_calibration_data.tsv') $OutputDir)
   figure_tif = @($series | ForEach-Object { To-RunRelativePath $generatedTifMap[$_.Page] $OutputDir })
@@ -1696,10 +1695,6 @@ $metadataPayload = [ordered]@{
   overwrite_authorized = [bool]$Force
   transactional_package_commit = $true
   transactional_validation = $transactionalValidation
-  manual_check_items = @(
-    'confirm HPLC calibration point identity, integration boundaries, and calibration applicability before quantitative use',
-    'confirm Origin graph formatting against the accepted HPLC calibration template comparison report'
-  )
   forbidden_claims = @(
     'do not infer product identity, yield, selectivity, or mechanism from calibration-curve plotting alone'
   )

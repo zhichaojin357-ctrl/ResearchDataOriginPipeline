@@ -63,6 +63,6 @@ def metadata_provenance(
         "method": method,
         "parameters": parameters or {},
         "fallback_reason": fallback_reason,
-        "claim_policy": "candidate metrics only; scientific interpretation requires manual review",
+        "claim_policy": "candidate metrics only; no automatic scientific interpretation",
         "forbidden_claims_enforced": list(FORBIDDEN_CLAIM_TOKENS),
     }

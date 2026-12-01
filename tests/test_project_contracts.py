@@ -243,7 +243,6 @@ class Phase1ContractsTest(unittest.TestCase):
             self.assertIn("peak_candidate_flag", rows[0])
             data = json.loads(metadata.read_text(encoding="utf-8"))
             self.assertEqual(data["data_type"], "XRD")
-            self.assertTrue(data["manual_check_required"])
             self.assertEqual(data["processing_status"], "processed_no_origin")
             self.assertIn("Origin export skipped", " ".join(data["warnings"]))
 
@@ -266,7 +265,6 @@ class Phase1ContractsTest(unittest.TestCase):
                     origin_file=default_output_root(project) / "origin_files" / "missing.opju",
                     figure_tif=default_output_root(project) / "figures_tif" / "missing.tif",
                     processed_data=default_output_root(project) / "processed_data" / "missing.csv",
-                    manual_check_items=[],
                     forbidden_claims=[],
                     warnings=[],
                     key_results={},
@@ -302,7 +300,6 @@ class Phase1ContractsTest(unittest.TestCase):
                     origin_file=origin_file,
                     figure_tif=figure_tif,
                     processed_data=processed,
-                    manual_check_items=[],
                     forbidden_claims=[],
                     warnings=[],
                     key_results={},
@@ -321,7 +318,6 @@ class Phase1ContractsTest(unittest.TestCase):
                 figure_tif=figure_tif,
                 preview_png=preview_png,
                 processed_data=processed,
-                manual_check_items=[],
                 forbidden_claims=[],
                 warnings=[f"warning from {project}"],
                 key_results={"source_path": source, "nested": {"message": f"read {project / 'source.csv'}"}},
@@ -330,10 +326,6 @@ class Phase1ContractsTest(unittest.TestCase):
             )
 
             self.assertEqual(metadata["preview_png"], "output/figures_preview/sample.png")
-            manual_items = " ".join(metadata["manual_check_items"])
-            self.assertIn("PNG preview", manual_items)
-            self.assertIn("frame/fill box", manual_items)
-            self.assertIn("chemical formula subscripts", manual_items)
             self.assertEqual(metadata["confidence_level"]["plotting"], "medium")
             self.assertEqual(metadata["origin_template_used"], "Graph4 cached snapshot")
             self.assertNotIn("CodexData", json.dumps(metadata, ensure_ascii=False))
@@ -373,7 +365,6 @@ class Phase1ContractsTest(unittest.TestCase):
                 "processor_name": "xrd_processor",
                 "processing_status": "success",
                 "plot_type": "2theta-intensity line plot",
-                "manual_check_items": [],
                 "forbidden_claims": [],
                 "warnings": [],
                 "key_results": {},
@@ -438,7 +429,6 @@ class Phase1ContractsTest(unittest.TestCase):
                     figure_tif=figure_tif,
                     preview_png=preview_png,
                     processed_data=processed,
-                    manual_check_items=[],
                     forbidden_claims=[],
                     warnings=[],
                     key_results={},
@@ -570,7 +560,6 @@ class Phase1ContractsTest(unittest.TestCase):
                 "claim_policy.yaml",
                 "plot_style.yaml",
                 "sample_registry.yaml",
-                "manual_overrides.yaml",
             ]:
                 (project / "config" / name).write_text((ROOT / "config" / name).read_text(encoding="utf-8"), encoding="utf-8")
 
@@ -601,7 +590,7 @@ class Phase1ContractsTest(unittest.TestCase):
             project = Path(tmp)
             config = project / "config"
             config.mkdir()
-            for name in ("default.yaml", "processor_registry.yaml", "claim_policy.yaml", "plot_style.yaml", "sample_registry.yaml", "manual_overrides.yaml"):
+            for name in ("default.yaml", "processor_registry.yaml", "claim_policy.yaml", "plot_style.yaml", "sample_registry.yaml"):
                 (config / name).write_text((ROOT / "config" / name).read_text(encoding="utf-8"), encoding="utf-8")
             install_minimal_v1_style_assets(project)
             style_path = config / "plot_style.yaml"
@@ -638,7 +627,6 @@ class Phase1ContractsTest(unittest.TestCase):
                 "claim_policy.yaml",
                 "plot_style.yaml",
                 "sample_registry.yaml",
-                "manual_overrides.yaml",
             ]:
                 (project / "config" / name).write_text((ROOT / "config" / name).read_text(encoding="utf-8"), encoding="utf-8")
             forbidden = default_output_root(project) / "reports" / "draft_presentation.pptx"
@@ -662,7 +650,6 @@ class Phase1ContractsTest(unittest.TestCase):
                 "claim_policy.yaml",
                 "plot_style.yaml",
                 "sample_registry.yaml",
-                "manual_overrides.yaml",
             ]:
                 (project / "config" / name).write_text((ROOT / "config" / name).read_text(encoding="utf-8"), encoding="utf-8")
             copied_raw_ppt = project / "workspace_data" / "raw_copy" / "instrument_export.pptx"
@@ -722,7 +709,6 @@ class Phase1ContractsTest(unittest.TestCase):
                 "claim_policy.yaml",
                 "plot_style.yaml",
                 "sample_registry.yaml",
-                "manual_overrides.yaml",
             ]:
                 (project / "config" / name).write_text((ROOT / "config" / name).read_text(encoding="utf-8"), encoding="utf-8")
             kinetic_package = project / "src" / "processors" / "kinetics" / "__init__.py"
@@ -747,7 +733,6 @@ class Phase1ContractsTest(unittest.TestCase):
                 "claim_policy.yaml",
                 "plot_style.yaml",
                 "sample_registry.yaml",
-                "manual_overrides.yaml",
             ]:
                 (config / name).write_text((ROOT / "config" / name).read_text(encoding="utf-8"), encoding="utf-8")
             registry_path = config / "processor_registry.yaml"

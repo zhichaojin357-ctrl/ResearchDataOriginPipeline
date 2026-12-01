@@ -97,26 +97,6 @@ def _log_entry(
     }
 
 
-def _manual_review(
-    *,
-    experiment_date: str,
-    sample_name: str,
-    injection_ids: str,
-    issue_type: str,
-    reason: str,
-    recommended_action: str,
-) -> dict[str, Any]:
-    return {
-        "experiment_date": experiment_date,
-        "sample_name": sample_name,
-        "injection_ids": injection_ids,
-        "issue_type": issue_type,
-        "reason": reason,
-        "recommended_action": recommended_action,
-        "status": "待人工复核",
-    }
-
-
 def _parameter_rows(config: dict[str, Any], generated_at: str) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     for key in TARGET_ORDER:
@@ -219,7 +199,7 @@ def _parameter_rows(config: dict[str, Any], generated_at: str) -> list[dict[str,
             {"category": "计算公式", "parameter": "物料回收率", "value": "(C_茴香硫醚+C_茴香亚砜+C_茴香砜)/C₀", "unit": "fraction", "source": "用户确认"},
             {"category": "程序", "parameter": "分析版本", "value": config["analysis_version"], "unit": "", "source": "项目配置"},
             {"category": "程序", "parameter": "数据处理时间", "value": generated_at, "unit": "", "source": "运行时"},
-            {"category": "科学边界", "parameter": "结果状态", "value": "用户提供RT映射和标曲的候选定量；所有转化率/选择性/产率仍需人工复核", "unit": "", "source": "claim policy"},
+            {"category": "科学边界", "parameter": "结果状态", "value": "用户提供RT映射和标曲的候选定量；转化率/选择性/产率为候选计算值", "unit": "", "source": "claim policy"},
             {"category": "科学边界", "parameter": "23.5 min未知峰", "value": "可保留在原厂全峰审计数据中，不参与三组分计算", "unit": "", "source": "用户提供"},
         ]
     )

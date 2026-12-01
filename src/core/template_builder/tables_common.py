@@ -399,7 +399,7 @@ def _template_xy_labels(product_key: str) -> tuple[str, str, dict[str, str]]:
             "y_label": "Current (A)",
             "title": "Photocurrent draft",
             "plot_type": "line",
-            "notes": "Light on/off segmentation requires manual review if labels are needed.",
+            "notes": "Light on/off segmentation labels are not generated.",
         }
     if product_key == "FTIR":
         return "wavenumber_cm-1", "transmittance", {
@@ -408,7 +408,7 @@ def _template_xy_labels(product_key: str) -> tuple[str, str, dict[str, str]]:
             "title": "FTIR draft",
             "plot_type": "line",
             "x_descending": "true",
-            "notes": "Wavenumber direction and peak labels require manual review.",
+            "notes": "Peak labels are not generated.",
         }
     if product_key == "Mott-Schottky":
         return "potential_v", "one_over_c_squared", {

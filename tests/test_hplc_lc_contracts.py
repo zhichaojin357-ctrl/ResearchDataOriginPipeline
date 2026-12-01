@@ -62,7 +62,6 @@ def test_chromatogram_export_returns_candidate_without_conversion(tmp_path: Path
         "plot_type": "chromatogram",
         "x_axis": "retention_time_min",
         "y_axis": "signal",
-        "manual_check_required": True,
     }
     assert metadata["plot_type"] == "chromatogram"
     assert metadata["key_results"]["retention_time_range"] == [0.0, 1.0]
@@ -116,7 +115,7 @@ def test_peak_table_export_preserves_candidates_without_product_identity(tmp_pat
     assert rows[1]["peak_name_optional"] == "target?"
 
 
-def test_calibration_table_returns_manual_check_linear_candidate(tmp_path: Path):
+def test_calibration_table_returns_linear_candidate(tmp_path: Path):
     source = tmp_path / "input" / "synthetic_lc_calibration.csv"
     _write_csv(
         source,
@@ -129,7 +128,6 @@ def test_calibration_table_returns_manual_check_linear_candidate(tmp_path: Path)
     assert metadata["key_results"]["lc_export_mode"] == "calibration_curve"
     assert metadata["key_results"]["lc_plot_intent"]["plot_type"] == "calibration_curve"
     candidate = metadata["key_results"]["lc_calibration_candidate"]
-    assert candidate["manual_check_required"] is True
     assert candidate["fit_method"] == "ordinary_least_squares_candidate"
     assert candidate["point_count"] == 3
     assert candidate["analyte"] == "standard_A"
@@ -140,7 +138,7 @@ def test_calibration_table_returns_manual_check_linear_candidate(tmp_path: Path)
     assert not _forbidden_quantitation_keys(metadata)
 
     rows = _processed_rows(tmp_path, metadata)
-    assert set(rows[0]) == {"concentration", "response", "analyte_optional", "manual_check_required"}
+    assert set(rows[0]) == {"concentration", "response", "analyte_optional"}
 
 
 def test_peak_table_without_calibration_blocks_conversion_selectivity_yield(tmp_path: Path):
@@ -165,16 +163,15 @@ def test_peak_table_without_calibration_blocks_conversion_selectivity_yield(tmp_
     }
 
 
-def test_ambiguous_exported_table_requires_manual_review_without_plot_candidate(tmp_path: Path):
+def test_ambiguous_exported_table_is_not_plotted_or_quantified(tmp_path: Path):
     source = tmp_path / "input" / "synthetic_lc_ambiguous.csv"
     _write_csv(source, ["sample", "value"], [["A", 10.0], ["B", 20.0]])
 
     metadata = process_table_dataset(tmp_path, _classification(), source)
 
-    assert metadata["processing_status"] == "manual_review"
-    assert metadata["plot_type"] == "manual_review"
+    assert metadata["processing_status"] == "ambiguous_table"
+    assert metadata["plot_type"] == "none"
     assert metadata["key_results"]["lc_export_mode"] == "ambiguous"
-    assert metadata["key_results"]["lc_manual_review_required"] is True
     assert metadata["key_results"]["lc_plot_intent"] == {
         "candidate": False,
         "reason": "ambiguous_exported_table",

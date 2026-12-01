@@ -83,7 +83,6 @@ def _add_process_parser(subparsers: argparse._SubParsersAction) -> None:
         action="store_true",
         help="run triage first, then process its AUTO_PROCESS items",
     )
-    process.add_argument("--include-ambiguous", action="store_true", help="allow MANUAL_REVIEW queue items to be processed")
 
 
 def _add_triage_parser(subparsers: argparse._SubParsersAction) -> None:
@@ -494,7 +493,6 @@ def _command_process(args: argparse.Namespace, project_root: Path) -> int:
             force=args.force,
             from_queue=args.from_queue,
             auto_select=args.auto_select,
-            include_ambiguous=args.include_ambiguous,
             output_root=output_root,
             sources=tuple(args.source or ()),
         ),
@@ -645,7 +643,7 @@ def _command_xps_heterojunction_stacked(args: argparse.Namespace, project_root: 
             with_origin=bool(args.with_origin),
             force=bool(args.force),
         ),
-        pre_manual_review=notes,
+        pre_issues=notes,
     )
     figures = result.get("figures", [])
     if not figures:

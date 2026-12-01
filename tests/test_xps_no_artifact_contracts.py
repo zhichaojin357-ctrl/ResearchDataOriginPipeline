@@ -68,19 +68,19 @@ def test_xps_heterojunction_plan_is_no_artifact_until_execution(tmp_path: Path) 
     plan = build_comparison_plan(records, [], XpsHeterojunctionOptions(output_dir=output_dir, with_origin=False))
 
     assert [comparison.name for comparison in plan.comparisons] == ["XPS_Bi_BOBC_vs_BC_stacked"]
-    assert plan.manual_review == []
+    assert plan.issues == []
     assert not output_dir.exists()
     assert _artifact_paths(tmp_path) == []
 
 
-def test_xps_heterojunction_missing_counterpart_stays_manual_review_only(tmp_path: Path) -> None:
+def test_xps_heterojunction_missing_counterpart_is_reported_as_issue(tmp_path: Path) -> None:
     output_dir = tmp_path / "run" / "xps_heterojunction"
     records = [_fit_record("BOBC", "Bi", "Bi4f", tmp_path / "bobc_bi.synthetic")]
 
     plan = build_comparison_plan(records, [], XpsHeterojunctionOptions(output_dir=output_dir, with_origin=False))
 
     assert plan.comparisons == []
-    assert plan.manual_review == [
+    assert plan.issues == [
         {
             "sample": "BC",
             "element": "Bi",

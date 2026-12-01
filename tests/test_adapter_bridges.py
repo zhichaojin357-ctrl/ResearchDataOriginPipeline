@@ -307,7 +307,7 @@ def test_xps_vgd_reader_adapter_converts_spectrum_to_rows(monkeypatch, tmp_path:
         {"binding energy": "165.0", "intensity": "100.0", "raw_intensity_optional": "90.0", "core_level": "Bi4f"},
         {"binding energy": "164.5", "intensity": "120.0", "raw_intensity_optional": "110.0", "core_level": "Bi4f"},
     ]
-    assert result.warnings == ["VGD spectrum pass energy requires manual review: 20.0"]
+    assert result.warnings == ["VGD spectrum pass energy is recorded but not applied: 20.0"]
     assert result.metadata_provenance["adapter"] == "xps_vgd_reader_adapter"
 
 
@@ -322,7 +322,6 @@ def test_bet_processor_results_are_sourced_from_pygaps_adapter(monkeypatch):
             "isotherm_point_count": 2,
             "relative_pressure_range": [0.1, 0.2],
             "loading_range": [5.0, 7.0],
-            "manual_check_required": True,
             "metadata_provenance": {"adapter": "bet_pygaps_adapter"},
         }
 
@@ -347,6 +346,4 @@ def test_bet_xps_and_epr_adapters_are_candidate_only():
     bet = bet_pygaps_adapter.process_or_analyze([0.05, 0.1], [1.0, 1.5])
     xps = xps_lmfitxps_adapter.process_or_analyze({"raw_intensity": [1, 2], "Backgnd.": [0, 0], "Envelope": [1, 1], "Residuals": [0.1, -0.1], "C1s A": [0.5, 0.7]})
     epr = epr_adapter.process_or_analyze([330, 331, 332], [0.0, 1.0, -1.0], microwave_frequency_ghz=[9.8, 9.8, 9.8])
-    assert bet["manual_check_required"] is True
     assert xps["residual_labels_excluded"]
-    assert epr["manual_check_required"] is True

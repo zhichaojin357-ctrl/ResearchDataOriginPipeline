@@ -90,11 +90,11 @@ def _classify_injection_quality(
         elif float(value) >= float(thresholds[abnormal_key]):
             reasons.append(f"{label}明显异常（{value:.6g}）")
         elif float(value) >= float(thresholds[review_key]):
-            review.append(f"{label}接近人工复核阈值（{value:.6g}）")
+            review.append(f"{label}接近异常阈值（{value:.6g}）")
     if reasons:
         return "异常", reasons + review, metrics, quantifiable
     if review:
-        return "待人工复核", review, metrics, quantifiable
+        return "存疑", review, metrics, quantifiable
     return "正常", [], metrics, quantifiable
 
 
@@ -244,7 +244,6 @@ def _select_vendor_target(
                     if reprocessed
                     else "paired .rx"
                 ),
-                "manual_check_required": True,
             }
         )
     else:
@@ -254,7 +253,6 @@ def _select_vendor_target(
                 "vendor_result_origin": None,
                 "integrator_name": None,
                 "integrator_version": None,
-                "manual_check_required": True,
             }
         )
     selected.update(
