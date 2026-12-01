@@ -389,3 +389,98 @@ def test_legend_entries_lose_the_bold_carried_by_curve_long_names() -> None:
     assert user_style_overrides._check_targets(origin, "Graph1", long_name_targets) == []
     origin.long_names[(1, 1)] = r"\b(BOBC)"
     assert "long name reads" in user_style_overrides._check_targets(origin, "Graph1", long_name_targets)[0]
+
+
+class _PageOrigin:
+    """Renders one text bar whose lower edge follows the layer bottom (page 1000 units = 100 px)."""
+
+    def __init__(self, text_bottom_px: int, *, left_px: int = 20, grow_px: int = 0) -> None:
+        self.values = {"page.height": 1000.0, "page.width": 1000.0, "layer.unit": 1.0}
+        self.layer = {"height": 70.0, "left": 10.0, "width": 80.0}
+        self.text_bottom_px = text_bottom_px
+        self.left_px = left_px
+        self.grow_px = grow_px
+        self.layer_commands: list[str] = []
+        self._pending = None
+
+    def run_labtalk(self, command):
+        if command.startswith("__rdop_us = "):
+            self._pending = self.values.get(command[len("__rdop_us = "):].rstrip(";"))
+            return _Result(self._pending is not None)
+        for field_name in ("height", "left", "width"):
+            match = re.search(rf"layer\.{field_name}=layer\.{field_name}([+-][\d.]+);", command)
+            if match:
+                self.layer[field_name] += float(match.group(1))
+        if "layer." in command:
+            self.layer_commands.append(command)
+        return _Result(True)
+
+    def get_labtalk_variable(self, _name):
+        return _Result(True, {"value": self._pending})
+
+    def export_graph(self, _graph, path, _fmt, dpi=600):
+        from PIL import Image, ImageDraw
+
+        raised = round((70.0 - self.layer["height"]) * 10 * 100 / 1000)  # 1 % of page = 1 px
+        bottom = self.text_bottom_px + self.grow_px - raised
+        left = self.left_px + round((self.layer["left"] - 10.0))
+        image = Image.new("L", (100, 100), 255)
+        ImageDraw.Draw(image).rectangle((max(left, 0), 80, 60, min(bottom, 99)), fill=0)
+        image.save(path)
+        return _Result(True)
+
+
+@dataclass
+class _Result:
+    ok: bool
+    payload: dict = field(default_factory=dict)
+
+
+def test_text_clear_of_the_page_edges_leaves_the_layer_alone(tmp_path) -> None:
+    origin = _PageOrigin(text_bottom_px=98)  # 1 px (10 units) above the edge, like the default XPS title
+
+    fit = user_style_overrides._keep_text_on_page(origin, "Graph1", tmp_path / "fit.png")
+
+    assert fit == {"ok": True, "steps": 0, "status": "clear"}
+    assert origin.layer_commands == []
+    assert not (tmp_path / "fit.png").exists()
+
+
+def test_text_cut_by_the_bottom_edge_raises_the_layer_until_it_clears_by_the_margin(tmp_path) -> None:
+    origin = _PageOrigin(text_bottom_px=98, grow_px=6)  # larger user fonts: 5 px past the edge
+
+    fit = user_style_overrides._keep_text_on_page(origin, "Graph1", tmp_path / "fit.png")
+
+    assert fit["ok"] is True and fit["status"] == "layer_narrowed"
+    # 5 px past the edge + 4 px (40 units) margin -> 9 % -> five 2 % steps.
+    assert fit["layer_percent_removed"] == {"bottom": 10.0}
+    assert fit["edge_gap_page_units"]["bottom"] >= 40
+    assert origin.layer == {"height": 60.0, "left": 10.0, "width": 80.0}
+
+
+def test_text_cut_by_the_left_edge_moves_the_layer_side_in(tmp_path) -> None:
+    origin = _PageOrigin(text_bottom_px=90, left_px=-3)
+
+    fit = user_style_overrides._keep_text_on_page(origin, "Graph1", tmp_path / "fit.png")
+
+    assert fit["ok"] is True
+    assert fit["layer_percent_removed"] == {"left": 8.0}
+    assert origin.layer == {"height": 70.0, "left": 18.0, "width": 72.0}
+
+
+def test_text_that_cannot_be_brought_back_blocks_with_a_reason(tmp_path) -> None:
+    origin = _PageOrigin(text_bottom_px=98, grow_px=60)
+
+    fit = user_style_overrides._keep_text_on_page(origin, "Graph1", tmp_path / "fit.png")
+
+    assert fit["ok"] is False
+    assert "smaller fonts" in fit["reason"]
+
+
+def test_geometry_check_allows_only_the_named_layer_fields() -> None:
+    before = {"page.height": 1000.0, "layer.height": 70.0, "layer.x.from": 1.0}
+    after = {"page.height": 1000.0, "layer.height": 62.0, "layer.x.from": 2.0}
+
+    reasons = user_style_overrides._check_geometry(before, after, allowed={"layer.height"})
+
+    assert reasons == ["layer.x.from changed from 1.0 to 2.0"]

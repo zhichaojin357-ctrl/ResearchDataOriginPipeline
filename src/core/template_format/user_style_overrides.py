@@ -5,14 +5,18 @@ Only then are the fields the user wrote in ``user_plot_style.yaml`` written
 over it.  The graph is saved and reopened again, and the result is accepted
 only if every overridden property reads back at the user's value while the
 data, the page/layer geometry, the axis ranges and every curve property the
-user did not override are unchanged.  Without explicit user fields this
-module does nothing, so the default output is untouched.
+user did not override are unchanged.  The one deliberate exception: when larger
+user text would run off the bottom or left page edge, the layer is narrowed just
+enough to bring it back (see ``_keep_text_on_page``).  Without explicit user
+fields this module does nothing, so the default output is untouched.
 """
 
 from __future__ import annotations
 
 import math
 from pathlib import Path
+
+from PIL import Image
 
 from src.core import origin_style_assets as _origin_style_assets_mod
 from src.core.template_product_common import ProductContext
@@ -36,6 +40,12 @@ _GEOMETRY_EXPRESSIONS = (
 # Curve properties that Origin may change together with the plot colour.
 _COLOR_LINKED_FIELDS = {"color", "line_color", "fill_color", "border_color"}
 _LINE_WIDTH_FIELDS = {"line_width_origin_units", "line_width_pt"}
+# Layer-box fields _keep_text_on_page may change; everything else stays fixed.
+_TEXT_FIT_FIELDS = {"layer.left", "layer.width", "layer.height"}
+_TEXT_FIT_STEP_PERCENT = 2.0
+_TEXT_FIT_MAX_STEPS = 10
+_TEXT_FIT_MARGIN_PAGE_UNITS = 40.0
+_TEXT_FIT_RENDER_DPI = 100
 
 
 def not_requested() -> dict[str, object]:
@@ -95,6 +105,12 @@ def apply_and_verify_user_style_overrides(
     if not applied["ok"]:
         record["status"] = "blocked"
         return record, "User style overrides could not be applied: " + "; ".join(applied["failures"])
+    text_fit = _keep_text_on_page(operations, graph_name, runtime_origin.with_name("user_style_text_fit.png"))
+    record["text_on_page"] = text_fit
+    if not text_fit["ok"]:
+        record["status"] = "blocked"
+        return record, "User style text does not fit on the page: " + str(text_fit["reason"])
+    expected_geometry = _read_geometry(operations, graph_name) if text_fit["steps"] else before_geometry
 
     saved = operations.save_project(runtime_origin)
     operations.new_project()
@@ -117,7 +133,8 @@ def apply_and_verify_user_style_overrides(
     reasons = [
         *_check_targets(operations, graph_name, applied["targets"]),
         *_check_curves(before_data, after_data, applied["plot_contracts"], applied["marker_targets"]),
-        *_check_geometry(before_geometry, _read_geometry(operations, graph_name)),
+        *_check_geometry(before_geometry, expected_geometry, allowed=_TEXT_FIT_FIELDS),
+        *_check_geometry(expected_geometry, _read_geometry(operations, graph_name)),
     ]
     record["status"] = "verified" if not reasons else "blocked"
     record["verified_property_count"] = len(applied["targets"])
@@ -180,13 +197,83 @@ def _layer_texts(operations: object, graph_name: str, layer: int) -> dict[str, s
     return {str(name).casefold(): str(text) for name, text in texts.items()}
 
 
-def _check_geometry(before: dict[str, float | None], after: dict[str, float | None]) -> list[str]:
+def _check_geometry(
+    before: dict[str, float | None],
+    after: dict[str, float | None],
+    *,
+    allowed: set[str] = frozenset(),
+) -> list[str]:
     return [
         f"{key} changed from {before[key]} to {after.get(key)}"
         for key in _GEOMETRY_EXPRESSIONS
-        if before.get(key) is not None
+        if key not in allowed
+        and before.get(key) is not None
         and (after.get(key) is None or not math.isclose(float(before[key]), float(after[key]), rel_tol=1e-9, abs_tol=1e-9))
     ]
+
+
+def _keep_text_on_page(operations: object, graph_name: str, render_path: Path) -> dict[str, object]:
+    """Narrow the layer while larger user text runs off the bottom or left page edge.
+
+    Origin's readback of an auto-placed axis title does not match where it is
+    drawn, so the rendered page is measured instead.  Text that reaches the
+    edge row/column is cut; the layer bottom is raised (or its left side moved
+    in) in 2 % steps until the text is clear of the edge by 40 page units.  The
+    axis titles and tick labels follow the layer, the page size does not change.
+    """
+
+    activate = f'win -a "{graph_name}"; layer -s 1;'
+    operations.run_labtalk(activate)
+    page = {"bottom": _read(operations, "page.height"), "left": _read(operations, "page.width")}
+    if not page["bottom"] or not page["left"] or _read(operations, "layer.unit") != 1:
+        return {"ok": True, "steps": 0, "status": "not_checked", "reason": "page size or layer units unavailable"}
+    steps = {"bottom": 0, "left": 0}
+    for _attempt in range(_TEXT_FIT_MAX_STEPS + 1):
+        exported = operations.export_graph(graph_name, render_path, "png", dpi=_TEXT_FIT_RENDER_DPI)
+        if not getattr(exported, "ok", False) or not render_path.is_file():
+            return {"ok": False, "steps": sum(steps.values()), "reason": "page render for the text check failed"}
+        gaps = _edge_gaps(render_path, page)
+        render_path.unlink(missing_ok=True)
+        if not any(steps.values()) and all(gap > 0 for gap in gaps.values()):
+            return {"ok": True, "steps": 0, "status": "clear"}
+        short = [edge for edge, gap in gaps.items() if (steps[edge] or gap == 0) and gap < _TEXT_FIT_MARGIN_PAGE_UNITS]
+        if not short:
+            return {
+                "ok": True,
+                "steps": sum(steps.values()),
+                "status": "layer_narrowed",
+                "layer_percent_removed": {edge: count * _TEXT_FIT_STEP_PERCENT for edge, count in steps.items() if count},
+                "edge_gap_page_units": {edge: round(gap) for edge, gap in gaps.items()},
+            }
+        if sum(steps.values()) >= _TEXT_FIT_MAX_STEPS:
+            break
+        step = _TEXT_FIT_STEP_PERCENT
+        commands = {
+            "bottom": f"layer.height=layer.height-{step:g};",
+            "left": f"layer.left=layer.left+{step:g}; layer.width=layer.width-{step:g};",
+        }
+        script = " ".join(commands[edge] for edge in short)
+        if not getattr(operations.run_labtalk(f"{activate} {script}"), "ok", False):
+            return {"ok": False, "steps": sum(steps.values()), "reason": "layer could not be narrowed"}
+        for edge in short:
+            steps[edge] += 1
+    return {
+        "ok": False,
+        "steps": sum(steps.values()),
+        "reason": f"text still reaches the page edge after {_TEXT_FIT_MAX_STEPS} layer steps; use smaller fonts",
+    }
+
+
+def _edge_gaps(render_path: Path, page: dict[str, float]) -> dict[str, float]:
+    """Blank page units between the bottom/left page edge and the nearest ink."""
+
+    with Image.open(render_path) as image:
+        gray = image.convert("L")
+    width, height = gray.size
+    pixels = gray.load()
+    bottom = next((k for k in range(height) if any(pixels[x, height - 1 - k] < 128 for x in range(width))), height)
+    left = next((k for k in range(width) if any(pixels[k, y] < 128 for y in range(height))), width)
+    return {"bottom": bottom * page["bottom"] / height, "left": left * page["left"] / width}
 
 
 def _same_values(before: object, after: object) -> bool:
