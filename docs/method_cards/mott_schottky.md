@@ -82,12 +82,14 @@ the generic capacitance / precomputed inverse-square processor.
 
 Inputs: `--input-dir`, `--output-root`, `--package-name`, `--workbook-node`,
 `--node-modules`, optional `--historical-workbook` and `--with-origin`.
-`--resume` requires an incomplete matching result and validates existing raw
-copies/CSV values before continuation. Completed visual acceptance is protected.
+`--resume` requires an incomplete matching result (matching `input_directory`),
+validates existing raw copies and output targets before continuation, and
+refuses a package whose Origin products were already saved, reopened and
+exported.
 For an explicitly authorized redraw of an existing package use `--replot --force`.
 `--with-eis` adds every independent EIS Nyquist record through the same helper.
-This path reuses existing MT calculation data, stages native products, then
-replaces final figures only after actual preview review. It does not recompute
-the input datasets or create a ZIP.
+This path reuses existing MT calculation data, stages native products, and installs
+the saved-and-reopened figures into the package in the same run (then cleans up staging).
+It does not recompute the input datasets or create a ZIP.
 Code: `src/core/chi_electrochem.py`, `src/origin/chi_mott.py`,
 `scripts/data_types/electrochem/build_chi_workbooks.mjs`.

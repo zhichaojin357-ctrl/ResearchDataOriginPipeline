@@ -2,7 +2,7 @@
 
 ## Scope
 
-This workflow processes Agilent OpenLab CDS result sets stored as `.rslt` directories. It directly decodes detector chromatograms in `.dx`, uses successfully processed paired `.rx` peak rows as the formal target-peak source, and independently integrates every usable `.dx` for audit and fallback. An explicit opt-in mode can copy selected result sets into the external output staging area and invoke Agilent Processing Server from the project-bundled runtime with a complete PMX method before extraction. It does not process LC-MS spectra, instrument telemetry, or create plots.
+This workflow processes Agilent OpenLab CDS result sets stored as `.rslt` directories. It directly decodes detector chromatograms in `.dx` for raw-signal provenance and quality checks, and uses successfully processed paired `.rx` peak rows as the sole formal target-peak source (with no project-native peak-integration fallback). An explicit opt-in mode can copy selected result sets into the external output staging area and invoke Agilent Processing Server from the project-bundled runtime with a complete PMX method before extraction. It does not process LC-MS spectra, instrument telemetry, or create plots.
 
 Formal entrypoint:
 
@@ -89,7 +89,7 @@ The formal result is one compact analysis workbook with exactly these six worksh
 
 The user-facing workbook uses one `采集方法` column because acquisition and processing method names represent the same method in this workflow. Workbook body rows are white with explicit thin gray borders and no alternating-row color fill. Raw signal points stay in the processed audit dataset rather than being crowded into Excel.
 
-No chart sheet, Origin project, OPJU, TIF, PNG scientific figure, or other plot is expected. A seven-sheet, data-only workbook is the normal successful product; rendered worksheet previews are QA artifacts, not chromatograms or scientific figures.
+No chart sheet, Origin project, OPJU, TIF, PNG scientific figure, or other plot is expected. A six-sheet, data-only workbook is the normal successful product; rendered worksheet previews are QA artifacts, not chromatograms or scientific figures.
 
 ## Vendor Validation
 
@@ -104,7 +104,7 @@ No chart sheet, Origin project, OPJU, TIF, PNG scientific figure, or other plot 
 - In `--vendor-reprocess` mode, every selected injection must complete Agilent processing and produce a readable `.rx`; bridge, checksum, PMX, load, processing, timeout, or output failures abort the package.
 - An invalid/short raw signal or failed required quality gate is recorded in the processing log and not quantified; successful vendor peak rows do not erase raw-signal quality evidence.
 - Workbook inspection searches for formula errors and every sheet in every generated workbook is rendered to a preview for visual QA.
-- Successful workbook verification requires the exact seven-sheet contract above.
+- Successful workbook verification requires the exact six-sheet contract above.
 
 ## Scientific Boundary
 

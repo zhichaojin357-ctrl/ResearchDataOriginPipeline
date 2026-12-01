@@ -18,19 +18,20 @@ Current runtime assets and evidence:
 - `templates/origin_styles/previews/*.png`
 
 Runtime eligibility is resolved from the current manifest, binding contract,
-validation plan, validation evidence, and file-integrity records. BET, EIS,
-EPR, PL, photocurrent, Raman, FTIR, Mott-Schottky, UV-vis DRS, Tauc, XRD with a
-standard card, and the fixed nine-curve XRD no-card layout have individually
-regenerated, independently validated `.otpu` runtime assets. BET, photocurrent,
-Raman, FTIR, Mott-Schottky, UV-vis DRS, Tauc, and XRD no-card also have
-separately validated adaptive `.oth`+JSON routes for variable curve counts or
-current-data semantic identities.
+validation plan, validation evidence, and file-integrity records. All 14
+products registered in `templates/origin_styles/manifest.json` (`BET`,
+`XPS_in_situ`, `XPS_non_in_situ`, `XRD`, `XRD_no_card`, `EPR`, `EIS`, `Raman`,
+`UV-vis DRS`, `Tauc`, `PL`, `photocurrent`, `FTIR`, and `Mott-Schottky`) have
+accepted fixed `.otpu` runtime assets. All of them except `XRD_no_card` also
+resolve a separately validated adaptive `.oth`+JSON route; `XRD_no_card` runs
+only through its fixed nine-curve `.otpu`.
 Other historical batch-derived `.otpu` files remain quarantined harvest records
 and are not runtime fallbacks.
 
-The remaining plotted types continue to use their registered `.oth` compatibility
-assets until an individual `.otpu` has passed the same fresh-project, same-data,
-save/reopen, native-600-dpi, exact-pixel, axis-title, and manual-preview gates.
+Any newly harvested `.otpu` candidate remains non-runtime until it has passed
+the same fresh-project, same-data, save/reopen, native-600-dpi, exact-pixel,
+and axis-title automated gates and its PNG preview has been inspected (the
+preview inspection is not a programmatic gate).
 Manifest status or hash integrity alone never constitutes visual acceptance.
 
 `manifest.json` uses schema v2. Every referenced project-local file has a SHA-256 digest, byte size, and asset kind. Each product entry also records the expected layer/plot counts and harvest provenance. The reader remains compatible with schema v1, while `run.py validate` performs strict hash and structure checks for schema v2.

@@ -158,10 +158,6 @@ Latest final verification on 2026-08-24:
   14-asset integrity checks passed. The command still exits 1 only because
   user PPT files remain under the repository-local
   `output/组会PPT_20260808/`; they were not deleted or moved.
-- `readiness`: 21 checks, 1 failure, 17 warnings, `ready=false`, and
-  `release_ready=false`. The failure is the current validation report; the
-  warnings are missing or stale operational queue/review artifacts. No rule
-  was weakened to make the report green.
 
 Follow the impact-based validation matrix in `AGENTS.md` section 10. During
 development run the affected tests and compare the affected data or figures.

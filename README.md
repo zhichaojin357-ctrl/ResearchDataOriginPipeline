@@ -26,7 +26,7 @@ python run.py process --input <data-root> --from-queue <processing_queue.json> -
 python run.py xrd-analyze --source <exported-xrd-table> --database-dir <jade-xid-sid-rid-dir> --card-query <formula-or-name> --output-root <external-output-root>
 python run.py jeol-epr-decode --out <external-output-root> <raw-epr-folder>
 python run.py hplc-openlab-export --input <openlab-root> --since <YYYY-MM-DD> --output-root <external-output-root> --node-exe <node.exe> --builder-workdir <dir-with-node_modules>
-python run.py chi-electrochem --input-dir <chi-folder> --output-root <external-output-root>
+python run.py chi-electrochem --input-dir <chi-folder> --output-root <external-output-root> --workbook-node <node.exe> --node-modules <dir-with-node_modules>
 python run.py gc-calibration --source <workbook> --sheet <sheet> --selection-note <why-these-points> --output-root <external-output-root>
 ```
 
@@ -41,7 +41,8 @@ python run.py xrd-overlay --bicu-source <f> --bobc-source <f> --cwo-source <f> -
 python run.py xrd-no-card-overlay --input-dir <xrd-folder> --with-origin
 python run.py epr-overlay --reference-dir <verified-epr-xlsx-dir> --output-root <external-output-root> --with-origin
 python run.py eis-fit-review --metadata <eis-metadata.json> --with-origin [--compare-models]
-python run.py chi-electrochem --input-dir <chi-folder> --with-origin [--with-eis]
+python run.py chi-electrochem --input-dir <chi-folder> --workbook-node <node.exe> --node-modules <dir-with-node_modules> --with-origin
+python run.py chi-electrochem --replot --package-name <name> --force [--with-eis]
 python run.py gc-calibration --source <workbook> --sheet <sheet> --selection-note <note> --with-origin
 ```
 

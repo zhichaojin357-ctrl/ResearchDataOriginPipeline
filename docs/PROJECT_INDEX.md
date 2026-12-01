@@ -28,7 +28,7 @@ PowerShell helper for all MT groups and each measured EIS record.
 - `src/core/template_format_executor.py`: all-types template-format product command; a thin compatibility facade over `src/core/template_format/`:
   - `dispatch.py` (route selection and command entry), `export_base.py` / `export_otpu.py` / `export_oth_json.py` (the fixed-OTPU and adaptive OTH+JSON export engines; the adaptive per-product axis, guide, legend and conformance-reference steps are in `oth_json_product_policies.py`);
   - `otpu_binding.py` (dispatcher; per-type preparers and shared contract checks in `bindings/`) / `otpu_workbook.py` (verified binding contracts, workbook population, post-plot styling), `conformance.py` (style conformance references);
-  - `axis_ranges.py`, `legends_styles.py`, `spectroscopy_policies.py`, `xps_policies.py`, `xrd_policies.py`, `objects_io.py`, `constants.py`.
+  - `axis_ranges.py`, `legends_styles.py`, `spectroscopy_policies.py`, `user_style_overrides.py`, `xps_policies.py`, `xrd_policies.py`, `objects_io.py`, `constants.py`.
 - `src/core/template_product_builder.py`: template-backed product generation and comparison reports; a thin facade over `src/core/template_builder/` (`runner.py` main loop, `discovery.py`, `plans.py`, `tables*.py` per instrument family, `origin_export.py`, `acceptance.py`, `reports.py`, `models.py`, `helpers.py`).
 - `src/core/origin_style_assets.py`: style harvest and replay verification; byte-identical reference-OPJU self-replays are explicitly separated from independent asset validation, and external source OPJU access is confined to these workflows. A thin facade over `src/core/style_assets/` (`replay.py`, `replay_helpers.py`, `data_snapshot.py`, `export.py`, `models.py`).
 - Tests patch the defining submodule, not the facade; a patch on a facade name does not reach the code that runs.
@@ -44,6 +44,7 @@ PowerShell helper for all MT groups and each measured EIS record.
 - `src/core/staged_publish.py`: the staged commit/rollback transaction shared by the JEOL EPR and EPR overlay packages.
 - `src/core/hplc_openlab.py`: Agilent OpenLab `.rslt/.dx/.rx` raw-data decode and verified Excel export workflow (orchestration, extraction and the package commit); `src/core/hplc_analysis.py`: injection analysis pipeline. Their helpers live in `src/core/hplc/` (`sample_names.py`, `peak_matching.py`, `repeats.py`, `report_rows.py`, `openlab_xml.py`, `openlab_workbook.py`, `openlab_publish.py`).
 - `src/core/validate.py`: configuration, dependency, output, safety, and Origin contract validation.
+- `src/core/origin_runtime.py`: reparse-safe neutral Origin runtime directory resolution, artifact copy, and bounded post-COM cleanup.
 
 ## Data Processing
 
@@ -69,6 +70,7 @@ PowerShell helper for all MT groups and each measured EIS record.
 - `src/origin/adapter.py`: Origin job construction and plot policy integration.
 - `src/origin/operations.py`: Origin process ownership and sessions (`connect_origin`, `shared_origin_session`, `run_origin_jobs`, `ExternalOriginLaunch`, `run_origin_helper_process`) and the `OriginOperations` class, whose COM operations live in `src/origin/ops_mixins/` (`project_io.py`, `plotting.py`, `styling.py`, `graph_objects.py`, `common.py`); native legend placement is in `src/origin/legend_layout.py`.
 - `src/origin/style_registry.py`: schema v1/v2 style-manifest loading, project-local asset resolution, and SHA-256 integrity validation.
+- `src/origin/user_style.py`: YAML user plot-style resolution and explicit post-template Origin property overrides.
 - `scripts/origin/origin_plot_from_template.ps1`: project-local helper used by formal Origin automation.
 
 ## Documentation Kept In Runtime

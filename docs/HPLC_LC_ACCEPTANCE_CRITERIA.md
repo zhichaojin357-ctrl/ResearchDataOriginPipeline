@@ -110,17 +110,17 @@ Allowed behavior:
 - Write one data-only analysis workbook with exactly six sheets: `样品结果`, `峰明细`, `数据处理记录`, `排除数据`, `重打分组明细`, and `分析参数`.
 - Keep one row per final sample in `样品结果`; retain every injection/rerun/exclusion decision in the audit sheets instead of duplicating final samples.
 - Keep one row per final sample in `峰明细`; for each configured component, place peak ordinal immediately before peak time and peak area.
-- Represent acquisition/processing method as one user-facing `方法` column while retaining source provenance in the processed audit dataset.
+- Represent acquisition/processing method as one user-facing `采集方法` column while retaining source provenance in the processed audit dataset.
 - In `峰明细`, place peak ordinal immediately before peak time and retain area, target matching, candidate concentrations, and sample/method provenance.
 - Keep raw signal points out of the user-facing Excel files unless a later request explicitly asks for them.
 - Use plain white data rows with explicit thin gray cell borders and no alternating-row color style.
-- Write metadata, verification records, and a rendered preview of every one of the seven sheets under the configured external output root.
+- Write metadata, verification records, and a rendered preview of every one of the six sheets under the configured external output root.
 
 Required failure behavior:
 
 - Fail the run when any in-scope `.dx` acquisition cannot be decoded completely.
 - Fail when the workbook builder or workbook verification step fails.
-- Fail workbook verification if the required seven-sheet contract is incomplete or formula-error inspection fails.
+- Fail workbook verification if the required six-sheet contract is incomplete or formula-error inspection fails.
 - Never create a project-integrated peak when the vendor result is unavailable. In default mode, such injections remain unquantified; in explicit vendor mode, any missing/failed new `.rx` aborts the package.
 - Treat a successful zero-peak `.rx` as a valid vendor non-detection, not as a missing result.
 - Vendor-result availability must not alter raw-signal quality classification, rerun grouping, or anomaly exclusion; unavailable results make the affected injection ineligible for automatic quantification.
@@ -149,6 +149,6 @@ Scientific boundary:
 
 - Raw input is read-only.
 - Formal outputs stay under an explicit external output root and never inside the raw-data tree.
-- The OpenLab raw workflow normally produces the seven-sheet data workbook and no Origin, OPJU, chart, or scientific figure. Absence of a plot is expected, not a fallback or incomplete success.
+- The OpenLab raw workflow normally produces the six-sheet data workbook and no Origin, OPJU, chart, or scientific figure. Absence of a plot is expected, not a fallback or incomplete success.
 - Workbook previews are verification artifacts only and are not scientific plots.
 - All peak identities and derived chemistry remain candidates until supported by user-supplied evidence.

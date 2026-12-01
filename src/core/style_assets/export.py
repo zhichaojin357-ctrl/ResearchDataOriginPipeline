@@ -315,7 +315,7 @@ def export_origin_style_assets(
                 "schema_version": _models_mod._origin_style_manifest_schema_version_for_write(manifest_path),
                 "generated_at": datetime.now().isoformat(timespec="seconds"),
                 "asset_root": render_output_path(plan.asset_root, project_root=project_root),
-                "origin_dependency_boundary": "Current formal exact-style runs use isolated reviewed reference_opju copies. Harvested .oth/.otpu assets remain quarantined until a fresh-project replay uses identical explicit per-plot X/Y data and mappings, saves and reopens the generated OPJU, exports native 600 dpi, has zero decoded-pixel difference, and passes manual preview.",
+                "origin_dependency_boundary": "Formal plotting dispatch is manifest-driven: accepted products use their validated fixed .otpu route or accepted OTH+JSON adaptive route, while reference_opju copies remain isolated evidence/recovery assets. Newly harvested .oth/.otpu assets remain quarantined until a fresh-project replay uses identical explicit per-plot X/Y data and mappings, saves and reopens the generated OPJU, exports native 600 dpi, has zero decoded-pixel difference, passes the axis-title gate, and passes manual preview.",
                 "assets": entries,
             }
         )

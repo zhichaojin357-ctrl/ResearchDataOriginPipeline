@@ -255,7 +255,7 @@ Origin 运行规则：
 
 需要 CLI 验证时使用目标模块的真实数据模式、dry-run 或 `--no-origin`，并区分“只规划”和“实际生成数据”。在没有 Windows/Origin 的环境交付待测试代码时，应记录已执行测试和待执行的具体命令及代表图；可以提交到工作分支，但不得将未做的视觉验收记为通过或合并为已验收发布。
 
-`ready=true` 只表示没有硬失败。正式发布判断使用 `release_ready`，要求 failures 和 warnings 均为 0；`ready=true`、`release_ready=false` 时不得宣称无条件发布就绪。
+现行的基础检查入口是 `pytest` 与 `python run.py validate`；`validate` 通过表示依赖、注册表、输出规则和 Origin 资产合同检查通过，但不能替代改动影响范围内的测试和视觉核查。
 
 只有涉及 Origin、模板、绘图、图例、坐标轴、图形导出或视觉验收时，才运行对应正式 Origin 命令，保存并重开 OPJU，核验原生 600 dpi TIFF，并人工查看 PNG。纯数据处理不运行这些步骤。
 

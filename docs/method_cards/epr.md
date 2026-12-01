@@ -26,7 +26,7 @@
 - Use only two columns after decode: unit-qualified `magnetic field <G|mT>` and `intensity`.
 - Standalone project export command writes data-only `.xlsx` workbooks with two numeric columns and no header row:
   `python run.py jeol-epr-decode --out epr_jeol_decoded <raw_epr_folder>`.
-- Each successful standalone XLSX has a sibling run-owned `metadata.json` containing source/output hashes, the JEOL header, point aggregation, unit evidence, and manual-check policy.
+- Each successful standalone XLSX has a sibling run-owned `metadata.json` containing source/output hashes, the JEOL header, point aggregation, and forbidden-claims/warning metadata.
 - `epr-overlay` accepts `--config` and `--output-root`; it accepts a unit from decoder metadata only after the
   metadata status, processor identity, XLSX hash, point count, and raw source hashes all match the current files.
 - A formal overlay run can be started with

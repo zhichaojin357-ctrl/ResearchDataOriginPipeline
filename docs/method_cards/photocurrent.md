@@ -15,7 +15,7 @@
 3. Drop empty rows and sort by time.
 4. Preserve sample grouping from filename, sheet name, or explicit sample column.
 5. Plot current versus time in Origin and export `.opju` plus 600 dpi `.tif`.
-6. Write processed CSV and `metadata.json` with manual-check fields.
+6. Write processed CSV and `metadata.json`.
 
 ## Automatic Calculations Allowed
 - Peak current candidate.
