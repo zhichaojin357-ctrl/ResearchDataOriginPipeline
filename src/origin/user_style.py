@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import re
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -48,8 +49,8 @@ class ResolvedPlotStyle:
     tick_width_pt: float = 1.5
     axis_title_font_size: int = 36
     tick_label_font_size: int = 28
-    x_tick_label_font_size: int = 28
-    y_tick_label_font_size: int = 36
+    x_tick_label_font_size: int | None = None
+    y_tick_label_font_size: int | None = None
     legend_font_size: int = 22
     title_font_size: int = 28
     marker_size: int = 6
@@ -69,10 +70,13 @@ class ResolvedPlotStyle:
         return self.baseline if self.baseline is not None else self
 
     def __post_init__(self) -> None:
-        # Keep direct construction with the legacy shared field compatible.
-        if self.tick_label_font_size != 28 and self.x_tick_label_font_size == 28 and self.y_tick_label_font_size == 36:
-            object.__setattr__(self, "x_tick_label_font_size", self.tick_label_font_size)
-            object.__setattr__(self, "y_tick_label_font_size", self.tick_label_font_size)
+        # An axis without its own size follows the shared field; with the
+        # default shared size the reviewed Y tick labels stay at 36.
+        shared = self.tick_label_font_size
+        if self.x_tick_label_font_size is None:
+            object.__setattr__(self, "x_tick_label_font_size", shared)
+        if self.y_tick_label_font_size is None:
+            object.__setattr__(self, "y_tick_label_font_size", shared if shared != 28 else 36)
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -248,9 +252,10 @@ class _ExplicitOverrideWriter:
         if not self.operations.run_labtalk(f"__rdop_us = {expression};").ok:
             return None
         try:
-            return float(self.operations.get_labtalk_variable("__rdop_us").payload.get("value"))
+            value = float(self.operations.get_labtalk_variable("__rdop_us").payload.get("value"))
         except (TypeError, ValueError):
             return None
+        return value if math.isfinite(value) else None
 
     def write(self, layer: int, prop: str, value: float) -> bool:
         if not self.operations.run_labtalk(f"{prop}={value:g};").ok:
@@ -552,18 +557,25 @@ def _style_from_exemplar(exemplar: OpjuStyleSnapshot | dict[str, Any] | None) ->
     return values
 
 
+def _is_unset_style_value(value: object) -> bool:
+    return value is None or (isinstance(value, str) and not value.strip())
+
+
 def _merge_style_values(target: dict[str, object], updates: dict[str, object]) -> None:
-    if "tick_label_font_size" in updates:
-        shared = updates["tick_label_font_size"]
+    cleaned = {key: value for key, value in updates.items() if not _is_unset_style_value(value)}
+    if "tick_label_font_size" in cleaned:
+        shared = cleaned["tick_label_font_size"]
         target["x_tick_label_font_size"] = shared
         target["y_tick_label_font_size"] = shared
-    target.update(updates)
+    target.update(cleaned)
 
 
 def _explicit_style_fields(user_layers: tuple[dict[str, object], ...]) -> frozenset[str]:
     explicit: set[str] = set()
     for layer in user_layers:
-        for key in layer:
+        for key, value in layer.items():
+            if _is_unset_style_value(value):
+                continue
             if key == "tick_label_font_size":
                 explicit.update(("x_tick_label_font_size", "y_tick_label_font_size"))
             elif key in DEFAULT_USER_STYLE or key in EXTRA_SKIN_FIELDS:
@@ -577,7 +589,13 @@ def _explicit_style_fields(user_layers: tuple[dict[str, object], ...]) -> frozen
 def _coerce_extra_skin_fields(user_layers: tuple[dict[str, object], ...]) -> dict[str, object]:
     merged: dict[str, object] = {}
     for layer in user_layers:
-        merged.update({key: layer[key] for key in EXTRA_SKIN_FIELDS if key in layer})
+        merged.update(
+            {
+                key: layer[key]
+                for key in EXTRA_SKIN_FIELDS
+                if key in layer and not _is_unset_style_value(layer[key])
+            }
+        )
     extras: dict[str, object] = {}
     if "curve_palette" in merged:
         extras["curve_palette"] = tuple(_normalize_hex_color(value) for value in (merged["curve_palette"] or ()))
@@ -605,18 +623,18 @@ def _normalize_hex_color(value: object) -> str:
 
 
 def _coerce_style(values: dict[str, object]) -> ResolvedPlotStyle:
-    style = ResolvedPlotStyle()
+    coerced: dict[str, object] = {}
     for field_name, default in DEFAULT_USER_STYLE.items():
         raw = values.get(field_name, default)
         if isinstance(default, bool):
-            style = replace(style, **{field_name: _to_bool(raw)})
+            coerced[field_name] = _to_bool(raw)
         elif isinstance(default, str):
-            style = replace(style, **{field_name: str(raw)})
+            coerced[field_name] = str(raw)
         elif isinstance(default, int):
-            style = replace(style, **{field_name: int(round(float(raw)))})
+            coerced[field_name] = int(round(float(raw)))
         else:
-            style = replace(style, **{field_name: float(raw)})
-    return style
+            coerced[field_name] = float(raw)
+    return ResolvedPlotStyle(**coerced)
 
 
 def _style_key(product_key: str) -> str:

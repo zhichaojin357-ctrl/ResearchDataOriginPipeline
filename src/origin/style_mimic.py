@@ -229,16 +229,16 @@ def read_graph_style_snapshot(
         audit_string_values["legend.linked_text$"] = linked_legend_text
     layer_count = int(audit_numeric_values.get("page.nlayers", 0))
     plot_names = _plot_names(operations, graph_page)
-    plot_line_widths = _read_plot_properties(operations, plot_names, "-w")
+    plot_line_widths = _finite_plot_properties(operations, plot_names, "-w")
     plot_colors = (
         _read_plot_colors(operations, plot_names)
         if prefer_custom_rgb
-        else _read_plot_properties(operations, plot_names, "-c")
+        else _finite_plot_properties(operations, plot_names, "-c")
     )
-    plot_line_colors = _read_plot_properties(operations, plot_names, "-cl")
-    marker_shapes = _read_plot_properties(operations, plot_names, "-k")
-    marker_sizes = _read_plot_properties(operations, plot_names, "-z")
-    plot_visibility = _read_plot_properties(operations, plot_names, "-s")
+    plot_line_colors = _finite_plot_properties(operations, plot_names, "-cl")
+    marker_shapes = _finite_plot_properties(operations, plot_names, "-k")
+    marker_sizes = _finite_plot_properties(operations, plot_names, "-z")
+    plot_visibility = _finite_plot_properties(operations, plot_names, "-s")
     return OpjuStyleSnapshot(
         source_opju=source_label,
         status="extracted",
@@ -521,30 +521,38 @@ def _plot_names(operations: object, graph_name: str) -> list[str]:
         return []
 
 
-def _read_plot_properties(operations: object, plot_names: list[str], option: str) -> list[float]:
-    values: list[float] = []
+def _read_plot_properties(operations: object, plot_names: list[str], option: str) -> list[float | None]:
+    values: list[float | None] = []
     for index, plot_name in enumerate(plot_names, start=1):
         variable = f"__style_mimic_{option.strip('-')}_{index}"
-        operations.run_labtalk(f"get {plot_name} {option} {variable};")
+        executed = operations.run_labtalk(f"{variable}=0/0; get {plot_name} {option} {variable};")
+        if not getattr(executed, "ok", False):
+            values.append(None)
+            continue
         read = operations.get_labtalk_variable(variable)
         value = _to_float(getattr(read, "payload", {}).get("value"))
         if value is not None and math.isfinite(value):
             values.append(value)
+        else:
+            values.append(None)
     return values
+
+
+def _finite_plot_properties(operations: object, plot_names: list[str], option: str) -> list[float]:
+    return [value for value in _read_plot_properties(operations, plot_names, option) if value is not None]
 
 
 def _read_plot_colors(operations: object, plot_names: list[str]) -> list[float]:
     combined = _read_plot_properties(operations, plot_names, "-c")
     symbol_edges = _read_plot_properties(operations, plot_names, "-cse")
     values: list[float] = []
-    for index, base in enumerate(combined):
-        edge = symbol_edges[index] if index < len(symbol_edges) else None
+    for base, edge in zip(combined, symbol_edges, strict=True):
         # A tagged RGB symbol-edge colour is authoritative for line+symbol
         # plots.  ``get -c`` can fall back to the linked line palette index
         # after the symbol edge is set independently with ``-cse``.
         if edge is not None and 0x01000000 <= int(round(edge)) <= 0x01FFFFFF:
             values.append(edge)
-        else:
+        elif base is not None:
             values.append(base)
     return values
 

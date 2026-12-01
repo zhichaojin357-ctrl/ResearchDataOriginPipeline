@@ -334,3 +334,28 @@ def test_native_linked_legend_readback_resolves_bold_plot_labels() -> None:
     assert _legend_bold_readback({"legend.bold": 0.0, "legend.show": 1.0}, strings)
     assert not _legend_bold_readback({"legend.bold": 0.0, "legend.show": 1.0}, {"legend.text$": strings["legend.text$"]})
     assert _read_native_legend_linked_text(Ops(), "\\l(1)\\b( BOBC)") == ""
+
+
+def test_plot_property_reads_do_not_reuse_a_stale_labtalk_value() -> None:
+    from types import SimpleNamespace
+
+    from src.origin import style_mimic
+
+    class Operations:
+        def __init__(self) -> None:
+            self.variables: dict[str, float] = {"__style_mimic_c_2": 999.0}
+
+        def run_labtalk(self, command: str) -> SimpleNamespace:
+            name = command.split("=", 1)[0]
+            self.variables[name] = float("nan")
+            if " Plot2 " in command:
+                return SimpleNamespace(ok=False)
+            self.variables[name] = 7.0
+            return SimpleNamespace(ok=True)
+
+        def get_labtalk_variable(self, name: str) -> SimpleNamespace:
+            return SimpleNamespace(payload={"value": self.variables.get(name)})
+
+    values = style_mimic._read_plot_properties(Operations(), ["Plot1", "Plot2", "Plot3"], "-c")
+    assert values == [7.0, None, 7.0]
+    assert style_mimic._finite_plot_properties(Operations(), ["Plot1", "Plot2", "Plot3"], "-c") == [7.0, 7.0]

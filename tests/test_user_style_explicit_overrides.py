@@ -495,3 +495,28 @@ def test_adaptive_xrd_user_style_limit_excludes_the_reference_card_sticks() -> N
     snapshot = {"plots": [_plot(1, 1, 1.0, 1.0), _plot(1, 2, 2.0, 2.0), _plot(1, 3, 3.0, 3.0)]}
     curves = user_style_overrides.user_style_curve_plots("XRD", snapshot, sample_plot_limit=limit)
     assert [plot["plot_index"] for plot in curves] == [1, 2]
+
+
+def test_per_axis_tick_sizes_survive_a_different_shared_size() -> None:
+    from src.origin.user_style import ResolvedPlotStyle, resolve_user_plot_style
+
+    style = resolve_user_plot_style(
+        "Raman",
+        user_config={"global": {"tick_label_font_size": 20}, "raman": {"x_tick_label_font_size": 28, "y_tick_label_font_size": 36}},
+    )
+    assert (style.x_tick_label_font_size, style.y_tick_label_font_size) == (28, 36)
+    shared_only = resolve_user_plot_style("Raman", user_config={"global": {"tick_label_font_size": 20}})
+    assert (shared_only.x_tick_label_font_size, shared_only.y_tick_label_font_size) == (20, 20)
+    assert (ResolvedPlotStyle().x_tick_label_font_size, ResolvedPlotStyle().y_tick_label_font_size) == (28, 36)
+
+
+def test_empty_user_style_values_do_not_override_or_count_as_explicit() -> None:
+    from src.origin.user_style import resolve_user_plot_style
+
+    style = resolve_user_plot_style(
+        "Raman",
+        user_config={"global": {"tick_direction": "in", "font_family": "   "}, "raman": {"tick_direction": None}},
+    )
+    assert style.tick_direction == "in"
+    assert style.font_family == "Arial"
+    assert "font_family" not in style.explicit_fields

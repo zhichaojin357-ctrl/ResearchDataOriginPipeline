@@ -70,3 +70,15 @@ def test_origin_rich_text_markup_keeps_its_backslashes(markup: str) -> None:
 )
 def test_path_backslashes_are_still_normalised_and_scrubbed(text: str, expected: str) -> None:
     assert scrub_output_text(text) == expected
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (r"saved to D:\b(1)\data.txt", "saved to external/data.txt"),
+        (r"read D:\data\b(1).txt", "read external/b(1).txt"),
+        (r"C:\f(2)\x.csv done", "external/x.csv done"),
+    ],
+)
+def test_drive_paths_whose_folders_look_like_rich_text_are_scrubbed_whole(text: str, expected: str) -> None:
+    assert scrub_output_text(text) == expected
