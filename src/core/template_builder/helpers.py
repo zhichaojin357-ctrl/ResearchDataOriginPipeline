@@ -721,8 +721,9 @@ def _plotted_data_frame_check(
     and the reopened layer-1 axis range.  Reviewed templates deliberately show
     an X window of the scan (e.g. FTIR 400-1000 cm-1), so points outside the X
     window are only counted; a point inside the window but above or below the
-    Y axis is clipped data.  Hidden plot slots and plots on other layers (whose
-    axes are not read back) are not judged.
+    Y axis is clipped data, and so is a curve with no point inside the X window
+    at all (it would draw nothing).  Hidden plot slots and plots on other
+    layers (whose axes are not read back) are not judged.
     """
 
     if not isinstance(data_snapshot, dict) or not isinstance(product_style, dict):
@@ -756,6 +757,8 @@ def _plotted_data_frame_check(
         masked = {int(row) for row in (*plot.get("x_masked_rows", []), *plot.get("y_masked_rows", []))}
         row_from = int(plot.get("plot_row_from") or 1)
         outside = 0
+        finite_points = 0
+        in_window = 0
         for offset, (x_raw, y_raw) in enumerate(zip(plot.get("x_values") or [], plot.get("y_values") or [])):
             if row_from + offset in masked:
                 continue
@@ -763,9 +766,11 @@ def _plotted_data_frame_check(
             y_value = _models_mod._to_float(y_raw)
             if x_value is None or y_value is None or not math.isfinite(x_value) or not math.isfinite(y_value):
                 continue
+            finite_points += 1
             if not bounds["x"][0] <= x_value <= bounds["x"][1]:
                 outside_x_window += 1
                 continue
+            in_window += 1
             checked += 1
             for axis, value in (("x", x_value), ("y", y_value)):
                 data_extent[axis][0] = min(data_extent[axis][0], value)
@@ -774,6 +779,8 @@ def _plotted_data_frame_check(
                 outside += 1
         if outside:
             clipped.append({"plot_index": plot.get("plot_index"), "points_outside": outside})
+        elif finite_points and not in_window:
+            clipped.append({"plot_index": plot.get("plot_index"), "points_outside": 0, "no_points_in_x_window": True})
     result: dict[str, object] = {
         "status": "clipped" if clipped else "inside",
         "checked_points": checked,
@@ -783,11 +790,16 @@ def _plotted_data_frame_check(
         "clipped_plots": clipped,
     }
     if clipped:
-        total = sum(int(item["points_outside"]) for item in clipped)
-        result["message"] = (
-            f"{total} visible data point(s) in {len(clipped)} plot(s) are cut off by the reopened Y axis "
-            f"(x {bounds['x'][2]:g}..{bounds['x'][3]:g}, y {bounds['y'][2]:g}..{bounds['y'][3]:g})"
-        )
+        cut = [item for item in clipped if item["points_outside"]]
+        empty = [item for item in clipped if item.get("no_points_in_x_window")]
+        window = f"(x {bounds['x'][2]:g}..{bounds['x'][3]:g}, y {bounds['y'][2]:g}..{bounds['y'][3]:g})"
+        parts = []
+        if cut:
+            total = sum(int(item["points_outside"]) for item in cut)
+            parts.append(f"{total} visible data point(s) in {len(cut)} plot(s) are cut off by the reopened Y axis")
+        if empty:
+            parts.append(f"{len(empty)} plot(s) have no data inside the reopened X axis")
+        result["message"] = "; ".join(parts) + " " + window
     return result
 
 

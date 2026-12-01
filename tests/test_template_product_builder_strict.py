@@ -2863,6 +2863,33 @@ def test_otpu_evidence_blocks_explicit_failures_but_records_unrecorded_checks(mo
     assert "axis-title hard gate did not pass" in result["evidence_gaps"]
 
 
+def test_otpu_evidence_in_a_newer_schema_must_record_every_check(monkeypatch, tmp_path) -> None:
+    from src.core import template_product_builder as builder
+
+    monkeypatch.setattr("src.origin.style_registry.resolve_origin_style_asset", lambda *_args, **_kwargs: None)
+    item = {
+        "schema_version": 2,
+        "status": "accepted",
+        "asset": {"kind": "otpu"},
+        "reference": {"used_as_product_base": False, "loaded_during_fresh_plot": False, "source_unchanged": True},
+        "same_data": {"verified": True},
+        "pixels": {"exact_pixel_match": True, "same_size": True, "changed_pixels": 0, "rms": 0},
+        "save_reopen": {"saved_reopened": True},
+    }
+
+    result = builder._validate_manifest_bound_graph_template_evidence(tmp_path, "Raman", item)
+
+    assert not result["ok"]
+    for missing in (
+        "style conformance did not pass",
+        "axis-title hard gate did not pass",
+        "native 600 dpi TIFF validation failed",
+        "reference and generated plotted values hashes were not recorded",
+    ):
+        assert missing in result["reason"]
+    assert result["evidence_gaps"] == []
+
+
 def test_explicit_raman_sources_use_pairing_legend_entries(tmp_path) -> None:
     paths = []
     for index, name in enumerate(("bobc.txt", "bobcms9.txt", "mose2_6.txt"), start=1):

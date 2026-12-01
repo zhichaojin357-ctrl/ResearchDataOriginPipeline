@@ -670,6 +670,25 @@ def resolve_origin_adaptive_style_asset(
             for field in paths
         ):
             continue
+        # The binding contract and validation evidence attached to the bundle
+        # are pinned by the same integrity record; a changed file disqualifies it.
+        evidence_field = (
+            "adaptive_runtime_validation_evidence"
+            if raw.get("adaptive_runtime_validation_evidence")
+            else "runtime_validation_evidence"
+        )
+        attached = {
+            field: _resolve_local_manifest_path(base, raw.get(field))
+            for field in ("binding_contract", evidence_field)
+            if raw.get(field)
+        }
+        if any(
+            path is None
+            or not path.is_file()
+            or not _adaptive_integrity_record_matches(base, raw, integrity, field, path)
+            for field, path in attached.items()
+        ):
+            continue
 
         payloads: dict[str, dict[str, object]] = {}
         invalid_json = False

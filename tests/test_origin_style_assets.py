@@ -3167,3 +3167,15 @@ def test_replay_xrd_standard_card_annotations_restores_reviewed_line_and_text_ob
     assert ops.layers[1].GraphObjects.items["Text"].Text == r"\b(BiCu-10)"
     assert ops.layers[2].GraphObjects.items["Text"].Text == r"\b(CuWO\-(4) JCPDS)"
     assert not any("legendupdate" in cmd for cmd in ops.commands)
+
+
+def test_adaptive_style_resolver_rejects_a_changed_validation_evidence_file(tmp_path: Path) -> None:
+    project, _entry, files, _manifest = _write_adaptive_style_bundle(tmp_path, role="adaptive_runtime")
+    assert resolve_origin_adaptive_style_asset(project, "FTIR") is not None
+
+    files["adaptive_runtime_validation_evidence"].write_text(
+        '{"schema_version":1,"status":"accepted","route":"oth-json","edited":true}',
+        encoding="utf-8",
+    )
+
+    assert resolve_origin_adaptive_style_asset(project, "FTIR") is None

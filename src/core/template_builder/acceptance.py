@@ -1112,7 +1112,7 @@ def _blocked_product_record(
         "preview_png": "",
         "processed_data": "",
         "metadata": "",
-        "report": str(report),
+        "report": _relative_to_run(run_root, report),
         "has_opju": False,
         "has_tif": False,
         "has_png": False,
@@ -1441,16 +1441,20 @@ def _validate_manifest_bound_graph_template_evidence(
     The manifest pins this evidence file and every asset file by hash, so the
     record is the reviewed promotion decision.  A check the record explicitly
     reports as failed, a non-accepted review, or an asset that changed since
-    validation blocks the OTPU.  Checks an older evidence schema simply did
-    not record are listed as ``evidence_gaps`` for review instead of blocking:
-    they describe the record's format, not the asset.
+    validation blocks the OTPU.  Checks the schema-v1 evidence format simply
+    did not record (and a stale binding-contract hash inside it, while the
+    manifest pins the current contract) are listed as ``evidence_gaps``
+    instead of blocking: they describe that older record format, not the
+    asset.  Evidence in any newer schema must record every check.
     """
     reasons: list[str] = []
     gaps: list[str] = []
+    legacy_schema = item.get("schema_version") == 1
+    unrecorded = gaps if legacy_schema else reasons
 
     def require(value: object, expected: object, reason: str) -> None:
         if value is None:
-            gaps.append(reason)
+            unrecorded.append(reason)
         elif value != expected:
             reasons.append(reason)
 
@@ -1512,7 +1516,7 @@ def _validate_manifest_bound_graph_template_evidence(
         left = str(same_data.get(left_key) or "").casefold()
         right = str(same_data.get(right_key) or "").casefold()
         if not _is_sha256_hex(left) or not _is_sha256_hex(right):
-            gaps.append(f"reference and generated {label} hashes were not recorded")
+            unrecorded.append(f"reference and generated {label} hashes were not recorded")
         elif left != right:
             reasons.append(f"reference and generated {label} are not hash-identical")
     require(style.get("status"), "pass", "style conformance did not pass")
@@ -1553,7 +1557,7 @@ def _validate_manifest_bound_graph_template_evidence(
         ]
         for label, path, recorded_hash, blocking in checks:
             if not _file_matches_sha256(path, recorded_hash):
-                (reasons if blocking else gaps).append(
+                (reasons if blocking or not legacy_schema else gaps).append(
                     f"{label} does not match the current manifest-bound asset"
                 )
         if str(asset_record.get("path") or "").replace("\\", "/") != str(

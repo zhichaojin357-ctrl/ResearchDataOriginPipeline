@@ -53,3 +53,14 @@ def test_descending_axes_and_other_layers() -> None:
 def test_missing_readback_is_not_treated_as_inside() -> None:
     assert _plotted_data_frame_check(None, STYLE)["status"] == "not_available"
     assert _plotted_data_frame_check(_snapshot(_plot(1, [0.0], [1.0])), {"layout_values": {}})["status"] == "not_available"
+
+
+def test_a_curve_with_no_point_inside_the_x_window_is_not_inside() -> None:
+    style = {"layout_values": {"layer.x.from": 400.0, "layer.x.to": 1000.0, "layer.y.from": 0.3, "layer.y.to": 2.2}}
+    result = _plotted_data_frame_check(
+        _snapshot(_plot(1, [500.0, 900.0], [1.0, 2.0]), _plot(2, [3000.0, 3500.0], [1.0, 1.5])),
+        {**style, "plot_visibility": [1.0, 1.0]},
+    )
+    assert result["status"] == "clipped"
+    assert result["clipped_plots"] == [{"plot_index": 2, "points_outside": 0, "no_points_in_x_window": True}]
+    assert "1 plot(s) have no data inside the reopened X axis" in result["message"]
