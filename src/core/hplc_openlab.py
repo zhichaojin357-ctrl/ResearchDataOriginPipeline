@@ -82,7 +82,7 @@ _WAVELENGTH = re.compile(r"Wavelength\s*=\s*(?P<value>[0-9]+(?:\.[0-9]+)?)\s*nm"
 @dataclass(frozen=True)
 class HplcOpenLabExportOptions:
     input_root: Path
-    since: date
+    since: date | None
     output_root: Path
     node_exe: Path
     builder_workdir: Path
@@ -136,6 +136,8 @@ class _ExportPlan:
     builder_source: Path
     vendor_options: tuple[Path, Path, Path] | None
     workbook_path: Path
+    since: date
+    dx_names: tuple[str, ...] | None
     slug: str
     previews_dir: Path
     planning_dataset: dict[str, Any]
@@ -180,9 +182,7 @@ def _validate_export_inputs(
     project_root: Path,
     options: HplcOpenLabExportOptions,
 ) -> tuple[Path, Path, Path, Path, tuple[Path, Path, Path] | None]:
-    input_root = options.input_root.resolve()
-    if not input_root.is_dir():
-        raise NotADirectoryError(f"OpenLab input root does not exist or is not a directory: {input_root}")
+    input_root, _dx_names = resolve_openlab_input(options.input_root)
 
     output_root = lexical_absolute_path(options.output_root)
     ensure_write_path_allowed(project_root, output_root, output_root=output_root)
@@ -209,18 +209,20 @@ def _plan_export(
     builder_source: Path,
     vendor_options: tuple[Path, Path, Path] | None,
 ) -> _ExportPlan:
-    output_name = options.output_name or f"agilent_hplc_openlab_{options.since:%Y%m%d}_plus.xlsx"
+    input_root, dx_names = resolve_openlab_input(options.input_root)
+    since = options.since or earliest_openlab_acquisition_date(input_root, dx_names)
+    output_name = options.output_name or f"agilent_hplc_openlab_{since:%Y%m%d}_plus.xlsx"
     if Path(output_name).name != output_name or Path(output_name).suffix.casefold() != ".xlsx":
         raise ValueError("--output-name must be one .xlsx filename without directory components")
     workbook_path = output_root / output_name
-    slug = f"hplc_openlab_{options.since:%Y%m%d}_plus"
+    slug = f"hplc_openlab_{since:%Y%m%d}_plus"
     processed_dir = output_root / "processed_data"
     metadata_dir = output_root / "metadata" / slug
     reports_dir = output_root / "reports"
     previews_dir = output_root / "workbook_previews"
     logs_dir = output_root / "logs"
 
-    planning_dataset = extract_hplc_openlab_dataset(input_root, options.since)
+    planning_dataset = extract_hplc_openlab_dataset(input_root, since, dx_names=dx_names)
     if "analysis" not in planning_dataset:
         planning_dataset = attach_hplc_analysis(planning_dataset, project_root, copy_dataset=False)
     planning_dataset["workbook_plan"] = _build_workbook_plan(planning_dataset, workbook_path)
@@ -270,6 +272,8 @@ def _plan_export(
         builder_source=builder_source,
         vendor_options=vendor_options,
         workbook_path=workbook_path,
+        since=since,
+        dx_names=dx_names,
         slug=slug,
         previews_dir=previews_dir,
         planning_dataset=planning_dataset,
@@ -392,7 +396,8 @@ def _resolve_dataset_with_optional_vendor(
         )
         dataset = extract_hplc_openlab_dataset(
             vendor_result.effective_input_root,
-            options.since,
+            plan.since,
+            dx_names=plan.dx_names,
         )
         dataset = apply_vendor_reprocess_provenance(
             dataset,
@@ -822,9 +827,43 @@ class _ResultSetGrouping:
     raw_sheet_names: dict[str, str]
 
 
-def extract_hplc_openlab_dataset(input_root: Path, since: date) -> dict[str, Any]:
+def resolve_openlab_input(input_path: Path) -> tuple[Path, tuple[str, ...] | None]:
+    """Accept any folder, one .rslt result set, or one .dx file; folder names carry no meaning.
+
+    A single .dx file is read inside its parent result set, which holds the
+    sequence/injection metadata, and only that injection is selected.
+    """
+    resolved = input_path.resolve()
+    if resolved.is_file():
+        if resolved.suffix.casefold() != ".dx":
+            raise ValueError(f"OpenLab file input must be a .dx raw file: {resolved}")
+        return resolved.parent, (resolved.name,)
+    if not resolved.is_dir():
+        raise NotADirectoryError(f"OpenLab input does not exist: {resolved}")
+    return resolved, None
+
+
+def earliest_openlab_acquisition_date(
+    input_root: Path,
+    dx_names: tuple[str, ...] | None = None,
+) -> date:
+    """Default cutoff when --since is omitted: the earliest instrument acquisition date."""
+    context_cache: dict[Path, dict[str, Any]] = {}
+    dates = [
+        _probe_dx_acquisition(dx_path, context_cache)[1].date()
+        for dx_path in _discover_openlab_dx_files(input_root, dx_names)
+    ]
+    return min(dates)
+
+
+def extract_hplc_openlab_dataset(
+    input_root: Path,
+    since: date,
+    *,
+    dx_names: tuple[str, ...] | None = None,
+) -> dict[str, Any]:
     """Return workbook-ready raw signals, vendor peak results, and provenance."""
-    dx_paths = _discover_openlab_dx_files(input_root)
+    dx_paths = _discover_openlab_dx_files(input_root, dx_names)
     selected, skipped_before_cutoff = _collect_openlab_injections(input_root, dx_paths, since)
     grouping = _group_injections_by_result_set(selected)
     peaks = _assign_injection_ids_and_collect_peaks(selected, grouping)
@@ -855,8 +894,14 @@ def extract_hplc_openlab_dataset(input_root: Path, since: date) -> dict[str, Any
     )
 
 
-def _discover_openlab_dx_files(input_root: Path) -> list[Path]:
+def _discover_openlab_dx_files(
+    input_root: Path,
+    dx_names: tuple[str, ...] | None = None,
+) -> list[Path]:
     dx_paths = sorted(input_root.rglob("*.dx"), key=lambda path: str(path).casefold())
+    if dx_names is not None:
+        wanted = {name.casefold() for name in dx_names}
+        dx_paths = [path for path in dx_paths if path.name.casefold() in wanted]
     if not dx_paths:
         raise FileNotFoundError(f"No Agilent OpenLab .dx files found under: {input_root}")
     return dx_paths

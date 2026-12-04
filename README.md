@@ -25,7 +25,7 @@ python run.py triage --input <data-root> --explain --force-refresh
 python run.py process --input <data-root> --from-queue <processing_queue.json> --no-origin
 python run.py xrd-analyze --source <exported-xrd-table> --database-dir <jade-xid-sid-rid-dir> --card-query <formula-or-name> --output-root <external-output-root>
 python run.py jeol-epr-decode --out <external-output-root> <raw-epr-folder>
-python run.py hplc-openlab-export --input <openlab-root> --since <YYYY-MM-DD> --output-root <external-output-root> --node-exe <node.exe> --builder-workdir <dir-with-node_modules>
+python run.py hplc-openlab-export --input <any-folder | one.rslt | one.dx> [--since <YYYY-MM-DD>] --output-root <external-output-root> --node-exe <node.exe> --builder-workdir <dir-with-node_modules>
 python run.py chi-electrochem --input-dir <chi-folder> --output-root <external-output-root> --workbook-node <node.exe> --node-modules <dir-with-node_modules>
 python run.py gc-calibration --source <workbook> --sheet <sheet> --selection-note <why-these-points> --output-root <external-output-root>
 ```

@@ -555,3 +555,20 @@ def test_discarded_rerun_quality_label_follows_processing_method(
 
     assert abnormal_rerun["data_quality"] == "正常（已排除异常重打）"
     assert trend_choice["data_quality"] == "正常（趋势择优）"
+
+
+def test_undated_batch_folder_falls_back_to_acquisition_date(config: dict):
+    identity = analysis._resolve_hplc_injection_identity(
+        {"batch_folder": "苯甲醇,醛，酸单标", "sample_name": "醇单标",
+         "acquisition_local": "2026-12-03T11:04:41"},
+        config,
+    )
+    assert identity["experiment_date"] == date(2026, 12, 3)
+    assert identity["experiment_date_source"] == "acquisition_date_fallback"
+
+
+def test_undated_batch_folder_without_acquisition_still_fails(config: dict):
+    with pytest.raises(ValueError):
+        analysis._resolve_hplc_injection_identity(
+            {"batch_folder": "苯甲醇,醛，酸单标", "sample_name": "醇单标"}, config
+        )

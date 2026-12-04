@@ -89,7 +89,17 @@ def _resolve_hplc_injection_identity(
 ) -> dict[str, Any]:
     """Derive names, batch marker, date and eligibility flags for one injection."""
     batch_folder = str(injection.get("batch_folder") or "")
-    experiment_date = parse_folder_date(batch_folder, config)
+    try:
+        experiment_date = parse_folder_date(batch_folder, config)
+        experiment_date_source = "batch_folder_name"
+    except ValueError:
+        # Folders not named YYYYMMDD... fall back to the instrument-recorded
+        # acquisition date carried in the injection record (never file mtimes).
+        acquisition_local = str(injection.get("acquisition_local") or "")
+        if not acquisition_local:
+            raise
+        experiment_date = date.fromisoformat(acquisition_local[:10])
+        experiment_date_source = "acquisition_date_fallback"
     sample_name = str(injection.get("sample_name") or "")
     sequence_name = str(injection.get("sequence_name") or injection.get("result_set_folder") or "")
     result_name = str(injection.get("result_name") or injection.get("result_set_folder") or "")
@@ -126,6 +136,7 @@ def _resolve_hplc_injection_identity(
     return {
         "batch_folder": batch_folder,
         "experiment_date": experiment_date,
+        "experiment_date_source": experiment_date_source,
         "sample_name": sample_name,
         "sequence_name": sequence_name,
         "result_name": result_name,

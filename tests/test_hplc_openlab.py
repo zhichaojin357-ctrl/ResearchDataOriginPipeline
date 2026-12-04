@@ -1181,3 +1181,79 @@ def _assert_no_openlab_transaction_directories(case: dict) -> None:
     slug = case["slug"]
     assert not list(case["output_root"].glob(f".{slug}.staging-*"))
     assert not list(case["builder_workdir"].glob(f".{slug}.builder-*"))
+
+
+def _write_synthetic_dx(dx_path: Path, run_datetime: str, sample_name: str) -> None:
+    acmd = f"""
+      <ACMD xmlns="urn:schemas-agilent-com:acmd20">
+        <InjectionInfo>
+          <RunDateTime>{run_datetime}</RunDateTime>
+          <AcquisitionMethod>analysis.m</AcquisitionMethod>
+          <SampleName>{sample_name}</SampleName><Location>1:A,1</Location>
+        </InjectionInfo>
+        <Signals><Signal>
+          <IsIntegrable>true</IsIntegrable>
+          <Encoding>Agilent.OpenLab.Rawdata/Signal179</Encoding>
+          <TraceId>trace-1</TraceId><NumberOfValues>3</NumberOfValues>
+          <Slope>0.5</Slope><TimeStart>60000</TimeStart><TimeEnd>180000</TimeEnd>
+          <ChannelName>VWD1A</ChannelName><DeviceName>VWD</DeviceName>
+          <Description>VWD1A,Wavelength=245 nm</Description><Units>mAU</Units>
+        </Signal></Signals>
+      </ACMD>
+    """.encode()
+    content_types = b"""
+      <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+        <Default Extension="CH" ContentType="Agilent.OpenLab.Rawdata/Signal179" />
+      </Types>
+    """
+    header = bytearray(SIGNAL179_HEADER_SIZE)
+    header[: len(SIGNAL179_HEADER_MAGIC)] = SIGNAL179_HEADER_MAGIC
+    with zipfile.ZipFile(dx_path, "w") as archive:
+        archive.writestr("injection.acmd", acmd)
+        archive.writestr("[Content_Types].xml", content_types)
+        archive.writestr("trace-1.CH", bytes(header) + struct.pack("<3d", 2, 4, 6))
+
+
+def _undated_result_set(tmp_path: Path) -> tuple[Path, Path, Path]:
+    result_set = tmp_path / "苯甲醇,醛，酸单标" / "醇醛酸单标.rslt"
+    result_set.mkdir(parents=True)
+    first = result_set / "2026-12-02 20-47-55+08-00-01.dx"
+    second = result_set / "2026-12-03 09-47-00+08-00-02.dx"
+    _write_synthetic_dx(first, "2026-12-02T20:48:30+08:00", "OH")
+    _write_synthetic_dx(second, "2026-12-03T09:48:10+08:00", "CHO")
+    return result_set, first, second
+
+
+def test_openlab_input_accepts_undated_folder_rslt_or_single_dx(tmp_path: Path):
+    from src.core.hplc_openlab import resolve_openlab_input
+
+    result_set, first, _second = _undated_result_set(tmp_path)
+    assert resolve_openlab_input(tmp_path / "苯甲醇,醛，酸单标") == (
+        (tmp_path / "苯甲醇,醛，酸单标").resolve(),
+        None,
+    )
+    assert resolve_openlab_input(result_set) == (result_set.resolve(), None)
+    assert resolve_openlab_input(first) == (result_set.resolve(), (first.name,))
+    not_raw = result_set / "not_raw.txt"
+    not_raw.write_text("x", encoding="utf-8")
+    with pytest.raises(ValueError):
+        resolve_openlab_input(not_raw)
+
+
+def test_single_dx_input_selects_only_that_injection(tmp_path: Path):
+    from src.core.hplc_openlab import resolve_openlab_input
+
+    _result_set, _first, second = _undated_result_set(tmp_path)
+    root, dx_names = resolve_openlab_input(second)
+    dataset = extract_hplc_openlab_dataset(root, date(2026, 12, 1), dx_names=dx_names)
+    assert dataset["summary"]["selected_injection_count"] == 1
+    assert dataset["injections"][0]["sample_name"] == "CHO"
+
+
+def test_default_cutoff_is_earliest_acquisition_date(tmp_path: Path):
+    from src.core.hplc_openlab import earliest_openlab_acquisition_date
+
+    _undated_result_set(tmp_path)
+    assert earliest_openlab_acquisition_date(tmp_path) == date(2026, 12, 2)
+    dataset = extract_hplc_openlab_dataset(tmp_path, earliest_openlab_acquisition_date(tmp_path))
+    assert dataset["summary"]["selected_injection_count"] == 2

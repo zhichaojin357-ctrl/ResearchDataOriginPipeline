@@ -318,15 +318,20 @@ def _add_hplc_openlab_export_parser(subparsers: argparse._SubParsersAction) -> N
         "hplc-openlab-export",
         help="decode Agilent OpenLab .rslt/.dx/.rx raw LC data into one data-only Excel workbook",
     )
-    hplc_openlab.add_argument("--input", type=Path, required=True, help="root containing OpenLab .rslt result sets")
+    hplc_openlab.add_argument(
+        "--input",
+        type=Path,
+        required=True,
+        help="any folder containing OpenLab .rslt result sets, one .rslt folder, or one .dx file; folder names need no date",
+    )
     hplc_openlab.add_argument(
         "--since",
         type=date.fromisoformat,
-        required=True,
-        help="inclusive acquisition-date cutoff in YYYY-MM-DD format",
+        default=None,
+        help="optional inclusive acquisition-date cutoff (YYYY-MM-DD); default: earliest acquisition in --input",
     )
     hplc_openlab.add_argument("--output-root", type=Path, required=True, help="external output root")
-    hplc_openlab.add_argument("--output-name", help="one .xlsx filename; defaults from --since")
+    hplc_openlab.add_argument("--output-name", help="one .xlsx filename; defaults from the cutoff date")
     hplc_openlab.add_argument("--node-exe", type=Path, required=True, help="Node.js executable used by the workbook builder")
     hplc_openlab.add_argument(
         "--builder-workdir",
@@ -755,10 +760,15 @@ def _command_hplc_openlab_export(args: argparse.Namespace, project_root: Path) -
         run_hplc_openlab_export,
     )
 
-    _validate_input_directory(args.input)
+    if not args.input.exists():
+        raise ValueError(f"input does not exist: {args.input}")
     output_root = _resolve_cli_output_root(project_root, args)
     builder_workdir = ensure_output_path_within_root(project_root, args.builder_workdir, output_root)
-    ensure_output_path_separate_from_inputs(project_root, output_root, [args.input])
+    ensure_output_path_separate_from_inputs(
+        project_root,
+        output_root,
+        [args.input if args.input.is_dir() else args.input.parent],
+    )
     result = run_hplc_openlab_export(
         project_root,
         HplcOpenLabExportOptions(
